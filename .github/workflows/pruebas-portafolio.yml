@@ -18,12 +18,16 @@ jobs:
         run: |
           SA_PASSWORD="Ci1!$(openssl rand -hex 16)"
           echo "::add-mask::$SA_PASSWORD"
+          CLAVE_PRUEBA="Cl1!$(openssl rand -hex 8)"
+          echo "::add-mask::$CLAVE_PRUEBA"
+          echo "CLAVE_PRUEBA=$CLAVE_PRUEBA" >> "$GITHUB_ENV"
+          echo "ROL_ADMIN=Administrador" >> "$GITHUB_ENV"
           echo "SA_PASSWORD=$SA_PASSWORD" >> "$GITHUB_ENV"
           echo "ConnectionStrings__AtilsonContext=Server=localhost,1433;Database=CargoPortafolio;User Id=sa;Password=$SA_PASSWORD;TrustServerCertificate=True;MultipleActiveResultSets=true" >> "$GITHUB_ENV"
           docker run -d --name sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$SA_PASSWORD" -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
       - name: Crear base CargoPortafolio
         run: |
-          pip install --quiet pymssql
+          pip install --quiet pymssql requests
           python pruebas/crear_bd.py
       - name: Compilar
         run: dotnet build AtilsonCargoSpa.csproj -c Release
@@ -32,3 +36,17 @@ jobs:
           dotnet tool install --global dotnet-ef --version 8.0.4
           dotnet ef dbcontext script --project AtilsonCargoSpa.csproj --configuration Release --no-build -o /tmp/modelo.sql
           python pruebas/revisar_esquema.py /tmp/modelo.sql
+      - name: Datos ficticios y scripts demo (07, 09, 10 y 11)
+        run: python pruebas/datos.py
+      - name: Recorrer la aplicación y enviar formularios
+        run: |
+          dotnet dev-certs https
+          ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=https://localhost:7046 \
+            dotnet run --project AtilsonCargoSpa.csproj -c Release --no-build --no-launch-profile > /tmp/app.log 2>&1 &
+          python pruebas/probar_portal.py
+      - name: Errores registrados por la aplicación
+        if: always()
+        run: |
+          test -f /tmp/app.log || exit 0
+          echo "Líneas de error: $(grep -cE '^(fail|crit):' /tmp/app.log)"
+          grep -A14 -E '^(fail|crit):' /tmp/app.log | grep -vE '^ +at (Microsoft|System)\.' | head -400

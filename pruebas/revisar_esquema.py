@@ -30,6 +30,7 @@ def mismo_tipo(a, b):
 
 
 problemas = []
+avisos = []
 for clave, (tabla, cols) in sorted(esperado.items()):
     if clave not in real:
         problemas.append(f"FALTA_TABLA {tabla}")
@@ -41,6 +42,9 @@ for clave, (tabla, cols) in sorted(esperado.items()):
         _, rtipo, rnulo, rdef, rident, _ = real[clave][k]
         if nulo and not rnulo:
             problemas.append(f"EXIGE_DATO {tabla}.{col} ({rtipo}) el programa puede enviarlo vacío")
+        if rnulo and not nulo:
+            n = consultar(con, f"SELECT COUNT(*) FROM [{tabla}] WHERE [{col}] IS NULL")[0][0]
+            avisos.append(f"ADMITE_VACIO {tabla}.{col} ({rtipo}) filas vacías en la prueba: {n}")
         if not mismo_tipo(tipo, rtipo):
             problemas.append(f"TIPO {tabla}.{col} programa={tipo} base={rtipo}")
     for k, (col, rtipo, rnulo, rdef, rident, calc) in real[clave].items():
@@ -48,7 +52,7 @@ for clave, (tabla, cols) in sorted(esperado.items()):
             problemas.append(f"SIN_VALOR {tabla}.{col} ({rtipo}) obligatorio y el programa no lo conoce")
 
 print(f"Tablas del programa revisadas: {len(esperado)}")
-for p in problemas:
+for p in problemas + avisos:
     print(p)
 print(f"Diferencias: {len(problemas)}")
 if "--estricto" in sys.argv and problemas:
