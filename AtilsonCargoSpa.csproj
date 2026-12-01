@@ -2,7 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
-    <UserSecretsId>atilsoncargospa-7d4f2c1e-portal</UserSecretsId>
+    <!-- Secretos propios del proyecto académico: no se comparten con el sistema real. -->
+    <UserSecretsId>cargoerp-portafolio-demo</UserSecretsId>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
 

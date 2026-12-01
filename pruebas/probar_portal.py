@@ -73,6 +73,18 @@ def uno(sql, *a):
     return filas[0] if filas else None
 
 
+NECESITAN_DATO = {"/App/PerfilEquipo": 404, "/Operaciones/Edit": 404, "/Operaciones/OrdenCompraPdf": 404,
+                  "/Operaciones/SolicitudProveedor": 404, "/Finanzas/NotaCobro": 404}
+
+
+def formulario(s, pagina, handler, datos, nombre, condicion, esperado=(200, 302)):
+    datos = {"__RequestVerificationToken": token(s, pagina), **datos}
+    separador = "&" if "?" in handler else "?"
+    r = s.post(BASE + handler, data=datos, allow_redirects=False, timeout=90)
+    comprobar(r.status_code in esperado and condicion(r), nombre, resumen(r) + " " + r.text[:200])
+    return r
+
+
 def paginas(carpeta):
     for f in sorted(glob.glob(f"Pages/{carpeta}/**/*.cshtml", recursive=True)):
         if os.path.basename(f).startswith("_"):
@@ -149,6 +161,43 @@ for n in (1, 2, 3):
             ("reserva solo documental", {"TipoServicio": "EXP DOC", **embarque, "NumeroInstructivo": "INS-1"})):
         enviar(res, nombre, {"Comentarios": "Prueba", "Mercancia": "Fruta demo", **campos})
 
+    # ---- Resto de formularios del portal
+    u = "/PortalCliente/MisUbicaciones"
+    formulario(s, u, u + "?handler=GuardarPlanta", {"Planta.Nombre": f"BODEGA PRUEBA {n}", "Planta.IdCiudad": ciudad,
+               "Planta.Direccion": "Camino Demo 123", "Planta.UrlGoogleMaps": "https://maps.google.com/?q=-33.6,-70.7"},
+               f"{correo} guardar planta",
+               lambda r: uno("SELECT COUNT(*) FROM Plantas WHERE Nombre = %s AND IdCliente = %s", (f"BODEGA PRUEBA {n}", empresa))[0] == 1)
+    nueva = uno("SELECT Id FROM Plantas WHERE Nombre = %s", f"BODEGA PRUEBA {n}")
+    if nueva:
+        formulario(s, u, f"{u}?handler=QuitarPlanta&id={nueva[0]}", {}, f"{correo} quitar planta",
+                   lambda r: not uno("SELECT Activo FROM Plantas WHERE Id = %s", nueva[0])[0])
+
+    so = "/PortalCliente/Soporte"
+    formulario(s, so + "?nueva=true", so + "?handler=Crear", {"Tipo": "Otro", "Detalle": "Consulta de prueba automática"},
+               f"{correo} crear consulta", lambda r: r.status_code == 302)
+    ticket = uno("SELECT TOP 1 Id FROM TicketsSoporte WHERE IdCliente = %s ORDER BY Id DESC", empresa)
+    comprobar(ticket is not None, f"{correo} consulta guardada")
+    if ticket:
+        abrir(s, f"{so}?t={ticket[0]}", correo)
+        formulario(s, f"{so}?t={ticket[0]}", f"{so}?handler=Escribir&id={ticket[0]}", {"texto": "Mensaje adicional"},
+                   f"{correo} escribir en consulta", lambda r: r.status_code == 302)
+        abrir(s, f"{so}?handler=Mensajes&t={ticket[0]}&desde=0", correo)
+        formulario(s, f"{so}?t={ticket[0]}", f"{so}?handler=Cerrar&id={ticket[0]}", {}, f"{correo} cerrar consulta",
+                   lambda r: r.status_code == 302)
+
+    nt = "/PortalCliente/Notificaciones"
+    formulario(s, nt, nt + "?handler=LeerTodas", {}, f"{correo} leer notificaciones", lambda r: r.status_code == 302)
+    formulario(s, nt, nt + "?handler=Preferencias", {}, f"{correo} preferencias", lambda r: r.status_code == 302)
+
+    propia = ops[0][0]
+    formulario(s, "/PortalCliente/Operaciones", "/PortalCliente/Operaciones?handler=SolicitarRoleo",
+               {"idOperacion": propia, "tipo": "ROLEO", "comentario": "Prueba"}, f"{correo} solicitar roleo",
+               lambda r: r.json().get("success") is True)
+    formulario(s, f"/PortalCliente/AprobarBL/{propia}", f"/PortalCliente/AprobarBL/{propia}?handler=Aprobar", {},
+               f"{correo} aprobar BL", lambda r: r.status_code == 302)
+    formulario(s, f"/PortalCliente/AprobarBL/{propia}", f"/PortalCliente/AprobarBL/{propia}?handler=Rechazar",
+               {"comentario": "Corregir consignatario"}, f"{correo} pedir cambios BL", lambda r: r.status_code == 302)
+
     abrir(s, "/PortalCliente/MisCotizaciones", correo)
     abrir(s, "/PortalCliente/Index", correo)
 
@@ -157,7 +206,13 @@ a = entrar("admin@demo.test", "interno")
 op = uno("SELECT TOP 1 Id FROM operaciones WHERE IsDeleted = 0 AND EsHistorica = 0 ORDER BY Id")[0]
 for carpeta in ("App", "Operaciones", "Finanzas", "Comercial", "Integraciones"):
     for ruta, con_id in paginas(carpeta):
-        abrir(a, f"{ruta}/{op}" if con_id else ruta, "admin", (200, 302) if con_id or ruta.endswith("/Edit") else (200,))
+        esperado = (200, 302) if con_id or ruta.endswith(("/Edit", "/Create")) else (200,)
+        if ruta in NECESITAN_DATO:
+            esperado = (NECESITAN_DATO[ruta],)
+        abrir(a, f"{ruta}/{op}" if con_id else ruta, "admin", esperado)
+abrir(a, f"/Operaciones/Edit?id={op}", "admin", (200, 302))
+abrir(a, f"/Operaciones/SolicitudProveedor?id={op}", "admin")
+abrir(a, "/App/PerfilEquipo?id=" + str(uno("SELECT Id FROM Usuarios WHERE Rol <> 'Cliente'")[0]), "admin")
 
 cotizacion = uno("SELECT TOP 1 Id FROM Cotizaciones WHERE TipoSolicitud = 'COTIZACION' AND TipoServicio = 'EXP MAR' ORDER BY Id DESC")
 if cotizacion:
@@ -174,6 +229,21 @@ for tipo in ("RESERVA", "COTIZACION"):
     if fila:
         abrir(a, f"/Operaciones/Create?handler=CotizacionData&id={fila[0]}", "admin", (200, 400, 404))
         abrir(a, f"/Operaciones/Create?cotizacion={fila[0]}", "admin")
+
+# Crear una operación a partir de una reserva enviada por un cliente
+reserva = uno("SELECT TOP 1 c.IdCliente, c.IdNaviera, c.IdPuertoOrigen, c.IdPuertoDestino, c.Nave, c.IdItinerario "
+              "FROM Cotizaciones c WHERE c.TipoSolicitud = 'RESERVA' AND c.IdItinerario IS NOT NULL ORDER BY c.Id DESC")
+if reserva:
+    formulario(a, "/Operaciones/Create", "/Operaciones/Create",
+               {"Operacione.NumeroBooking": "PRUEBA-RESERVA-1", "Operacione.IdCliente": reserva[0], "Operacione.IdNaviera": reserva[1],
+                "Operacione.IdPuertoOrigen": reserva[2], "Operacione.IdPuertoDestino": reserva[3], "Operacione.Nave": reserva[4],
+                "Operacione.IdItinerario": reserva[5], "Operacione.IdTipoCarga": 1, "Operacione.TipoContenedor": "40' DRY HC"},
+               "admin crea operación desde reserva",
+               lambda r: uno("SELECT COUNT(*) FROM operaciones WHERE NumeroBooking = 'PRUEBA-RESERVA-1'")[0] == 1)
+
+# Pantallas de Hapag-Lloyd sin credenciales: deben avisar, no fallar
+for ruta in ("/App/Integraciones/HapagLloyd?Origen=CLSAI&Destino=PECLL", "/App/Integraciones/TrackAndTrace?Referencia=HLXU1234567"):
+    abrir(a, ruta, "admin hapag sin credenciales")
 
 print(f"\nComprobaciones correctas: {aciertos}\nFallas: {len(fallos)}")
 for f in fallos:
