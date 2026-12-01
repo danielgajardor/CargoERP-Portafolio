@@ -61,3 +61,7 @@
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+
+# Los PDF de demostracion no deben cambiar sus saltos de linea en Windows.
+*.pdf binary
+*.zip binary
