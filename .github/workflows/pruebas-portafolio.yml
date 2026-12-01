@@ -1,0 +1,34 @@
+name: CargoERP Portafolio - Pruebas con base de datos
+on:
+  push:
+    branches: ['sync/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: SQL Server desechable
+        run: |
+          SA_PASSWORD="Ci1!$(openssl rand -hex 16)"
+          echo "::add-mask::$SA_PASSWORD"
+          echo "SA_PASSWORD=$SA_PASSWORD" >> "$GITHUB_ENV"
+          echo "ConnectionStrings__AtilsonContext=Server=localhost,1433;Database=CargoPortafolio;User Id=sa;Password=$SA_PASSWORD;TrustServerCertificate=True;MultipleActiveResultSets=true" >> "$GITHUB_ENV"
+          docker run -d --name sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$SA_PASSWORD" -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+      - name: Crear base CargoPortafolio
+        run: |
+          pip install --quiet pymssql
+          python pruebas/crear_bd.py
+      - name: Compilar
+        run: dotnet build AtilsonCargoSpa.csproj -c Release
+      - name: Comparar programa y base de datos
+        run: |
+          dotnet tool install --global dotnet-ef --version 8.0.4
+          dotnet ef dbcontext script --project AtilsonCargoSpa.csproj --configuration Release --no-build -o /tmp/modelo.sql
+          python pruebas/revisar_esquema.py /tmp/modelo.sql
