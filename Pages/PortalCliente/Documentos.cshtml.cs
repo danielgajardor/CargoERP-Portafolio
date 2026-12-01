@@ -120,12 +120,17 @@ namespace AtilsonCargoSpa.Pages.PortalCliente
         public async Task<IActionResult> OnGetArchivoAsync(int idOperacion, int idDocumento, string? tipo, bool descargar = false)
         {
             var claim = User.FindFirst("IdCliente")?.Value;
-            if (!int.TryParse(claim, out var idCliente) || idCliente <= 0) return Forbid();
+            // Desde aquí no se responde con "Acceso Restringido" ni con una página en blanco:
+            // se vuelve a la bóveda explicando la causa. El aislamiento por empresa no cambia.
+            if (!int.TryParse(claim, out var idCliente) || idCliente <= 0)
+                return VolverConAviso("Tu cuenta no tiene una empresa asignada, por eso no puede abrir documentos. Pide a ATILSON que la asocie y vuelve a iniciar sesión.");
             if (idOperacion <= 0 || idDocumento <= 0 || string.IsNullOrWhiteSpace(tipo)) return NotFound();
 
             var autorizado = await _context.Operaciones.AsNoTracking()
                 .AnyAsync(o => o.Id == idOperacion && o.IdCliente == idCliente && !o.IsDeleted && !o.EsHistorica);
-            if (!autorizado) return NotFound();
+            // Mismo mensaje si la operación no existe o es de otra empresa: no revela datos.
+            if (!autorizado)
+                return VolverConAviso("Ese documento no está disponible para la cuenta con la que tienes la sesión abierta. Si cambiaste de usuario en este navegador, vuelve a elegirlo en esta lista.");
 
             var d = await _context.OperacionesDocumentales.AsNoTracking()
                 .FirstOrDefaultAsync(x => x.Id == idDocumento && x.IdOperacion == idOperacion);
@@ -139,10 +144,7 @@ namespace AtilsonCargoSpa.Pages.PortalCliente
             // servidor se explica en la bóveda, en vez de dejar una página 404 en blanco.
             var archivo = ResolverRutaFisica(ruta);
             if (archivo == null)
-            {
-                TempData["DocumentoNoDisponible"] = "El archivo solicitado todavía no está disponible. Contacta a tu ejecutivo.";
-                return RedirectToPage();
-            }
+                return VolverConAviso("El archivo solicitado todavía no está disponible. Contacta a tu ejecutivo.");
 
             string mime = AtilsonCargoSpa.Helpers.ArchivosDocumentales.Mime(archivo);
             descargar |= !AtilsonCargoSpa.Helpers.ArchivosDocumentales.SeMuestraEnNavegador(archivo);
@@ -153,6 +155,12 @@ namespace AtilsonCargoSpa.Pages.PortalCliente
                 FileDownloadName = descargar ? Path.GetFileName(archivo) : null,
                 EnableRangeProcessing = true
             };
+        }
+
+        private IActionResult VolverConAviso(string mensaje)
+        {
+            TempData["DocumentoNoDisponible"] = mensaje;
+            return RedirectToPage();
         }
 
         // La última reemisión con archivo es la versión que ve el cliente.
