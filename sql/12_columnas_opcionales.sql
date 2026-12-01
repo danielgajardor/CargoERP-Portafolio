@@ -5,10 +5,12 @@
  fallaban "Solicitar cotizacion" y "Solicitar reserva" (Cotizaciones.TipoCarga,
  Origen y Destino), y podian fallar otros guardados internos.
 
- - Solo funciona en CargoPortafolio.
+ - Solo funciona en CargoPortafolio (se conecta sola a esa base).
  - Solo permite dejar esas columnas vacias: no borra ni cambia datos.
  - Se puede ejecutar varias veces.
 */
+USE CargoPortafolio;   -- se conecta sola a la base academica: no hace falta elegirla en ningun menu
+GO
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 SET ANSI_NULLS ON;
