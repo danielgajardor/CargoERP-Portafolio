@@ -166,7 +166,7 @@ for n in (1, 2, 3):
     formulario(s, u, u + "?handler=GuardarPlanta", {"Planta.Nombre": f"BODEGA PRUEBA {n}", "Planta.IdCiudad": ciudad,
                "Planta.Direccion": "Camino Demo 123", "Planta.UrlGoogleMaps": "https://maps.google.com/?q=-33.6,-70.7"},
                f"{correo} guardar planta",
-               lambda r: uno("SELECT COUNT(*) FROM Plantas WHERE Nombre = %s AND IdCliente = %s", (f"BODEGA PRUEBA {n}", empresa))[0] == 1)
+               lambda r: uno("SELECT COUNT(*) FROM Plantas WHERE Nombre = %s AND IdCliente = %s", f"BODEGA PRUEBA {n}", empresa)[0] == 1)
     nueva = uno("SELECT Id FROM Plantas WHERE Nombre = %s", f"BODEGA PRUEBA {n}")
     if nueva:
         formulario(s, u, f"{u}?handler=QuitarPlanta&id={nueva[0]}", {}, f"{correo} quitar planta",
