@@ -57,10 +57,19 @@
                 {
                     <span class="@(corteVencido ? "is-late" : "")"><i class="bi bi-file-earmark-check"></i> Corte doc. @s.CorteDocumental.Value.ToString("d MMM, HH:mm", cl)</span>
                 }
-                @* 15-nov: stacking de la nave (Dry / Reefer) cuando la naviera ya lo informó. *@
+                @* 17-nov: Late y Extra Late de la nave (informativos). *@
+                @if (s.FechaLate != null)
+                {
+                    <span title="Late Arrival de la nave"><i class="bi bi-hourglass-split"></i> Late @s.FechaLate.Value.ToString("d MMM, HH:mm", cl)</span>
+                }
+                @if (s.FechaExtraLate != null)
+                {
+                    <span title="Extra Late Arrival de la nave"><i class="bi bi-hourglass-bottom"></i> Extra Late @s.FechaExtraLate.Value.ToString("d MMM, HH:mm", cl)</span>
+                }
+                @* 15-nov: stacking de la nave cuando la naviera ya lo informó. 17-nov: uno solo por nave. *@
                 @foreach (var stk in AtilsonCargoSpa.Services.FechasNave.Resumen(s.StackingInicioDry, s.StackingFinDry, s.StackingInicioReefer, s.StackingFinReefer))
                 {
-                    <span title="Stacking @(stk.Tipo == "RF" ? "Reefer" : "Dry"): entrega del contenedor en puerto"><i class="bi bi-box-seam"></i> Stacking @(stk.Tipo == "RF" ? "Reefer" : "Dry") @stk.Rango</span>
+                    <span title="Stacking: entrega del contenedor en puerto"><i class="bi bi-box-seam"></i> Stacking @stk.Rango</span>
                 }
                 <span><i class="bi bi-clock"></i> @(diasParaZarpe <= 0 ? "Zarpa hoy" : diasParaZarpe == 1 ? "Zarpa mañana" : $"Zarpa en {diasParaZarpe} días")</span>
             </span>

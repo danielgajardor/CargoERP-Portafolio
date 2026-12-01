@@ -1,0 +1,84 @@
+@page
+@model AtilsonCargoSpa.Pages.App.PerfilEquipoModel
+@using AtilsonCargoSpa.Services
+@{
+    ViewData["Title"] = "Perfil del equipo";
+    var u = Model.Persona!;
+    var p = Model.Perfil;
+    var e = Model.Estado;
+    var fecha = e?.UltimaActividad;
+    var cultura = System.Globalization.CultureInfo.GetCultureInfo("es-CL");
+}
+<link rel="stylesheet" href="~/css/perfil.css" asp-append-version="true" />
+<div class="pf" style="max-width:850px">
+    <header class="pf-cabecera">
+        <h1>Perfil del equipo</h1>
+        <p><a asp-page="/App/Directorio"><i class="bi bi-arrow-left"></i> Volver al Directorio</a></p>
+    </header>
+    <section class="pf-card" style="padding:28px">
+        <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap">
+            @if (!string.IsNullOrWhiteSpace(p?.FotoUrl))
+            {
+                <img src="@p.FotoUrl" alt="Foto de @u.NombreCompleto" style="width:92px;height:92px;border-radius:50%;object-fit:cover" />
+            }
+            else
+            {
+                <div class="pf-avatar pf-avatar-ini" style="width:92px;height:92px;font-size:28px">@PerfilUsuarioService.Iniciales(u.NombreCompleto)</div>
+            }
+            <div style="flex:1;min-width:220px">
+                <h2 style="margin:0">@u.NombreCompleto</h2>
+                <p style="margin:2px 0;color:#64748b">@(p?.Cargo ?? u.Rol) · @u.Rol</p>
+                <p id="perfilEstado" data-usuario="@u.Id" style="margin:4px 0;font-size:14px">
+                    <i class="bi bi-circle-fill" style="font-size:9px;color:@(e?.EnLinea == true ? "#16a34a" : "#94a3b8")"></i>
+                    @(e?.EnLinea == true ? "En línea" : fecha.HasValue ? "Última actividad: " + fecha.Value.ToString("dd-MM-yyyy HH:mm", cultura) : "Sin actividad registrada")
+                </p>
+            </div>
+        </div>
+        <hr />
+        <div style="display:grid;gap:14px">
+            <div><strong>Correo corporativo</strong><div><a href="mailto:@u.Correo">@u.Correo</a></div></div>
+            @if (!string.IsNullOrWhiteSpace(p?.Telefono))
+            {
+                <div><strong>Teléfono</strong><div><a href="tel:@System.Text.RegularExpressions.Regex.Replace(p.Telefono, @"[^\d+]", "")">@p.Telefono</a></div></div>
+            }
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:22px">
+            @if (Model.EsYo)
+            {
+                <a asp-page="/App/Perfil" class="pf-btn">Editar mi perfil</a>
+            }
+            else
+            {
+                <a asp-page="/App/Chat" asp-route-con="@u.Id" class="pf-btn"><i class="bi bi-chat-dots"></i> Enviar mensaje</a>
+            }
+            <a asp-page="/App/Directorio" class="pf-btn pf-btn-sec">Volver al Directorio</a>
+        </div>
+    </section>
+</div>
+@section Scripts {
+    <script>
+        (function () {
+            const n = document.getElementById('perfilEstado');
+            if (!n) return;
+            async function refrescar() {
+                if (document.hidden) return;
+                try {
+                    const r = await fetch('/App/Directorio?handler=Estados', {credentials:'same-origin'});
+                    if (!r.ok) return;
+                    const x = (await r.json()).estados.find(x => x.idUsuario == Number(n.dataset.usuario));
+                    if (!x) return;
+                    const texto = x.enLinea ? 'En línea' : x.ultimaActividad
+                        ? 'Última actividad: ' + new Date(x.ultimaActividad).toLocaleString('es-CL', {dateStyle:'short',timeStyle:'short'})
+                        : 'Sin actividad registrada';
+                    n.textContent = '';
+                    const dot = document.createElement('i');
+                    dot.className = 'bi bi-circle-fill';
+                    dot.style.fontSize = '9px';
+                    dot.style.color = x.enLinea ? '#16a34a' : '#94a3b8';
+                    n.append(dot, document.createTextNode(' ' + texto));
+                } catch (_) { /* sin datos de presencia */ }
+            }
+            setInterval(refrescar, 30000);
+        })();
+    </script>
+}

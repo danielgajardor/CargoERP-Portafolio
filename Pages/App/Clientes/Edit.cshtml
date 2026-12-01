@@ -126,7 +126,7 @@
                                             <td class="fw-bold">@t.Concepto</td>
                                             <td>@(string.IsNullOrEmpty(t.Pol) ? "—" : $"{t.Pol} → {t.Pod}")</td>
                                             <td>@(t.TipoContenedor ?? "Todos")</td>
-                                            <td class="text-end fw-bold">@t.Moneda @t.PrecioPactado.ToString("N2")</td>
+                                            <td class="text-end fw-bold">@t.Moneda @t.PrecioPactado.MontoFmt("N2")</td>
                                             <td class="@(t.FechaFinVigencia < DateTime.Now ? "text-danger fw-bold" : "")">@t.FechaFinVigencia.ToString("dd-MM-yyyy")</td>
                                         </tr>
                                     }

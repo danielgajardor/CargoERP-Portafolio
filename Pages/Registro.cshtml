@@ -1,5 +1,6 @@
 @page
 @model AtilsonCargoSpa.Pages.RegistroModel
+@inject AtilsonCargoSpa.Services.SitioWebInfo SitioPublico
 @{
     Layout = null;
 }
@@ -102,7 +103,7 @@
 <body class="ac-body ac-registro">
     <div class="rg">
         <aside class="rg-lado">
-            <a href="/" aria-label="Atilson Cargo, ir al sitio" style="line-height:0"><img src="~/img/marca/atilson-logo-blanco.svg" alt="Atilson Servicios Logísticos" asp-append-version="true" /></a>
+            <a href="@SitioPublico.InicioSitio" aria-label="Atilson Cargo" style="line-height:0"><img src="~/img/marca/atilson-logo-blanco.svg" alt="Atilson Servicios Logísticos" asp-append-version="true" /></a>
             <div>
                 <h1>Portal de clientes</h1>
                 <p>Cotiza, solicita servicios y sigue tus embarques en línea.</p>
@@ -132,7 +133,10 @@
                     </ol>
                     <div class="rg-ok-acciones">
                         <a href="/Login" class="rg-btn"><i class="bi bi-box-arrow-in-right"></i> Ir a iniciar sesión</a>
-                        <a href="/" class="rg-btn rg-btn-sec"><i class="bi bi-house"></i> Volver al sitio</a>
+                        @if (SitioPublico.Visible)
+                        {
+                            <a href="/" class="rg-btn rg-btn-sec"><i class="bi bi-house"></i> Volver al sitio</a>
+                        }
                     </div>
                 </div>
             }

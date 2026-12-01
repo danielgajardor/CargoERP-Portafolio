@@ -51,7 +51,7 @@
                                 </div>
                             </div>
                             <div class="mx-campo c8">
-                                <label asp-for="Form.IdNaviera">Naviera<span class="req">*</span></label>
+                                <label asp-for="Form.IdNaviera">Naviera armadora<span class="req">*</span></label>
                                 <select asp-for="Form.IdNaviera" class="mx-input" required>
                                     <option value="">Seleccionar…</option>
                                     @foreach (var nv in Model.Navieras)
@@ -65,6 +65,34 @@
                                 <small class="text-muted">El N° de viaje no va aquí: se escribe en cada salida de Itinerarios.</small>
                             </div>
                         </div>
+                    </div>
+                </section>
+
+                @* 20-nov: una nave puede operar con varias navieras. Las marcadas aparecen como opción al
+                   crear un booking con una salida de esta nave; la elegida manda en tarifas. *@
+                <section class="mx-tarjeta">
+                    <div class="mx-tarjeta-cab"><i class="bi bi-diagram-2"></i><h2>Navieras que operan esta nave</h2></div>
+                    <div class="mx-tarjeta-cuerpo">
+                        <p class="nn-ayuda">La armadora siempre está incluida. Marca las demás navieras que venden espacio en esta nave:
+                            al crear una operación con una salida de esta nave podrás elegir entre ellas, y la elegida es la que se usa para las tarifas.</p>
+                        <div class="nn-barra">
+                            <label class="nn-buscar"><i class="bi bi-search"></i><input type="search" id="nnBuscar" placeholder="Buscar naviera…" autocomplete="off" /></label>
+                            <span class="nn-cuenta"><strong id="nnCuenta">@Model.Form.NavierasAdicionales.Count(i => i != Model.Form.IdNaviera)</strong> adicional(es)</span>
+                        </div>
+                        <div class="nn-grid" id="nnGrid">
+                            @foreach (var nv in Model.NavierasCasillas)
+                            {
+                                bool marcada = Model.Form.NavierasAdicionales.Contains(nv.Id);
+                                bool armadora = nv.Id == Model.Form.IdNaviera;
+                                <label class="nn-item @(armadora ? "es-armadora" : "") @(marcada || armadora ? "marcada" : "")" data-nn-id="@nv.Id" data-nn-texto="@nv.NombreNaviera.ToLowerInvariant()">
+                                    <input type="checkbox" name="Form.NavierasAdicionales" value="@nv.Id" checked="@(marcada || armadora)" disabled="@armadora" />
+                                    <span class="nn-dot" style="background:@(string.IsNullOrWhiteSpace(nv.ColorRepresentativo) ? "#94a3b8" : nv.ColorRepresentativo)"></span>
+                                    <span class="nn-nombre">@nv.NombreNaviera</span>
+                                    <em class="nn-tag">Armadora</em>
+                                </label>
+                            }
+                        </div>
+                        <span asp-validation-for="Form.NavierasAdicionales" class="mx-error-campo"></span>
                     </div>
                 </section>
 
@@ -107,4 +135,37 @@
 
 @section Scripts {
     <script src="~/js/maestros.js" asp-append-version="true"></script>
+    <script>
+        // 20-nov: la armadora queda marcada y bloqueada; buscar y contar navieras adicionales.
+        (function () {
+            const grid = document.getElementById('nnGrid');
+            if (!grid) return;
+            const selArmadora = document.getElementById('Form_IdNaviera');
+            const cuenta = document.getElementById('nnCuenta');
+            function refrescar() {
+                const idArm = selArmadora ? selArmadora.value : '';
+                let n = 0;
+                grid.querySelectorAll('.nn-item').forEach(item => {
+                    const chk = item.querySelector('input');
+                    const esArm = item.dataset.nnId === idArm;
+                    if (esArm) { chk.checked = true; chk.disabled = true; }
+                    else if (item.classList.contains('es-armadora')) { chk.disabled = false; chk.checked = false; }
+                    item.classList.toggle('es-armadora', esArm);
+                    item.classList.toggle('marcada', chk.checked);
+                    if (chk.checked && !esArm) n++;
+                });
+                if (cuenta) cuenta.textContent = n;
+            }
+            grid.addEventListener('change', refrescar);
+            if (selArmadora) {
+                selArmadora.addEventListener('change', refrescar);
+                if (window.jQuery) window.jQuery(selArmadora).on('change', refrescar);
+            }
+            document.getElementById('nnBuscar')?.addEventListener('input', e => {
+                const q = e.target.value.trim().toLowerCase();
+                grid.querySelectorAll('.nn-item').forEach(i => i.hidden = !!q && !i.dataset.nnTexto.includes(q));
+            });
+            refrescar();
+        })();
+    </script>
 }

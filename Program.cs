@@ -14,9 +14,12 @@ if (string.IsNullOrWhiteSpace(atilsonConnectionString))
 // Avisos del portal de clientes (15-nov-2026): el interceptor crea los avisos al guardar.
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<AtilsonCargoSpa.Services.NotificacionesClienteInterceptor>();
+// Trazabilidad de Matriz / B/L (1-dic-2026): fecha, hora y usuario de cada cambio.
+builder.Services.AddSingleton<AtilsonCargoSpa.Services.TrazaMatrizInterceptor>();
 builder.Services.AddDbContext<AtilsonContext>((sp, options) =>
     options.UseSqlServer(atilsonConnectionString)
-           .AddInterceptors(sp.GetRequiredService<AtilsonCargoSpa.Services.NotificacionesClienteInterceptor>()));
+           .AddInterceptors(sp.GetRequiredService<AtilsonCargoSpa.Services.NotificacionesClienteInterceptor>(),
+               sp.GetRequiredService<AtilsonCargoSpa.Services.TrazaMatrizInterceptor>()));
 
 // Add services to the container.
 // --- REGLAS DE ACCESO ESTRICTO (EL CANDADO ATILSON) ---
@@ -36,6 +39,9 @@ builder.Services.AddRazorPages(options =>
     options.Conventions.AuthorizeFolder("/App", "SoloInternos");
     // Equipo Atilson (oct-2026): validar cuentas y asignar roles, solo administradores.
     options.Conventions.AuthorizeFolder("/App/Equipo", "SoloAdmin");
+    // Centro de Administración y solicitudes de empresas: acceso real solo administradores.
+    options.Conventions.AuthorizeFolder("/App/Administracion", "SoloAdmin");
+    options.Conventions.AuthorizePage("/App/Clientes/Solicitudes", "SoloAdmin");
     // Roles y permisos (13-nov-2026, minuta): Finanzas solo para acceso total / Finanzas;
     // Comercial y Cotizaciones para Ventas y acceso total; Comercial › Tarifas también con el
     // permiso por persona "Tarifas de transporte" (ahí ve solo los costos de transportistas).
@@ -55,6 +61,8 @@ builder.Services.AddRazorPages(options =>
     // Históricos importados desde Excel: visibles para consulta/Finanzas, pero
     // totalmente de solo lectura dentro de Operaciones.
     options.Conventions.ConfigureFilter(new AtilsonCargoSpa.Filters.HistoricosSoloLecturaPageFilter());
+    // Marítimo, Transporte y Documental antiguos quedan exclusivamente informativos.
+    options.Conventions.ConfigureFilter(new AtilsonCargoSpa.Filters.PanelesInformativosPageFilter());
 
     // Aviso de guardado (oct-2026): mensaje de éxito/error tras cada guardado en Comercial y
     // Maestros. Ver Filters/AvisoGuardadoPageFilter.cs.
@@ -88,19 +96,28 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAssertion(ctx => AtilsonCargoSpa.Helpers.PermisosEquipo.PuedeTarifas(ctx.User)));
 });
 
+// Recuperación de contraseña: cifrado temporal de enlaces/códigos sin guardarlos en SQL.
+builder.Services.AddDataProtection();
+
 // Añade el servicio de correos
 builder.Services.AddScoped<AtilsonCargoSpa.Services.EmailService>();
+// Seguimiento GPS temporal para transportes: enlace de 8 h, sin migración SQL.
+builder.Services.AddSingleton<AtilsonCargoSpa.Services.SeguimientoCamionService>();
+builder.Services.AddScoped<AtilsonCargoSpa.Services.RevisionCertificadoCorreoService>();
 builder.Services.AddScoped<Microsoft.AspNetCore.Authentication.IClaimsTransformation, AtilsonCargoSpa.Services.VistasClaimsTransformation>(); // vistas por usuario (13-nov-2026)
 builder.Services.AddScoped<AtilsonCargoSpa.Services.FinanzasSyncService>();
 builder.Services.AddScoped<AtilsonCargoSpa.Services.TraspasoFinanzasService>();
 builder.Services.AddScoped<AtilsonCargoSpa.Services.RegistroClientesService>(); // registro de empresas desde el portal (oct-2026)
 builder.Services.AddScoped<AtilsonCargoSpa.Services.RegistroEquipoService>(); // cuentas del equipo Atilson (oct-2026)
 builder.Services.AddScoped<AtilsonCargoSpa.Services.PerfilUsuarioService>(); // Mi perfil (oct-2026)
+builder.Services.AddScoped<AtilsonCargoSpa.Services.RecuperacionClaveService>(); // recuperación sin guardar claves ni tokens en SQL
 builder.Services.AddScoped<AtilsonCargoSpa.Services.SoporteClientesService>(); // consultas del portal (oct-2026)
 builder.Services.AddScoped<AtilsonCargoSpa.Services.NotificacionesClienteService>(); // avisos del portal (15-nov-2026)
 builder.Services.AddSingleton<AtilsonCargoSpa.Services.NotificacionesCorreoWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<AtilsonCargoSpa.Services.NotificacionesCorreoWorker>());
-builder.Services.AddScoped<AtilsonCargoSpa.Services.ChatInternoService>(); // chat del equipo (nov-2026)
+builder.Services.AddScoped<AtilsonCargoSpa.Services.PresenciaEquipoService>();
+builder.Services.AddScoped<AtilsonCargoSpa.Services.ChatInternoService>();
+builder.Services.AddScoped<AtilsonCargoSpa.Services.ChatExtrasService>(); // chat del equipo (nov-2026)
 builder.Services.AddScoped<AtilsonCargoSpa.Services.LiquidacionExportService>();
 builder.Services.AddHttpClient();
 // Conectores de navieras: servicios de servidor (nunca credenciales en JavaScript).
@@ -124,13 +141,19 @@ builder.Logging.AddFilter("System.Net.Http.HttpClient." +
     AtilsonCargoSpa.Services.ShippingLines.HapagLloydScheduleProvider.HttpClientName, LogLevel.Warning);
 builder.Logging.AddFilter("System.Net.Http.HttpClient." +
     AtilsonCargoSpa.Services.ShippingLines.HapagLloydTrackingProvider.HttpClientName, LogLevel.Warning);
+builder.Services.AddHttpClient(AtilsonCargoSpa.Services.ShippingLines.HapagLloydOffersProvider.HttpClientName, c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddSingleton<AtilsonCargoSpa.Services.ShippingLines.IShippingOffersProvider,
+    AtilsonCargoSpa.Services.ShippingLines.HapagLloydOffersProvider>();
 // Noticias de Mundo Marítimo en la landing (oct-2026): se leen desde el servidor y se guardan
 // en memoria 30 min. Ver Services/NoticiasMaritimasService.cs.
 builder.Services.AddMemoryCache();
 void ClienteMundoMaritimo(HttpClient c)
 {
     c.Timeout = TimeSpan.FromSeconds(8);
-    c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; AtilsonCargoWeb/1.0; +https://www.cargoflow-demo.cl)");
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; AtilsonCargoWeb/1.0; +https://www.atilson.com)");
     c.DefaultRequestHeaders.Accept.ParseAdd("text/html,application/rss+xml,application/xml;q=0.9,image/*;q=0.8,*/*;q=0.5");
 }
 builder.Services.AddHttpClient(AtilsonCargoSpa.Services.NoticiasMaritimasService.ClienteHttp, ClienteMundoMaritimo);
@@ -138,8 +161,8 @@ builder.Services.AddHttpClient(AtilsonCargoSpa.Services.NoticiasMaritimasService
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<AtilsonCargoSpa.Services.NoticiasMaritimasService>();
 // "Seguir camión" (oct-2026): ubicación de depósito, planta y puerto (OpenStreetMap + enlaces de Google Maps).
-builder.Services.AddHttpClient("osm", c => { c.Timeout = TimeSpan.FromSeconds(8); c.DefaultRequestHeaders.UserAgent.ParseAdd("AtilsonCargoERP/1.0 (+https://www.cargoflow-demo.cl)"); });
-builder.Services.AddHttpClient("osm-sinredir", c => { c.Timeout = TimeSpan.FromSeconds(8); c.DefaultRequestHeaders.UserAgent.ParseAdd("AtilsonCargoERP/1.0 (+https://www.cargoflow-demo.cl)"); })
+builder.Services.AddHttpClient("osm", c => { c.Timeout = TimeSpan.FromSeconds(8); c.DefaultRequestHeaders.UserAgent.ParseAdd("AtilsonCargoERP/1.0 (+https://www.atilson.com)"); });
+builder.Services.AddHttpClient("osm-sinredir", c => { c.Timeout = TimeSpan.FromSeconds(8); c.DefaultRequestHeaders.UserAgent.ParseAdd("AtilsonCargoERP/1.0 (+https://www.atilson.com)"); })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<AtilsonCargoSpa.Services.UbicacionesRutaService>();
 builder.Services.AddScoped<AtilsonCargoSpa.Services.IndicadoresEconomicosService>();
@@ -196,6 +219,27 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+// En pruebas con un Quick Tunnel de Cloudflare, no exponer el ERP completo.
+// La URL pública de trycloudflare.com solo debe servir la página del conductor.
+// El personal continúa trabajando en https://localhost:7046.
+// Este filtro aplica antes de archivos estáticos y endpoints Razor.
+if (app.Environment.IsDevelopment())
+{
+    app.Use(async (ctx, next) =>
+    {
+        bool tunnelPrueba =
+            ctx.Request.Host.Host.EndsWith(".trycloudflare.com", StringComparison.OrdinalIgnoreCase) ||
+            ctx.Request.Headers.ContainsKey("CF-Ray") ||
+            ctx.Request.Headers.ContainsKey("CF-Connecting-IP");
+        if (tunnelPrueba &&
+            !string.Equals(ctx.Request.Path.Value?.TrimEnd('/'), "/Seguimiento/Camion", StringComparison.OrdinalIgnoreCase))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        await next();
+    });
+}
 // En Development sin compresión (nov-2026): si una página falla a mitad de camino, la
 // compresión cortaba la respuesta y el navegador mostraba una página en blanco
 // (ERR_CONTENT_DECODING_FAILED) en vez de la página de error con el detalle.
@@ -205,6 +249,9 @@ if (!app.Environment.IsDevelopment())
 // guardan actualmente bajo wwwroot/uploads y no deben quedar públicos.
 app.UseRouting();
 app.UseAuthentication();
+// Sitio web público oculto mientras appsettings › SitioWeb:Visible = false (16-nov-2026):
+// las páginas públicas responden 404 y "/" lleva al ingreso del sistema. Ver Helpers/SitioPublicoAcceso.cs.
+AtilsonCargoSpa.Helpers.SitioPublicoAcceso.UseSitioPublicoOculto(app);
 app.Use(async (context, next) =>
 {
     // nov-2026: también los archivos financieros (comprobantes de pago, facturas de
@@ -212,6 +259,13 @@ app.Use(async (context, next) =>
     // documentos por /PortalCliente/Documentos (handler que valida el IdCliente).
     string[] carpetasInternas = { "/uploads/documentos", "/uploads/evidencias", "/uploads/comprobantes",
         "/uploads/facturas", "/uploads/finanzas", "/uploads/instructivos", "/uploads/respaldos-reapertura" };
+    // Los adjuntos del chat se sirven ÚNICAMENTE por un handler que verifica la participación.
+    // Nunca permitir su descarga por la ruta estática /uploads/chat, ni siquiera a otros internos.
+    if (context.Request.Path.StartsWithSegments("/uploads/chat", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
     bool documental = carpetasInternas.Any(c => context.Request.Path.StartsWithSegments(c, StringComparison.OrdinalIgnoreCase));
     if (documental && (context.User.Identity?.IsAuthenticated != true ||
         !AtilsonCargoSpa.Helpers.PermisosEquipo.RolesInternos.Any(context.User.IsInRole)))
@@ -221,7 +275,21 @@ app.Use(async (context, next) =>
     }
     await next();
 });
-app.UseStaticFiles();
+// Respaldos subidos (1-dic-2026): todos los formatos admitidos se pueden abrir; los que el
+// navegador no muestra se descargan y ninguno se interpreta como página.
+var tiposArchivo = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+foreach (var tipo in AtilsonCargoSpa.Helpers.ArchivosDocumentales.TiposMime) tiposArchivo.Mappings[tipo.Key] = tipo.Value;
+app.UseStaticFiles(new StaticFileOptions
+{
+    ContentTypeProvider = tiposArchivo,
+    OnPrepareResponse = ctx =>
+    {
+        if (!ctx.Context.Request.Path.StartsWithSegments("/uploads")) return;
+        ctx.Context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        if (!AtilsonCargoSpa.Helpers.ArchivosDocumentales.SeMuestraEnNavegador(ctx.File.Name))
+            ctx.Context.Response.Headers["Content-Disposition"] = "attachment";
+    }
+});
 app.UseAuthorization();
 
 // Medición del tiempo de generación de HTML (no recopila datos de usuarios).

@@ -19,18 +19,18 @@
    ========================================================================= */
 
 .doc-corp {
-    --dc-ink: #1d1530;
-    --dc-ink-2: #2c1b4d;
-    --dc-brand: #6d2d9e;
-    --dc-brand-soft: #f5f1fa;
-    --dc-brand-line: #e4d9f1;
-    --dc-text: #3b3550;
-    --dc-muted: #6e6a80;
-    --dc-faint: #9a96ab;
-    --dc-line: #e8e5ef;
-    --dc-line-2: #dcd8e6;
+    --dc-ink: #26213b;
+    --dc-ink-2: #332947;
+    --dc-brand: #594a79;
+    --dc-brand-soft: #f1eef8;
+    --dc-brand-line: #e2dced;
+    --dc-text: #3b3650;
+    --dc-muted: #75738a;
+    --dc-faint: #9592a5;
+    --dc-line: #e7e5ee;
+    --dc-line-2: #dcd8e7;
     --dc-soft: #faf9fc;
-    --dc-side: 236px;
+    --dc-side: 224px;
 
     /* Utilidades de Bootstrap y variables propias del panel: el "celeste
        informativo" y el azul primario pasan al morado de la marca. */
@@ -50,16 +50,20 @@
 
 /* ---------- Encabezado ---------- */
 .dt-premium .doc-corp .pro-topbar {
-    border-bottom: 0 !important; margin-bottom: 14px !important; padding-bottom: 0 !important;
+    border: 1px solid var(--dc-line) !important;
+    margin-bottom: 14px !important;
+    padding: 12px 16px !important;
+    border-radius: 11px !important;
+    box-shadow: 0 1px 3px rgba(33,27,54,.025) !important;
 }
 .dt-premium .doc-corp .pro-topbar-ico {
-    width: 38px; height: 38px; border-radius: 10px; font-size: 16px;
+    width: 36px; height: 36px; border-radius: 9px; font-size: 16px;
     background: var(--dc-ink-2); color: #fff; box-shadow: none;
 }
 .dt-premium .doc-corp .pro-topbar h5 {
-    font-size: 17px; font-weight: 800 !important; letter-spacing: -.3px !important; color: var(--dc-ink) !important;
+    font-size: 15px; font-weight: 800 !important; letter-spacing: -.3px !important; color: var(--dc-ink) !important;
 }
-.dt-premium .doc-corp .pro-topbar p { font-size: 12.5px; color: var(--dc-muted) !important; margin-top: 2px !important; }
+.dt-premium .doc-corp .pro-topbar p { font-size: 10.5px; color: var(--dc-muted) !important; margin-top: 2px !important; }
 .dt-premium .doc-corp .pro-topbar-note {
     background: transparent !important; color: var(--dc-muted) !important; font-size: 11.5px !important;
     font-weight: 600 !important; padding: 0 !important;
@@ -69,18 +73,19 @@
 /* ---------- Cascarón: menú lateral + contenido ---------- */
 .dt-premium .doc-corp .pro-wrapper {
     display: grid; grid-template-columns: var(--dc-side) minmax(0, 1fr);
-    border: 1px solid var(--dc-line) !important; border-radius: 16px !important;
-    background: linear-gradient(90deg, var(--dc-soft) 0, var(--dc-soft) calc(var(--dc-side) - 1px),
-                var(--dc-line) calc(var(--dc-side) - 1px), var(--dc-line) var(--dc-side), #fff var(--dc-side)) !important;
-    box-shadow: 0 1px 2px rgba(29,21,48,.04), 0 12px 32px -24px rgba(29,21,48,.25) !important;
-    min-height: 560px;
-    overflow: hidden; overflow: clip; /* clip: recorta las esquinas sin romper el menú fijo */
+    border: 1px solid var(--dc-line) !important; border-radius: 12px !important;
+    background: linear-gradient(90deg, #faf9fc 0, #faf9fc var(--dc-side),
+                #fff var(--dc-side), #fff 100%) !important;
+    box-shadow: 0 12px 34px -29px rgba(33,27,54,.29) !important;
+    min-height: 0;
+    overflow: visible;
 }
 .dt-premium .doc-corp .pro-sidebar {
     width: auto !important; min-width: 0;
-    background: transparent !important; border-right: 0 !important;
-    padding: 20px 14px !important; gap: 2px !important;
+    background: transparent !important; border-right: 1px solid var(--dc-line) !important;
+    padding: 14px 11px !important; gap: 2px !important;
     position: sticky; top: 76px; align-self: start;
+    border-radius: 12px 0 0 12px;
 }
 .dt-premium .doc-corp .pro-sidebar .pro-label {
     font-size: 10px !important; font-weight: 700 !important; letter-spacing: .08em !important;
@@ -103,7 +108,7 @@
 /* Navegación de secciones */
 .dt-premium .doc-corp .pro-nav-btn {
     display: flex; align-items: center; width: 100%;
-    padding: 9px 10px 9px 12px !important; margin: 0 0 2px !important; border-radius: 8px !important;
+    padding: 8px 10px !important; margin: 0 0 2px !important; border-radius: 8px !important;
     border: 1px solid transparent !important; background: transparent !important;
     font-size: 12.5px !important; font-weight: 600 !important; color: var(--dc-muted) !important;
     line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -112,19 +117,37 @@
 .dt-premium .doc-corp .pro-nav-btn::before { left: 0 !important; width: 3px; background: var(--dc-brand) !important; opacity: 1 !important; border-radius: 0 3px 3px 0; }
 .dt-premium .doc-corp .pro-nav-btn:hover { background: #f1eff6 !important; color: var(--dc-ink) !important; }
 .dt-premium .doc-corp .pro-nav-btn.active {
-    background: #fff !important; color: var(--dc-ink) !important; font-weight: 700 !important;
-    border-color: var(--dc-line) !important; box-shadow: 0 1px 2px rgba(29,21,48,.06) !important;
+    background: #f0edf7 !important; color: #46345c !important; font-weight: 720 !important;
+    border-color: #e0d8eb !important; box-shadow: none !important;
 }
 .dt-premium .doc-corp .pro-nav-btn.active::before { height: 20px; background: var(--dc-brand) !important; opacity: 1 !important; }
 .dt-premium .doc-corp .pro-dot { width: 7px; height: 7px; margin-right: 10px; box-shadow: none !important; }
 .dt-premium .doc-corp .pro-nav-btn.active .pro-dot { box-shadow: none !important; }
 .doc-corp .pro-dot.bg-success { background-color: #16a34a !important; }
 .doc-corp .pro-dot.bg-warning { background-color: #d97706 !important; }
+/* 20-nov: cada certificado muestra su estado bajo el nombre (verde listo, naranja por aprobar o
+   enviar, rojo falta o rechazado) y el menú lleva una leyenda. */
+.doc-corp .pro-dot.bg-danger { background-color: #dc2626 !important; }
+.dt-premium .doc-corp .pro-nav-btn { align-items: flex-start; white-space: normal; }
+.dt-premium .doc-corp .pro-nav-btn .pro-dot { margin-top: 5px; flex: 0 0 7px; }
+.doc-corp .pro-nav-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.doc-corp .pro-nav-nombre { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doc-corp .pro-nav-estado { font-size: 10.5px; font-weight: 600; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doc-corp .pro-nav-estado--ok { color: #15803d; }
+.doc-corp .pro-nav-estado--warning { color: #b45309; }
+.doc-corp .pro-nav-estado--danger { color: #b91c1c; }
+.doc-corp .pro-nav-estado--neutral { color: #94a3b8; }
+.doc-corp .pro-nav-leyenda { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 12px 8px 0; padding-top: 10px; border-top: 1px dashed var(--dc-line); font-size: 10px; color: var(--dc-faint); }
+.doc-corp .pro-nav-leyenda span { display: inline-flex; align-items: center; gap: 5px; }
+.doc-corp .pro-nav-leyenda i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.doc-corp .pro-nav-leyenda .ley-ok { background: #16a34a; }
+.doc-corp .pro-nav-leyenda .ley-warning { background: #d97706; }
+.doc-corp .pro-nav-leyenda .ley-danger { background: #dc2626; }
 
 /* Contenido: crece con la sección (sin el alto fijo de 750 px) */
 .dt-premium .doc-corp .pro-content-area {
     height: auto !important; max-height: none !important; overflow: visible !important;
-    padding: 26px 30px 30px !important; background: transparent !important;
+    padding: 17px 21px 22px !important; background: transparent !important;
 }
 
 /* ---------- Títulos de cada sección ---------- */
@@ -133,19 +156,19 @@
     width: 30px; height: 30px; border-radius: 8px; font-size: 14px !important;
     background: var(--dc-brand-soft); color: var(--dc-brand) !important;
 }
-.dt-premium .doc-corp .pro-subtitle { font-size: 12.5px; color: var(--dc-muted) !important; }
+.dt-premium .doc-corp .pro-subtitle { font-size: 11px; color: var(--dc-muted) !important; }
 .doc-corp .border-light { border-color: var(--dc-line) !important; }
 
 /* ---------- Etiquetas y campos ---------- */
 .dt-premium .doc-corp .pro-label {
-    font-size: 10.5px !important; font-weight: 700 !important; letter-spacing: .06em !important;
+    font-size: 10px !important; font-weight: 730 !important; letter-spacing: .04em !important;
     text-transform: uppercase; color: var(--dc-muted) !important; margin-bottom: 6px;
 }
 .doc-corp .doc-label-nota { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--dc-faint); }
 .dt-premium .doc-corp .pro-input {
     border: 1px solid var(--dc-line-2) !important; border-radius: 8px !important;
-    background-color: var(--dc-soft) !important; color: var(--dc-ink) !important;
-    font-size: 13px; min-height: 38px;
+    background-color: #fff !important; color: var(--dc-ink) !important;
+    font-size: 12px; min-height: 38px;
 }
 .dt-premium .doc-corp .pro-input[readonly], .dt-premium .doc-corp select.pro-input:disabled { color: var(--dc-text) !important; }
 .dt-premium .doc-corp .edit-mode .pro-input:not([readonly]):not(:disabled) {
@@ -163,13 +186,13 @@
 .dt-premium .doc-corp .pro-card,
 .dt-premium .doc-corp .pro-card-gray,
 .dt-premium .doc-corp .pro-card-red {
-    border-radius: 12px !important; border: 1px solid var(--dc-line) !important; box-shadow: none !important;
+    border-radius: 10px !important; border: 1px solid var(--dc-line) !important; box-shadow: none !important;
 }
 .dt-premium .doc-corp .pro-card { background: #fff !important; }
 .dt-premium .doc-corp .pro-card-gray { background: var(--dc-soft) !important; }
 .dt-premium .doc-corp .pro-card-red { background: #fff !important; }
 .doc-corp .pro-card-red .pro-label i { color: #c2410c; }
-.doc-corp .doc-grupo { background: #fff !important; padding: 20px !important; }
+.doc-corp .doc-grupo { background: #fff !important; padding: 15px 16px !important; }
 .doc-corp .doc-grupo-titulo {
     display: flex; align-items: center; gap: 10px; margin: 0 0 16px;
     font-size: 13px; font-weight: 800; color: var(--dc-ink); letter-spacing: -.1px;

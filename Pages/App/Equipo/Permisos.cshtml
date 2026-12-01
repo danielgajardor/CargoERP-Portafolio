@@ -48,14 +48,24 @@
     .pv-dato { border: 1px solid var(--mx-line); border-radius: 10px; padding: 10px 12px; height: 100%; }
     .pv-dato strong { display: block; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--mx-muted); margin-bottom: 3px; }
     .pv-dato span { font-size: 13.5px; overflow-wrap: anywhere; }
+    /* 17-nov: guía para enviar por Microsoft Graph */
+    .pv-graph { border: 1px solid var(--mx-line); border-left: 4px solid #2563eb; border-radius: 10px; padding: 10px 14px; background: #f8fbff; font-size: 12.5px; }
+    .pv-graph summary { cursor: pointer; font-weight: 800; color: #1e3a8a; }
+    .pv-graph p { margin: 8px 0; }
+    .pv-graph ol { margin: 6px 0 8px; padding-left: 20px; }
+    .pv-graph li { margin-bottom: 6px; }
+    .pv-gmail { border-left-color: #16a34a; background: #f7fdf9; }
+    .pv-gmail summary { color: #14532d; }
+    .pv-remitente-nota { display: block; margin-top: 4px; font-size: 11.5px; color: var(--mx-muted); line-height: 1.4; overflow-wrap: anywhere; }
+    .pv-graph-cmd { background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 
 <div class="container-fluid py-4 mx">
     <header class="mx-cabecera">
         <div>
-            <div class="mx-miga">Maestros › Equipo Atilson</div>
+            <div class="mx-miga"><a asp-page="/App/Administracion/Index" class="text-decoration-none">Administración</a> › Equipo ATILSON</div>
             <h1 class="mx-titulo">Permisos por usuario</h1>
-            <p class="mx-subtitulo">Elige qué vistas del menú ve cada persona: el módulo completo o vista por vista. Sin selección propia, cada persona ve lo que da su rol.</p>
+            <p class="mx-subtitulo">Personaliza el acceso a Operaciones, Finanzas, Comercial e Integraciones. Los Maestros y Clientes y equipo son áreas compartidas por todo el personal interno; Administración permanece reservada.</p>
         </div>
         <a asp-page="/App/Equipo/Index" asp-route-vista="usuarios" class="btn btn-outline-secondary btn-sm"><i class="bi bi-people me-1"></i> Usuarios del equipo</a>
     </header>
@@ -71,6 +81,19 @@
     @if (TempData["PermisosError"] is string err)
     {
         <div class="alert alert-danger" style="font-size:13px;"><i class="bi bi-x-circle-fill"></i> @err</div>
+    }
+    @if (TempData["CodigoRecuperacionUnico"] is string codigoRecuperacion)
+    {
+        <div class="alert alert-warning" style="font-size:12px; border-radius:8px;" role="status">
+            <strong><i class="bi bi-shield-lock me-1"></i>Código de recuperación temporal (se muestra una sola vez)</strong>
+            <p class="mb-2 mt-1">Envía este código únicamente a la persona seleccionada por un mensaje privado. No es su contraseña y solo sirve durante 30 minutos.</p>
+            <div class="d-flex gap-2 align-items-start flex-wrap">
+                <textarea id="codigoRecuperacionPermisos" class="form-control form-control-sm flex-grow-1" readonly rows="3"
+                          style="min-width:260px;font:11px/1.35 monospace;overflow-wrap:anywhere;">@codigoRecuperacion</textarea>
+                <button type="button" class="btn btn-dark btn-sm" onclick="pvCopiarCodigo()"><i class="bi bi-clipboard me-1"></i> Copiar código</button>
+            </div>
+            <small>La persona debe abrir <strong>Restablecer contraseña</strong> desde su pantalla de inicio de sesión, pegar el código y elegir una clave nueva.</small>
+        </div>
     }
 
     <nav class="mx-segmentos mb-3" aria-label="Secciones">
@@ -150,14 +173,54 @@
             <div class="pv-cab"><div><h2>Correo del sistema</h2><p>Todos los correos (confirmaciones de zarpe y arribo, avisos de llegada, reservas, registros…) salen desde esta cuenta.</p></div></div>
             <div class="p-3">
                 <div class="row g-3 mb-3">
-                    <div class="col-md-4"><div class="pv-dato"><strong>Remitente</strong><span>@(string.IsNullOrWhiteSpace(Model.CorreoRemitente) ? "Sin configurar" : Model.CorreoRemitente)</span></div></div>
+                    <div class="col-md-4"><div class="pv-dato"><strong>Remitente</strong><span>@(string.IsNullOrWhiteSpace(Model.CorreoRemitente) ? "Sin configurar" : Model.CorreoRemitente)</span>
+                        @if (Model.CorreoPorOtraCuenta)
+                        {
+                            <small class="pv-remitente-nota">Quien recibe ve «@Model.CorreoNombreVisible» · sale por @Model.CorreoDesde@(Model.CorreoResponderA != null ? " · respuestas a " + Model.CorreoResponderA : "")</small>
+                        }
+                    </div></div>
                     <div class="col-md-4"><div class="pv-dato"><strong>Servidor</strong><span>@Model.CorreoServidor</span></div></div>
                     <div class="col-md-4"><div class="pv-dato"><strong>Estado</strong><span class="@(Model.EstadoCorreo.Valido ? "text-success" : "text-danger") fw-bold">@Model.EstadoCorreo.Mensaje</span></div></div>
                 </div>
-                @if (!Model.EstadoCorreo.Valido)
+                @if (!Model.EstadoCorreo.Valido && Model.CorreoModo != "Graph")
                 {
                     <div class="alert alert-warning small">La contraseña no se guarda en el código. En el equipo donde corre el sistema, en la carpeta del proyecto: <code>dotnet user-secrets set "Smtp:Password" "LA_CONTRASEÑA"</code> (en un servidor, la variable de entorno <code>Smtp__Password</code>). Con Microsoft 365, la cuenta debe tener habilitado "SMTP autenticado".</div>
                 }
+                @* 17-nov: Microsoft 365 desactiva el SMTP autenticado (error 535 5.7.139) y desde fines de
+                   diciembre de 2026 viene desactivado por defecto. Con Graph los correos salen por OAuth. *@
+                @* 17-nov: envío inmediato por Gmail mientras no haya administrador de Microsoft 365. *@
+                <details class="pv-graph pv-gmail mb-3" open="@(Model.CorreoModo == "Smtp" && !Model.CorreoPorOtraCuenta)">
+                    <summary><i class="bi bi-google me-1"></i> Envío inmediato por Gmail (sin administrador de Microsoft)@(Model.CorreoPorOtraCuenta ? " · activo" : "")</summary>
+                    <p>Mientras Microsoft 365 no permita el envío, los correos pueden salir por una cuenta Gmail. Quien recibe ve <strong>«Atilson Cargo (@(Model.CorreoRemitente ?? "remitente"))»</strong> y, al responder, le escribe a <strong>@(Model.CorreoRemitente ?? "el remitente")</strong>.</p>
+                    <ol>
+                        <li>En la cuenta Gmail: <strong>myaccount.google.com</strong> › Seguridad › activar la <strong>verificación en dos pasos</strong>.</li>
+                        <li><strong>myaccount.google.com/apppasswords</strong> › crear una contraseña de aplicación (por ejemplo «ERP Atilson») y copiar las 16 letras.</li>
+                        <li>En el equipo donde corre el sistema, en la carpeta del proyecto:
+                            <pre class="pv-graph-cmd">dotnet user-secrets set "Smtp:Host" "smtp.gmail.com"
+dotnet user-secrets set "Smtp:Port" "587"
+dotnet user-secrets set "Smtp:Username" "la-cuenta@gmail.com"
+dotnet user-secrets set "Smtp:Password" "contraseña de aplicación"</pre>
+                            En un servidor, las variables de entorno <code>Smtp__Host</code>, <code>Smtp__Port</code>, <code>Smtp__Username</code> y <code>Smtp__Password</code>.</li>
+                        <li>Reinicia el sistema y usa <strong>Enviar prueba</strong>.</li>
+                    </ol>
+                    <p class="mb-0 text-muted">Gmail permite unos 500 destinatarios al día. Cuando Microsoft Graph quede configurado, el sistema lo usa automáticamente y vuelve a salir desde @(Model.CorreoRemitente ?? "el remitente").</p>
+                </details>
+                <details class="pv-graph mb-3" open="@(Model.CorreoModo == "Graph" && !Model.EstadoCorreo.Valido)">
+                    <summary><i class="bi bi-microsoft me-1"></i> Enviar por Microsoft Graph (recomendado con Microsoft 365)@(Model.CorreoModo == "Graph" ? " · activo" : "")</summary>
+                    <p>Si la prueba responde <strong>535 5.7.139</strong>, Microsoft 365 tiene desactivado el SMTP autenticado. Con Graph los correos salen por HTTPS con OAuth, sin SMTP ni contraseña de la cuenta. Lo configura una vez un administrador de Microsoft 365:</p>
+                    <ol>
+                        <li>En <strong>entra.microsoft.com</strong> › Aplicaciones › Registros de aplicaciones › <strong>Nuevo registro</strong> (por ejemplo «ERP Atilson · correo», solo esta organización).</li>
+                        <li>En la app: <strong>Permisos de API</strong> › Agregar un permiso › Microsoft Graph › <strong>Permisos de aplicación</strong> › <code>Mail.Send</code>. Luego <strong>Conceder consentimiento de administrador</strong>.</li>
+                        <li><strong>Certificados y secretos</strong> › Nuevo secreto de cliente. Copia su <strong>Valor</strong> (se muestra una sola vez).</li>
+                        <li>En el equipo donde corre el sistema, en la carpeta del proyecto (los tres datos están en la página «Información general» de la app y en el secreto):
+                            <pre class="pv-graph-cmd">dotnet user-secrets set "CorreoGraph:TenantId" "Id. de directorio (inquilino)"
+dotnet user-secrets set "CorreoGraph:ClientId" "Id. de aplicación (cliente)"
+dotnet user-secrets set "CorreoGraph:ClientSecret" "Valor del secreto"</pre>
+                            En un servidor, las variables de entorno <code>CorreoGraph__TenantId</code>, <code>CorreoGraph__ClientId</code> y <code>CorreoGraph__ClientSecret</code>.</li>
+                        <li>Reinicia el sistema: el servidor de arriba pasa a decir «Microsoft Graph». Usa <strong>Enviar prueba</strong>.</li>
+                    </ol>
+                    <p class="mb-0 text-muted">Los correos siguen saliendo desde <strong>@(Model.CorreoRemitente ?? "el remitente")</strong>. Opcional: un administrador de Exchange puede limitar la app a ese buzón con «RBAC para aplicaciones» (rol <code>Application Mail.Send</code> con un ámbito de un solo buzón).</p>
+                </details>
                 <form method="post" asp-page-handler="CorreoPrueba" class="d-flex gap-2 flex-wrap align-items-end">
                     <div>
                         <label class="form-label fw-bold small mb-1" for="pvDestino">Enviar un correo de prueba a</label>
@@ -212,6 +275,13 @@
                             <option value="">Copiar de…</option>
                             @foreach (var u in Model.Usuarios.Where(x => x.Id != sel.Id && x.Activo == 1)) { <option value="@u.Id">@u.NombreCompleto</option> }
                         </select>
+                        @if (sel.Activo == 1)
+                        {
+                            <button type="submit" asp-page-handler="CodigoRecuperacion" class="btn btn-outline-dark btn-sm"
+                                    formnovalidate onclick="return confirm('¿Generar un código de recuperación de 30 minutos para esta persona? No se cambiará la contraseña actual hasta que lo utilice.');">
+                                <i class="bi bi-key me-1"></i> Recuperar acceso
+                            </button>
+                        }
                         <button type="button" class="btn btn-outline-secondary btn-sm" onclick="pvTodas(true)">Marcar todo</button>
                         <button type="button" class="btn btn-outline-secondary btn-sm" onclick="pvTodas(false)">Desmarcar todo</button>
                     </div>
@@ -266,6 +336,12 @@
 </div>
 
 <script>
+    async function pvCopiarCodigo() {
+        const campo = document.getElementById('codigoRecuperacionPermisos');
+        if (!campo) return;
+        try { await navigator.clipboard.writeText(campo.value); }
+        catch (e) { campo.select(); document.execCommand('copy'); }
+    }
     function pvFiltrar(t) {
         t = (t || '').trim().toLowerCase();
         document.querySelectorAll('.pv-u').forEach(a => { a.style.display = !t || a.dataset.pvTexto.includes(t) ? '' : 'none'; });

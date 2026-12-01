@@ -93,6 +93,8 @@
 @keyframes mx-resalta { 0%, 40% { background: #ede4fb; } 100% { background: transparent; } }
 .mx-nombre { font-weight: 800; color: var(--mx-brand-dark); font-size: 13.5px; }
 .mx-sec { display: block; font-size: 11.5px; color: var(--mx-muted); margin-top: 2px; }
+/* La etiqueta bajo el nombre va siempre en su propia línea, alineada a la izquierda. */
+.mx-tabla td > .mx-pill.mt-1 { display: flex; width: fit-content; }
 .mx-col-acciones { text-align: right; white-space: nowrap; width: 1%; }
 .mx-col-acciones form { display: inline; }
 .mx-mod { font-size: 12px; color: var(--mx-ink); white-space: nowrap; }
@@ -126,8 +128,9 @@
 .mx-campo.c3 { grid-column: span 3; }
 .mx-campo.c4 { grid-column: span 4; }
 .mx-campo.c8 { grid-column: span 8; }
+.mx-campo.c6 { grid-column: span 6; }
 .mx-campo.c12 { grid-column: span 12; }
-@media (max-width: 760px) { .mx-campo, .mx-campo.c3, .mx-campo.c4, .mx-campo.c8 { grid-column: span 12; } }
+@media (max-width: 760px) { .mx-campo, .mx-campo.c3, .mx-campo.c4, .mx-campo.c6, .mx-campo.c8 { grid-column: span 12; } }
 
 .mx-campo label {
     display: block; font-size: 11px; font-weight: 800; color: var(--mx-muted);
@@ -193,3 +196,26 @@
 .mx-hist-meta { color: var(--mx-muted); font-size: 11px; margin-top: 1px; }
 .mx-hist-origen { color: var(--mx-muted); font-size: 10.5px; font-style: italic; }
 .mx-hist-vacio { font-size: 12px; color: var(--mx-muted); }
+
+/* 20-nov: Naves · navieras que operan la nave (casillas) */
+.nn-ayuda { font-size: 12.5px; color: #64748b; margin: 0 0 12px; max-width: 760px; }
+.nn-barra { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.nn-buscar { position: relative; flex: 1 1 240px; max-width: 340px; margin: 0; }
+.nn-buscar i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: #94a3b8; font-size: 13px; }
+.nn-buscar input { width: 100%; height: 36px; border: 1px solid #e2e8f0; border-radius: 9px; padding: 0 12px 0 32px; font-size: 13px; }
+.nn-buscar input:focus { outline: 0; border-color: #7c3aed; box-shadow: 0 0 0 3px #ede9fe; }
+.nn-cuenta { font-size: 12px; color: #64748b; }
+.nn-cuenta strong { color: #4c1d95; font-size: 15px; }
+.nn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.nn-item { display: flex; align-items: center; gap: 9px; margin: 0; padding: 9px 11px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; cursor: pointer; transition: border-color .12s, background .12s; min-width: 0; }
+.nn-item[hidden] { display: none !important; }
+.nn-item:hover { border-color: #c4b5fd; }
+.nn-item.marcada { border-color: #a78bfa; background: #f8f5ff; }
+.nn-item input { width: 16px; height: 16px; flex: none; accent-color: #5b21b6; }
+.nn-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.nn-nombre { font-size: 12.5px; font-weight: 700; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.nn-tag { display: none; font-style: normal; font-size: 9.5px; font-weight: 800; color: #fff; background: #5b21b6; border-radius: 5px; padding: 2px 6px; }
+.nn-item.es-armadora { cursor: default; border-color: #5b21b6; background: #f5f3ff; }
+.nn-item.es-armadora .nn-tag { display: inline-block; }
+.nn-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 6px; vertical-align: middle; }
+.nn-chip { font-size: 10px; font-weight: 700; color: #5b21b6; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 999px; padding: 1px 7px; white-space: nowrap; }

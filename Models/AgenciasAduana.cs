@@ -15,6 +15,9 @@ namespace AtilsonCargoSpa.Models
         public string? Rut { get; set; }
         public string? Contacto { get; set; }
         public string? CorreoContacto { get; set; }
+        // 18-nov-2026: agente de aduana que factura «Honorarios Agente de Aduana» (ej. Stephens).
+        // La agencia (ej. Stembex) factura «Servicio de Embarque». Ver Sql/2026-11_ajustes_18nov.sql.
+        public string? AgenteAduana { get; set; }
         public int Activo { get; set; }
         public DateTime FechaCreacion { get; set; }
         public string UsuarioCreador { get; set; } = null!;

@@ -179,12 +179,12 @@
                     <td title="@op.OrigenHistorico">@(!string.IsNullOrWhiteSpace(op.OrigenHistorico) ? op.OrigenHistorico : "Excel histórico")</td>
                     <td class="text-center"><span class="hist-chip">@txs.Count</span></td>
                     <td class="text-end hist-money">
-                        @if(ingUsd != 0){<div>USD @ingUsd.ToString("N2")</div>}
+                        @if(ingUsd != 0){<div>USD @ingUsd.MontoFmt("N2")</div>}
                         @if(ingClp != 0){<div>$ @ingClp.ToString("N0")</div>}
                         @if(ingUsd == 0 && ingClp == 0){<span>—</span>}
                     </td>
                     <td class="text-end hist-money">
-                        @if(egrUsd != 0){<div>USD @egrUsd.ToString("N2")</div>}
+                        @if(egrUsd != 0){<div>USD @egrUsd.MontoFmt("N2")</div>}
                         @if(egrClp != 0){<div>$ @egrClp.ToString("N0")</div>}
                         @if(egrUsd == 0 && egrClp == 0){<span>—</span>}
                     </td>

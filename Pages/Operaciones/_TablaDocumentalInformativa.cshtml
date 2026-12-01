@@ -1,0 +1,134 @@
+@model AtilsonCargoSpa.Models.PanelServicioInformativoVm
+@using System.Linq
+@using AtilsonCargoSpa.Helpers
+@* 20-nov: un certificado por columna; las que no aplican según SAG/Sernapesca quedan en gris. *@
+@{
+    var columnas = new[] { ("dus", "DUS / DIN"), ("ori", "Origen / TLC"), ("fit", "Fito SAG"), ("san", "Sanitario"),
+        ("cap", "Captura"), ("sub", "Subcerts"), ("base", "Docs. base"), ("fullset", "Full Set") };
+}
+<div class="table-container opidx-premium opi-tabla-wrap">
+<table class="table table-exec opi-tabla opi-tabla-documental">
+    <thead><tr>
+        <th>Booking / Cliente</th><th>Modalidad / Agencia</th>
+        @foreach (var (_, titulo) in columnas)
+        {
+            <th class="opi-th-cert">@titulo</th>
+        }
+        <th></th>
+    </tr></thead>
+    <tbody>
+    @foreach (var op in Model.Operaciones)
+    {
+        var doc = OperacionesPanelEstado.Principal(op);
+        var certs = PanelServicioHelper.CertificadosDe(op).ToDictionary(c => c.Clave);
+        int extras = Model.DocumentosAdicionalesPorOperacion.TryGetValue(op.Id, out var n) ? n : 0;
+        int fichasCont = op.OperacionesDocumentales?.Count(x => x.IdUnidadTecnica.HasValue) ?? 0;
+        string modalidad = OperacionesPanelEstado.Modalidad(doc);
+        string claseModalidad = doc?.AplicaSernapesca == true ? "serna" : doc?.AplicaSag == true ? "sag" : "ninguna";
+        string url = $"/Operaciones/Detalle/{op.Id}";
+        var notas = Model.NotasPorOperacion.TryGetValue(op.Id, out var lista) ? lista : new List<NotasDocumental.Item>();
+        int notasActivas = notas.Count(x => !x.Archivada);
+        <tr tabindex="0" role="link" class="row-main opi-row-clic" onclick="window.location.href='@url'"
+            onkeydown="if(event.key==='Enter'&&event.target===this)window.location.href='@url'">
+            <td>
+                <a class="opi-bkg booking-txt" href="@url" onclick="event.stopPropagation()">@op.NumeroBooking</a>
+                <button type="button" class="opi-nota-btn @(notasActivas > 0 ? "con-notas" : "")" data-notas="notas-op-@op.Id" data-booking="@op.NumeroBooking"
+                        data-url="@($"{url}?seccion=notas#det-documental")" onclick="event.stopPropagation(); window.verNotasOperacion(this)"
+                        title="@(notasActivas == 1 ? "1 nota" : $"{notasActivas} notas") de esta operación" aria-label="Ver notas del booking @op.NumeroBooking (@notasActivas)">
+                    <i class="bi @(notasActivas > 0 ? "bi-sticky-fill" : "bi-sticky")" aria-hidden="true"></i> (@notasActivas)
+                </button>
+                <small>@(op.IdClienteNavigation?.RazonSocial ?? "Cliente sin informar")</small>
+                @if (fichasCont > 0 || extras > 0)
+                {
+                    <span class="opi-tag">@(fichasCont > 0 ? $"{fichasCont} ficha(s) por contenedor" : "")@(fichasCont > 0 && extras > 0 ? " · " : "")@(extras > 0 ? $"+{extras} respaldo(s)" : "")</span>
+                }
+            </td>
+            <td>
+                <span class="opi-modalidad opi-modalidad--@claseModalidad">@modalidad</span>
+                <small>@OperacionesPanelEstado.Agencia(doc)</small>
+            </td>
+            @foreach (var (clave, titulo) in columnas)
+            {
+                var e = certs[clave].Estado;
+                <td class="opi-td-cert">
+                    @if (e.Clase == "neutral" && e.Texto == "No aplica")
+                    {
+                        <span class="opi-na" title="@titulo: @e.Detalle">—</span>
+                    }
+                    else
+                    {
+                        <span class="opi-cert opi-cert--@e.Clase" title="@titulo: @e.Texto. @e.Detalle"><i></i>@e.Texto</span>
+                        @if (clave == "dus" && !string.IsNullOrWhiteSpace(doc?.DusDin ?? doc?.Din))
+                        {
+                            <small>@(doc?.DusDin ?? doc?.Din)</small>
+                        }
+                    }
+                </td>
+            }
+            <td class="opi-celda-abrir"><i class="bi bi-chevron-right"></i></td>
+        </tr>
+    }
+    </tbody>
+</table>
+</div>
+
+@* Contenido de la ventana de notas de cada booking. *@
+@foreach (var op in Model.Operaciones)
+{
+    var notas = Model.NotasPorOperacion.TryGetValue(op.Id, out var lista) ? lista : new List<NotasDocumental.Item>();
+    <template id="notas-op-@op.Id">
+        @if (notas.Count == 0)
+        {
+            <p class="opi-notas-vacio"><i class="bi bi-sticky"></i> Esta operación aún no tiene notas.</p>
+        }
+        @foreach (var archivadas in new[] { false, true })
+        {
+            var grupo = notas.Where(x => x.Archivada == archivadas).ToList();
+            if (grupo.Count == 0) { continue; }
+            if (archivadas) { <h6 class="opi-notas-sub"><i class="bi bi-archive"></i> Archivadas (@grupo.Count)</h6> }
+            @foreach (var n in grupo)
+            {
+                var contenedor = n.IdUnidadTecnica is int u ? op.Unidadestecnicas?.FirstOrDefault(x => x.Id == u)?.NroContenedor : null;
+                <article class="opi-nota opi-nota--@n.Color">
+                    <div class="opi-nota__marcas">
+                        <span class="opi-nota__marca">@NotasDocumental.Nombre(n.Categoria)</span>
+                        @if (!string.IsNullOrWhiteSpace(contenedor)) { <span class="opi-nota__marca">@contenedor</span> }
+                        @if (n.Fijada) { <span class="opi-nota__marca is-fijada"><i class="bi bi-pin-angle-fill"></i> Fijada</span> }
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(n.Titulo)) { <b>@n.Titulo</b> }
+                    <p>@n.Texto</p>
+                    <small><i class="bi bi-person-circle"></i> @n.Autor · @n.FechaTexto@(n.Editor != null ? $" · editada por {n.Editor}" : "")</small>
+                </article>
+            }
+        }
+    </template>
+}
+
+<div class="modal fade opi-notas-modal" id="modalNotasOperacion" tabindex="-1" aria-labelledby="modalNotasTitulo" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalNotasTitulo"><i class="bi bi-stickies"></i> <span></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body"></div>
+            <div class="modal-footer">
+                <a class="opi-nota-abrir" data-ir-operacion><i class="bi bi-box-arrow-up-right"></i> Abrir en la operación</a>
+                <a class="opi-nota-abrir" data-ir-panel><i class="bi bi-list-ul"></i> Ver en el panel de notas</a>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+    window.verNotasOperacion = function (boton) {
+        const modal = document.getElementById('modalNotasOperacion');
+        const plantilla = document.getElementById(boton.dataset.notas);
+        if (!modal || !plantilla || !window.bootstrap) return;
+        if (modal.parentElement !== document.body) document.body.appendChild(modal);
+        modal.querySelector('.modal-title span').textContent = 'Notas · ' + (boton.dataset.booking || 'Operación');
+        modal.querySelector('.modal-body').replaceChildren(plantilla.content.cloneNode(true));
+        modal.querySelector('[data-ir-operacion]').href = boton.dataset.url;
+        modal.querySelector('[data-ir-panel]').href = '/Operaciones/NotasDocumental?Estado=todas&Buscar=' + encodeURIComponent(boton.dataset.booking || '');
+        bootstrap.Modal.getOrCreateInstance(modal).show();
+    };
+</script>

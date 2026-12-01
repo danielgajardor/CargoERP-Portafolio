@@ -20,10 +20,10 @@ namespace AtilsonCargoSpa.Helpers
 
         /// <summary>
         /// Acceso total por persona (además del rol Administrador). Minuta de roles (13-nov-2026):
-        /// las jefaturas con acceso total. Un usuario de operaciones pasa a Operaciones (sin Finanzas); su acceso a
+        /// Cristián y Jane con acceso total. Ignacio pasa a Operaciones (sin Finanzas); su acceso a
         /// las tarifas de transporte es un permiso propio (Usuarios.PermisoTarifasTransporte).
         /// </summary>
-        public static readonly string[] Jefaturas = { "Gerente Demo", "Jefe Operaciones Demo", "Jefa Finanzas Demo", "Sistema", "Admin" };
+        public static readonly string[] Jefaturas = { "Daniel Gajardo", "Cristian Prada", "Jane Diaz", "Sistema", "Admin" };
 
         /// <summary>Claim del permiso por persona de tarifas de transporte (se agrega al iniciar sesión).</summary>
         public const string ClaimPermiso = "Permiso";
@@ -78,6 +78,12 @@ namespace AtilsonCargoSpa.Helpers
         public static bool PuedeVer(ClaimsPrincipal? user, string clave)
         {
             if (!Interno(user)) return false;
+            // Zonas compartidas: todos los internos pueden consultar equipo y maestros
+            // incluso si un administrador personalizó el resto de sus vistas.
+            // Las solicitudes de registro contienen datos de terceros y son exclusivas de admin.
+            if (clave == "maestros.solicitudes") return EsAdmin(user);
+            if (clave.StartsWith("maestros.", StringComparison.Ordinal) ||
+                clave.StartsWith("equipo.", StringComparison.Ordinal)) return true;
             return Personalizado(user) ? user!.HasClaim(ClaimVista, clave) : VistaPorRol(user, clave);
         }
 

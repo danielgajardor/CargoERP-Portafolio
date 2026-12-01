@@ -189,6 +189,12 @@ body:has(.cf-premium) {
 }
 .cf-res-chip--ext { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
 .cf-res-chip--pend { color: #b45309; background: #fffbeb; border-color: #fde68a; }
+/* 17-nov: concepto a la izquierda y sus etiquetas en una columna fija, una bajo otra, para que
+   «Extracosto» / «Por asignar» queden alineadas entre todas las filas. */
+.cf-res-linea { display: grid; grid-template-columns: minmax(0, 1fr) 96px; column-gap: 10px; align-items: start; }
+.cf-res-linea .cf-res-concepto { min-width: 0; overflow-wrap: break-word; line-height: 18px; }
+.cf-res-etiquetas { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding-top: 1px; }
+.cf-res-etiquetas .cf-res-chip { margin-left: 0; white-space: nowrap; }
 .cf-res-monto { font-family: var(--font-mono); font-size: 12px; color: #475569; white-space: nowrap; }
 .cf-res-monto + .cf-res-monto { margin-top: 2px; }
 .cf-res-pos { color: #15803d; font-weight: 700; }

@@ -30,6 +30,11 @@ namespace AtilsonCargoSpa.Models
         // "Arribo Efectivo" (EtaReal) de los bookings de esta salida.
         public DateTime? ArriboEfectivo { get; set; }
         public DateTime? CorteDocumental { get; set; }
+        // 17-nov-2026: Late y Extra Late de la nave (informativos). Es la fecha límite que informa
+        // la naviera para toda la nave: no se copia a los bookings ni depende de si una operación
+        // tiene o no un Late en trámite. Ver Sql/2026-11_late_extralate_salidas.sql.
+        public DateTime? FechaLate { get; set; }
+        public DateTime? FechaExtraLate { get; set; }
         // Stacking de la salida (13-nov-2026), opcional: apertura y cierre, distinto para Dry y Reefer.
         // Se copia a los bookings de la salida según su tipo de carga (Services/FechasNaveServicio.cs).
         // Ver Sql/2026-11_stacking_salidas.sql.
@@ -37,6 +42,22 @@ namespace AtilsonCargoSpa.Models
         public DateTime? StackingFinDry { get; set; }
         public DateTime? StackingInicioReefer { get; set; }
         public DateTime? StackingFinReefer { get; set; }
+
+        // 17-nov-2026: el stacking es UNO por salida (nave + viaje), igual para todos sus bookings,
+        // sean Dry o Reefer. Se guarda en las columnas Dry y Reefer a la vez (no se borra ninguna);
+        // al leer manda Dry y, si falta, lo que hubiera quedado en Reefer de antes.
+        [NotMapped]
+        public DateTime? StackingInicio
+        {
+            get => StackingInicioDry ?? StackingInicioReefer;
+            set { StackingInicioDry = value; StackingInicioReefer = value; }
+        }
+        [NotMapped]
+        public DateTime? StackingFin
+        {
+            get => StackingFinDry ?? StackingFinReefer;
+            set { StackingFinDry = value; StackingFinReefer = value; }
+        }
         public string? Transbordo { get; set; }
         public string? Observaciones { get; set; }
         public bool Activo { get; set; } = true;

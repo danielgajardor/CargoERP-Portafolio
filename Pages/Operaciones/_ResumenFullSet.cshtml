@@ -1,0 +1,301 @@
+@model AtilsonCargoSpa.Models.DocumentalPanelVm
+@using System.Linq
+@using AtilsonCargoSpa.Helpers
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment Env
+@inject AtilsonCargoSpa.Services.EmailService Correo
+@{
+    var archivos = DocumentalFullSetHelper.Construir(Model.Op, Model.DocumentosAdicionales);
+    // 20-nov: agrupado por categoría, en el orden en que se arma un Full Set.
+    string[] orden = { "Embarque", "Origen", "SAG", "Sernapesca", "Documentación extra" };
+    var grupos = archivos.GroupBy(a => a.Categoria)
+        .OrderBy(g => Array.IndexOf(orden, g.Key) is var i && i >= 0 ? i : 99).ThenBy(g => g.Key).ToList();
+    string Icono(string categoria) => categoria switch
+    {
+        "Embarque" => "bi-box-seam", "Origen" => "bi-globe2", "SAG" => "bi-flower1",
+        "Sernapesca" => "bi-water", _ => "bi-paperclip"
+    };
+    int adicionales = archivos.Count(a => a.Adicional);
+
+    // 20-nov: «Seleccionar documentos» — documentos esperados según la modalidad (SAG / Sernapesca)
+    // y tamaño de cada archivo, para que el envío no supere el máximo por correo.
+    var docPrincipal = OperacionesPanelEstado.Principal(Model.Op);
+    bool aplicaSag = docPrincipal?.AplicaSag == true, aplicaSerna = docPrincipal?.AplicaSernapesca == true;
+    bool autovisativo = docPrincipal?.OrigenAutovisativo == true;
+    var esperados = new List<(string Categoria, string Nombre, string[] Alias)>
+    {
+        ("Embarque", "Booking ATILSON", new[] { "Booking ATILSON" }),
+        ("Embarque", "Factura comercial", new[] { "Factura comercial", "Factura" }),
+        ("Embarque", "Packing list", new[] { "Packing list", "Instructivo + Packing list" }),
+        ("Embarque", "Guía despacho", new[] { "Guía despacho" }),
+        ("Embarque", "Instructivo", new[] { "Instructivo", "Instructivo + Packing list" }),
+        ("Embarque", "Bill of Lading", new[] { "Bill of Lading", "B/L", "Matriz" }),
+    };
+    if (!autovisativo) esperados.Add(("Origen", "Origen / TLC", new[] { "Origen / TLC" }));
+    if (aplicaSag) esperados.Add(("SAG", "Fitosanitario", new[] { "Fitosanitario" }));
+    if (aplicaSerna)
+    {
+        esperados.Add(("Sernapesca", "Sanitario", new[] { "Sanitario" }));
+        esperados.Add(("Sernapesca", "Captura", new[] { "Captura" }));
+    }
+    var faltantes = esperados.Where(e => !archivos.Any(a => e.Alias.Contains(a.Documento, StringComparer.OrdinalIgnoreCase))).ToList();
+    long Tamano(string ruta)
+    {
+        try
+        {
+            if (!ruta.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase)) return -1;
+            string raiz = System.IO.Path.GetFullPath(System.IO.Path.Combine(Env.WebRootPath, "uploads"));
+            string fisica = System.IO.Path.GetFullPath(System.IO.Path.Combine(raiz, ruta.Substring("/uploads/".Length).Replace('/', System.IO.Path.DirectorySeparatorChar)));
+            return fisica.StartsWith(raiz + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(fisica)
+                ? new System.IO.FileInfo(fisica).Length : -1;
+        }
+        catch { return -1; }
+    }
+    string Peso(long b) => b < 0 ? "No encontrado" : b < 1024 * 1024 ? $"{Math.Max(1, b / 1024)} KB" : $"{b / 1048576.0:0.0} MB";
+    var gruposEnvio = archivos.Select(a => (Item: a, Bytes: a.Automatico ? 0L : Tamano(a.Ruta)))
+        .Concat(faltantes.Select(f => (Item: new DocumentalFullSetHelper.Archivo(f.Categoria, f.Nombre, null, "", null, 1, false), Bytes: -2L)))
+        .GroupBy(x => x.Item.Categoria)
+        .OrderBy(g => Array.IndexOf(orden, g.Key) is var i && i >= 0 ? i : 99).ThenBy(g => g.Key).ToList();
+    string modalId = $"modalFullSetEnvio-{Model.Op.Id}";
+    int reemisiones = archivos.Count(a => !a.Adicional && a.Slot > 1);
+
+    // 1-dic: Full Set en un solo archivo (ficha principal) con su registro de carga y envíos.
+    var fsDoc = Model.Op.OperacionesDocumentales?.FirstOrDefault(x => x.IdUnidadTecnica == null);
+    string? fsRuta = string.IsNullOrWhiteSpace(fsDoc?.RutaFullSet) ? null : fsDoc!.RutaFullSet;
+    bool fsBloqueado = (fsDoc?.CertsBloqueados ?? "").Split(',').Contains("base-fullset");
+    var fsHistorial = EventosDocumentales.De(Model.DocumentosAdicionales, "fs-");
+    var fsCarga = fsHistorial.FirstOrDefault(x => x.ClaveDocumento == EventosDocumentales.FullSetCarga && x.RutaArchivo == fsRuta);
+    var fsEnvio = fsHistorial.FirstOrDefault(x => x.ClaveDocumento == EventosDocumentales.FullSetEnvio && x.RutaArchivo == fsRuta);
+    long fsBytes = fsRuta == null ? -1 : Tamano(fsRuta);
+}
+<section class="doc-fullset" aria-label="Full Set Digital — inventario de documentos">
+    <div class="fs-unico" data-fs-unico data-tiene-archivo="@(fsRuta != null ? "true" : "false")">
+        <div class="fs-unico-titulo">
+            <i class="bi bi-file-earmark-arrow-up"></i>
+            <div>
+                <h4>Full Set en un solo archivo</h4>
+                <p>Si ya lo tienes armado, súbelo aquí (@ArchivosDocumentales.Descripcion, hasta 25 MB) y envíalo al cliente.</p>
+            </div>
+            @if (fsRuta != null)
+            {
+                <span class="fs-unico-estado @(fsEnvio != null ? "ok" : "pendiente")">
+                    <i class="bi @(fsEnvio != null ? "bi-send-check-fill" : "bi-clock")"></i> @(fsEnvio != null ? "Enviado" : "Cargado · sin enviar")
+                </span>
+            }
+        </div>
+        @if (fsRuta != null)
+        {
+            <div class="fs-unico-archivo">
+                <i class="bi @ArchivosDocumentales.Icono(fsRuta)"></i>
+                <div>
+                    <strong>@(fsCarga?.NombreOriginal ?? System.IO.Path.GetFileName(fsRuta))</strong>
+                    <small>
+                        @Peso(fsBytes)
+                        @if (!string.IsNullOrWhiteSpace(fsDoc!.NumFullSet)) { <text> · Ref. @fsDoc.NumFullSet</text> }
+                        @if (fsCarga != null) { <text> · Cargado el @fsCarga.FechaRegistro.ToString("dd-MM-yyyy HH:mm") por @fsCarga.UsuarioRegistro</text> }
+                    </small>
+                    @if (fsEnvio != null)
+                    {
+                        <small class="fs-unico-enviado">Enviado el @fsEnvio.FechaRegistro.ToString("dd-MM-yyyy HH:mm") por @fsEnvio.UsuarioRegistro a @fsEnvio.NombreOriginal</small>
+                    }
+                </div>
+                <div class="fs-unico-botones">
+                    <a class="fs-unico-btn" href="@fsRuta" target="_blank" rel="noopener noreferrer"><i class="bi bi-eye"></i> Ver</a>
+                    <button type="button" class="fs-unico-btn principal" data-ruta="@fsRuta" onclick="abrirEnvioFullSet(@Model.Op.Id, this.dataset.ruta)"><i class="bi bi-send"></i> Enviar al cliente</button>
+                    @if (!fsBloqueado)
+                    {
+                        <button type="button" class="fs-unico-btn quitar" onclick="quitarRespaldoDocumental('base-fullset', 1, '@Model.IdSuffix', this)"><i class="bi bi-trash3"></i> Quitar</button>
+                    }
+                </div>
+            </div>
+            @if (fsBytes > Correo.LimiteAdjuntosBytes)
+            {
+                <p class="fs-unico-aviso"><i class="bi bi-exclamation-triangle-fill"></i> Pesa @Peso(fsBytes) y el máximo por correo es @Peso(Correo.LimiteAdjuntosBytes): no podrá ir adjunto. Sube una versión más liviana o descárgalo y envíalo por otro medio.</p>
+            }
+        }
+        @if (fsBloqueado)
+        {
+            <p class="fs-unico-aviso"><i class="bi bi-lock-fill"></i> Remitido a Finanzas: para reemplazarlo solicita el desbloqueo.</p>
+        }
+        else
+        {
+            <div class="fs-unico-subir">
+                <input type="file" class="form-control form-control-sm" accept="@ArchivosDocumentales.Accept" aria-label="Archivo del Full Set" />
+                <input type="text" class="form-control form-control-sm" data-fs-referencia maxlength="100" placeholder="N° o referencia (opcional)" aria-label="Referencia del Full Set" />
+                <button type="button" class="fs-unico-btn principal" onclick="subirFullSetArchivo('@Model.IdSuffix', this)">
+                    <i class="bi bi-upload"></i> @(fsRuta != null ? "Reemplazar archivo" : "Subir archivo Full Set")
+                </button>
+            </div>
+        }
+        @if (fsHistorial.Count > 0)
+        {
+            <details class="fs-unico-historial">
+                <summary>Historial (@fsHistorial.Count)</summary>
+                <ul>
+                    @foreach (var h in fsHistorial)
+                    {
+                        <li>
+                            <span>@h.FechaRegistro.ToString("dd-MM-yyyy HH:mm")</span>
+                            <strong>@h.UsuarioRegistro</strong>
+                            <em>@(h.ClaveDocumento == EventosDocumentales.FullSetEnvio ? "Envió a " + h.NombreOriginal
+                                : h.ClaveDocumento == EventosDocumentales.FullSetRetiro ? "Retiró el archivo"
+                                : "Cargó " + h.NombreOriginal)</em>
+                        </li>
+                    }
+                </ul>
+            </details>
+        }
+    </div>
+
+    <div class="doc-fullset-summary">
+        <div>
+            <h4><i class="bi bi-folder2-open me-1"></i> Full Set · todos los documentos de la operación</h4>
+            <p>Se arma solo con los archivos cargados: principales, reemisiones, respaldos adicionales («+ Respaldo») y fichas por contenedor.</p>
+        </div>
+        <div class="doc-fullset-acciones">
+            <span class="doc-fullset-count"><strong>@archivos.Count</strong> archivo(s)</span>
+            @if (reemisiones > 0)
+            {
+                <span class="doc-fullset-pill">@reemisiones reemisión(es)</span>
+            }
+            @if (adicionales > 0)
+            {
+                <span class="doc-fullset-pill">@adicionales adicional(es)</span>
+            }
+            @if (archivos.Count > 0)
+            {
+                <button type="button" class="doc-fullset-enviar" onclick="abrirEnvioFullSet(@Model.Op.Id)"><i class="bi bi-ui-checks me-1"></i> Seleccionar documentos y enviar</button>
+                <a class="doc-fullset-export" asp-page="/Operaciones/Detalle" asp-page-handler="FullSetPaquete"
+                    asp-route-id="@Model.Op.Id"><i class="bi bi-download me-1"></i> Descargar ZIP</a>
+            }
+        </div>
+    </div>
+    @if (archivos.Count == 0)
+    {
+        <div class="doc-fullset-vacio"><i class="bi bi-inbox"></i> Aún no hay archivos cargados. Los documentos que adjuntes en cada certificado se incorporan aquí automáticamente.</div>
+    }
+    else
+    {
+        @foreach (var g in grupos)
+        {
+            <div class="doc-fullset-grupo">
+                <h5><i class="bi @Icono(g.Key)"></i> @g.Key <span>@g.Count()</span></h5>
+                <div class="doc-fullset-list">
+                    @foreach (var item in g)
+                    {
+                        <a class="doc-fullset-item" href="@item.Ruta" target="_blank" rel="noopener noreferrer" title="Abrir @item.Documento">
+                            <i class="bi @(item.Automatico ? "bi-file-earmark-pdf" : ArchivosDocumentales.Icono(item.Ruta)) doc-fullset-icono"></i>
+                            <span class="doc-fullset-texto">
+                                <strong>@item.Documento</strong>
+                                <small>
+                                    @(!string.IsNullOrWhiteSpace(item.Numero) ? "N° " + item.Numero : "Sin número")
+                                    @if (item.Contenedor != null) { <text> · @item.Contenedor</text> }
+                                </small>
+                            </span>
+                            <span class="doc-fullset-tags">
+                                @if (item.Automatico)
+                                {
+                                    <em class="doc-fullset-tag doc-fullset-tag--auto">Automático</em>
+                                }
+                                else if (item.Adicional)
+                                {
+                                    <em class="doc-fullset-tag doc-fullset-tag--adicional">Adicional</em>
+                                }
+                                else if (item.Slot > 1)
+                                {
+                                    <em class="doc-fullset-tag doc-fullset-tag--reemision">Reemisión @(item.Slot - 1)</em>
+                                }
+                                else
+                                {
+                                    <em class="doc-fullset-tag">Principal</em>
+                                }
+                            </span>
+                            <i class="bi bi-box-arrow-up-right doc-fullset-abrir"></i>
+                        </a>
+                    }
+                </div>
+            </div>
+        }
+    }
+    @* Ventana «Seleccionar documentos»: sin atributos name para no viajar con el formulario documental;
+       el JS la mueve al <body> al abrirla. *@
+    <div class="modal fade fs-envio" id="@modalId" tabindex="-1" aria-labelledby="@(modalId)-titulo" aria-hidden="true"
+         data-id-op="@Model.Op.Id" data-limite="@Correo.LimiteAdjuntosBytes" data-booking="@Model.Op.NumeroBooking">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title" id="@(modalId)-titulo"><i class="bi bi-send-check me-2"></i>Enviar Full Set al cliente</h5>
+                        <p class="fs-envio-sub">BK @Model.Op.NumeroBooking · modalidad
+                            <strong>@(aplicaSerna ? "Sernapesca" : aplicaSag ? "SAG" : "sin SAG / Sernapesca")</strong> · marca los documentos que quieres adjuntar.</p>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="fs-envio-grid">
+                        <div class="fs-envio-docs">
+                            <div class="fs-envio-acciones">
+                                <span><strong class="fs-envio-n">0</strong> seleccionado(s)</span>
+                                <button type="button" class="fs-envio-link" data-fs-todos="1">Seleccionar todos</button>
+                                <button type="button" class="fs-envio-link" data-fs-todos="0">Ninguno</button>
+                            </div>
+                            @foreach (var g in gruposEnvio)
+                            {
+                                <fieldset class="fs-envio-grupo">
+                                    <legend><i class="bi @Icono(g.Key)"></i> @g.Key</legend>
+                                    @foreach (var (item, bytes) in g)
+                                    {
+                                        bool falta = bytes == -2;
+                                        bool noEncontrado = bytes == -1;
+                                        <label class="fs-envio-doc @(falta ? "falta" : noEncontrado ? "falta" : "")">
+                                            <input type="checkbox" class="fs-envio-chk" value="@item.Ruta" data-bytes="@(bytes > 0 ? bytes : 0)" @(falta || noEncontrado ? "disabled" : "") />
+                                            <span class="fs-envio-doc-txt">
+                                                <strong>@item.Documento
+                                                    @if (item.Adicional) { <em class="doc-fullset-tag doc-fullset-tag--adicional">Adicional</em> }
+                                                    else if (item.Slot > 1) { <em class="doc-fullset-tag doc-fullset-tag--reemision">Reemisión @(item.Slot - 1)</em> }
+                                                </strong>
+                                                <small>@(falta ? "No cargado" : (!string.IsNullOrWhiteSpace(item.Numero) ? "N° " + item.Numero : "Sin número") + (item.Contenedor != null ? " · " + item.Contenedor : ""))</small>
+                                            </span>
+                                            <span class="fs-envio-peso">@(falta ? "" : item.Automatico ? "Automático" : Peso(bytes))</span>
+                                            @if (!falta && !noEncontrado)
+                                            {
+                                                <a href="@item.Ruta" target="_blank" rel="noopener noreferrer" class="fs-envio-ver" title="Abrir" onclick="event.stopPropagation()"><i class="bi bi-eye"></i></a>
+                                            }
+                                        </label>
+                                    }
+                                </fieldset>
+                            }
+                            @if (autovisativo)
+                            {
+                                <p class="fs-envio-nota"><i class="bi bi-patch-check"></i> Origen declarado autovisativo: no requiere certificado.</p>
+                            }
+                        </div>
+                        <div class="fs-envio-correo">
+                            <label>Para <input type="text" class="form-control form-control-sm fs-envio-para" placeholder="correo@cliente.cl; otro@cliente.cl" /></label>
+                            <label>CC <input type="text" class="form-control form-control-sm fs-envio-cc" placeholder="Opcional" /></label>
+                            <label>Asunto <input type="text" class="form-control form-control-sm fs-envio-asunto" value="ENVÍO FULL SET // BK: @(Model.Op.NumeroBooking?.ToUpperInvariant())" /></label>
+                            <label>Mensaje <textarea class="form-control form-control-sm fs-envio-mensaje" rows="7">Estimado cliente:
+
+Junto con saludar, adjuntamos los documentos de su embarque (Booking @Model.Op.NumeroBooking).
+
+Quedamos atentos a cualquier consulta.
+
+Saludos cordiales,
+Operaciones Atilson Cargo</textarea></label>
+                            <div class="fs-envio-peso-total">
+                                <div class="fs-envio-barra"><span style="width:0%"></span></div>
+                                <small><span class="fs-envio-mb">0,0 MB</span> de @((Correo.LimiteAdjuntosBytes / 1048576.0).ToString("0.0")) MB máximo por correo</small>
+                            </div>
+                            <p class="fs-envio-aviso" hidden><i class="bi bi-exclamation-triangle-fill"></i> Supera el máximo por correo. Quita documentos o envíalos en dos correos.</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-sm fs-envio-btn" disabled onclick="enviarFullSetSeleccion(@Model.Op.Id)"><i class="bi bi-send me-1"></i> Enviar <span class="fs-envio-n">0</span> documento(s)</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <p class="doc-fullset-nota">Este listado no reemplaza el Full Set original enviado por correo o courier. El ZIP conserva cada archivo con su versión y anexos.</p>
+</section>

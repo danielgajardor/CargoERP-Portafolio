@@ -1,0 +1,53 @@
+@model AtilsonCargoSpa.Models.DocumentoAdicionalPanelVm
+@{
+    string[] bases = { "factura", "packing", "guia", "instructivo", "bl" };
+    var extras = Model.Documentos.Where(x => x.IdUnidadTecnica == Model.IdUnidadTecnica &&
+        (Model.Clave == "base" ? bases.Contains(x.ClaveDocumento) : x.ClaveDocumento == Model.Clave))
+        .OrderBy(x => x.FechaRegistro).ToList();
+}
+<section class="doc-extra-card mt-3 mb-4" data-documento-adicional="true" data-op="@Model.IdOperacion" data-unidad="@Model.IdUnidadTecnica" data-clave="@Model.Clave" style="border:1px dashed #c4b5fd; border-radius:12px; padding:12px 15px; background:#faf9ff;">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+            <strong style="font-size:12px;color:#443094"><i class="bi bi-files me-1"></i> Otros números y respaldos · @Model.Titulo</strong>
+            <div class="text-muted" style="font-size:10.5px;">Documentos adicionales; no son reemisiones ni crean cobros extra.</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="mostrarDocumentoAdicional(this)" aria-label="Agregar otro documento"><i class="bi bi-plus-circle me-1"></i> Agregar documento</button>
+    </div>
+    @if (extras.Any())
+    {
+        <div class="d-flex flex-column gap-2 mt-3">
+            @foreach (var extra in extras)
+            {
+                <div class="d-flex flex-wrap align-items-center gap-2 p-2 rounded" style="background:white;border:1px solid #e3dfee">
+                    <i class="bi bi-file-earmark-pdf text-primary"></i>
+                    <span style="font-size:11px;font-weight:700">@(Model.Clave == "base" ? extra.ClaveDocumento.ToUpperInvariant() + " · " : "")N° @extra.Numero</span>
+                    <span class="text-muted" style="font-size:10px">· @extra.FechaRegistro.ToString("dd-MM-yyyy")</span>
+                    <a href="@extra.RutaArchivo" target="_blank" rel="noopener noreferrer" class="ms-auto btn btn-sm btn-light border" style="font-size:10px"><i class="bi bi-eye me-1"></i> Ver respaldo</a>
+                </div>
+            }
+        </div>
+    }
+    <div class="doc-extra-editor mt-3" hidden>
+        @if (Model.Clave == "base")
+        {
+            <label class="form-label" style="font-size:11px">Tipo de documento</label>
+            <select class="form-select form-select-sm doc-extra-tipo mb-2">
+                <option value="factura">Factura comercial</option>
+                <option value="packing">Packing list</option>
+                <option value="guia">Guía de despacho</option>
+                <option value="instructivo">Instructivo</option>
+                <option value="bl">B/L</option>
+            </select>
+        }
+        <div class="row g-2">
+            <div class="col-md-5"><label class="form-label" style="font-size:11px">Otro N° de documento</label>
+                <input type="text" class="form-control form-control-sm doc-extra-num" maxlength="100" placeholder="Ej. 12345-B" /></div>
+            <div class="col-md-7"><label class="form-label" style="font-size:11px">Respaldo (cualquier documento o imagen)</label>
+                <input type="file" class="form-control form-control-sm doc-extra-archivo" accept="@AtilsonCargoSpa.Helpers.ArchivosDocumentales.Accept" /></div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            <button type="button" class="btn btn-sm btn-primary doc-extra-guardar" onclick="guardarDocumentoAdicional(this)">Guardar documento</button>
+            <button type="button" class="btn btn-sm btn-light border" onclick="this.closest('.doc-extra-editor').hidden=true">Cancelar</button>
+        </div>
+    </div>
+</section>

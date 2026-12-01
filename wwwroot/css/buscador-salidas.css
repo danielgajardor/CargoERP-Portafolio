@@ -43,6 +43,8 @@
 .emb-transito { text-align: center; font-size: 11px; font-weight: 700; color: var(--txt-muted, #64748b); line-height: 1.2; }
 .emb-transito i { display: block; font-size: 15px; }
 .emb-corte { font-size: 12px; color: var(--txt-main, #1e293b); font-weight: 700; white-space: nowrap; }
+/* 17-nov: Late / Extra Late de la nave, bajo el corte documental. */
+.emb-late { font-size: 10.5px; color: #c2410c; font-weight: 700; white-space: nowrap; margin-top: 2px; }
 .emb-accion { text-align: right; }
 .emb-btn-elegir { background: #fff; border: 1px solid var(--atilson-dark, #0f172a); color: var(--atilson-dark, #0f172a); font-size: 12px; font-weight: 700; border-radius: 8px; padding: 6px 14px; width: 100%; }
 .emb-btn-elegir:hover, .emb-btn-elegir:focus { background: var(--atilson-dark, #0f172a); color: #fff; }
@@ -88,3 +90,9 @@
     .emb-accion { text-align: left; }
     .emb-btn-elegir, .emb-elegida-tag { width: auto; }
 }
+
+/* 20-nov: naviera del booking entre las que operan la nave de la salida */
+.emb-dato-val.emb-dato-select{padding:0;background:transparent;overflow:visible;white-space:normal;min-height:0}
+.emb-dato-select .emb-sel-naviera{font-weight:800;min-height:46px;border-color:#c4b5fd;background-color:#faf8ff}
+.emb-dato-select .emb-sel-naviera:focus{border-color:#7c3aed;box-shadow:0 0 0 3px #ede9fe}
+.emb-dato-select .emb-sel-nota{display:block;margin-top:4px;font-size:10.5px;font-weight:600;color:#6d28d9}

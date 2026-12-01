@@ -1,0 +1,54 @@
+@model AtilsonCargoSpa.Models.PanelServicioInformativoVm
+@using System.Linq
+@using AtilsonCargoSpa.Helpers
+@* 20-nov: naviera, nave/viaje, ruta con transbordo, cuenta regresiva al zarpe, contenedores y B/L. *@
+<div class="table-container opidx-premium opi-tabla-wrap">
+<table class="table table-exec opi-tabla opi-tabla-maritimo">
+    <thead><tr>
+        <th>Booking / Cliente</th><th>Naviera</th><th>Nave / Viaje</th><th>Ruta marítima</th>
+        <th>ETD / ETA</th><th>Stacking / Cut-off</th><th>Contenedores</th><th>B/L</th><th></th>
+    </tr></thead>
+    <tbody>
+    @foreach (var op in Model.Operaciones)
+    {
+        var doc = OperacionesPanelEstado.Principal(op);
+        var bl = OperacionesPanelEstado.EstadoMatriz(doc);
+        var zarpe = PanelServicioHelper.CuentaZarpe(op.EtdPol);
+        var unidades = op.Unidadestecnicas?.ToList() ?? new List<AtilsonCargoSpa.Models.Unidadestecnica>();
+        var tipos = unidades.Select(u => u.TipoContenedor).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList();
+        string emision = string.Join(" · ", (op.TipoEmisionBl ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        string url = $"/Operaciones/Detalle/{op.Id}";
+        <tr tabindex="0" role="link" class="row-main opi-row-clic" onclick="window.location.href='@url'"
+            onkeydown="if(event.key==='Enter')window.location.href='@url'">
+            <td>
+                <a class="opi-bkg booking-txt" href="@url" onclick="event.stopPropagation()">@op.NumeroBooking</a>
+                <small>@(op.IdClienteNavigation?.RazonSocial ?? "Cliente sin informar")</small>
+                <span class="opi-tag">@OperacionesPanelEstado.TipoServicio(op.IdTipoServicio)</span>
+            </td>
+            <td><strong>@(op.IdNavieraNavigation?.NombreNaviera ?? "Naviera pendiente")</strong></td>
+            <td><strong>@(string.IsNullOrWhiteSpace(op.Nave) ? "Nave por definir" : op.Nave)</strong><small>Viaje @(op.IdViajeNavigation?.NumeroViaje ?? "pendiente")@(string.IsNullOrWhiteSpace(op.TerminalPortuario) ? "" : " · " + op.TerminalPortuario)</small></td>
+            <td>
+                <div class="opi-ruta">
+                    <span>@(op.IdPuertoOrigenNavigation?.NombrePuerto ?? "POL por definir")</span>
+                    <i class="bi bi-arrow-right"></i>
+                    <span>@(op.IdPuertoDestinoNavigation?.NombrePuerto ?? "POD por definir")</span>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(op.Transbordo))
+                {
+                    <small><i class="bi bi-shuffle"></i> Transbordo: @op.Transbordo</small>
+                }
+            </td>
+            <td>
+                <strong>@(op.EtdPol?.ToString("dd-MM-yyyy") ?? "ETD pendiente")</strong>
+                <span class="opi-cuenta opi-cuenta--@zarpe.Clase">@zarpe.Texto</span>
+                <small>ETA @(op.EtaPod?.ToString("dd-MM-yyyy") ?? "pendiente")</small>
+            </td>
+            <td><strong>@(op.FechaStacking?.ToString("dd-MM-yyyy") ?? "Stacking pendiente")</strong><small>Cut-off matriz: @(op.CutOffMatriz?.ToString("dd-MM HH:mm") ?? "—")</small></td>
+            <td><strong>@(unidades.Count == 0 ? "Sin contenedores" : unidades.Count == 1 ? "1 contenedor" : $"{unidades.Count} contenedores")</strong><small>@(tipos.Count > 0 ? string.Join(", ", tipos) : "")</small></td>
+            <td><span class="opi-chip opi-chip-@bl.Clase" title="@bl.Detalle">@bl.Texto</span><small>@(doc?.NumeroBL ?? "Sin número")@(emision == "" ? "" : " · " + emision)</small></td>
+            <td class="opi-celda-abrir"><i class="bi bi-chevron-right"></i></td>
+        </tr>
+    }
+    </tbody>
+</table>
+</div>

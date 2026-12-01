@@ -82,9 +82,12 @@ namespace AtilsonCargoSpa.Pages.Operaciones
             public string? Etd { get; set; }              // yyyy-MM-ddTHH:mm (o yyyy-MM-dd)
             public string? Eta { get; set; }              // yyyy-MM-ddTHH:mm (o yyyy-MM-dd)
             public string? CorteDocumental { get; set; }  // yyyy-MM-ddTHH:mm
+            // 17-nov: Late y Extra Late de la nave (informativos).
+            public string? FechaLate { get; set; }
+            public string? FechaExtraLate { get; set; }
             public string? Transbordo { get; set; }
             public string? Observaciones { get; set; }
-            // Stacking (13-nov-2026), opcional: apertura y cierre para Dry y para Reefer.
+            // Stacking (13-nov-2026), opcional. 17-nov: uno solo por nave (campos «Dry»; Reefer ya no se usa).
             public string? StackingInicioDry { get; set; }
             public string? StackingFinDry { get; set; }
             public string? StackingInicioReefer { get; set; }
@@ -189,19 +192,24 @@ namespace AtilsonCargoSpa.Pages.Operaciones
         {
             bool esZarpe = !string.Equals(tipo, "arribo", StringComparison.OrdinalIgnoreCase);
             ItinerarioNave? it = null;
-            List<Operacione> ops;
+            Operacione? origen = null;
+            if (idOperacion != null)
+                origen = await _context.Operaciones.AsNoTracking().Include(o => o.IdClienteNavigation)
+                    .FirstOrDefaultAsync(o => o.Id == idOperacion && !o.IsDeleted);
             if (idSalida != null)
                 it = await _context.ItinerariosNaves.AsNoTracking().FirstOrDefaultAsync(i => i.Id == idSalida && i.Activo);
-            else if (idOperacion != null)
-            {
-                var op = await _context.Operaciones.AsNoTracking().FirstOrDefaultAsync(o => o.Id == idOperacion && !o.IsDeleted);
-                if (op != null) it = await CicloNave.SalidaDeAsync(_context, op);
-            }
+            else if (origen != null)
+                (it, _) = await CicloNave.SalidaParaFechaRealAsync(_context, origen, esZarpe);
+            var ops = new List<Operacione>();
             if (it != null)
-                ops = (await CicloNave.BookingsDeSalidaAsync(_context, it, idOperacion)).Where(o => CicloNave.RecibeFechaDeSalida(o, it, esZarpe, idOperacion)).ToList();
-            else
-                ops = await _context.Operaciones.AsNoTracking().Include(o => o.IdClienteNavigation)
-                    .Where(o => o.Id == idOperacion && !o.IsDeleted).ToListAsync();
+            {
+                // Los mismos que va a actualizar el registro (esta salida y las del mismo viaje y puerto).
+                var salidas = await CicloNave.SalidasDelViajeAsync(_context, it, esZarpe);
+                var (reciben, _) = await CicloNave.ReceptoresAsync(_context, salidas, esZarpe, idOperacion);
+                ops = reciben.Select(r => r.Op).OrderBy(o => o.NumeroBooking).ToList();
+            }
+            else if (origen != null)
+                ops.Add(origen);
             var lista = ops.Where(CicloNave.TieneMaritimo).Select(o => new
             {
                 booking = o.NumeroBooking,
@@ -237,12 +245,12 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                     Etd = FormatoFechaHora(it.Etd.AddDays(dias), it.HoraEtd),
                     Eta = FormatoFechaHora(it.Eta.AddDays(dias), it.HoraEta),
                     CorteDocumental = it.CorteDocumental?.AddDays(dias).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture),
+                    FechaLate = it.FechaLate?.AddDays(dias).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture),
+                    FechaExtraLate = it.FechaExtraLate?.AddDays(dias).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture),
                     Transbordo = it.Transbordo,
                     Observaciones = it.Observaciones,
-                    StackingInicioDry = it.StackingInicioDry?.AddDays(dias).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture),
-                    StackingFinDry = it.StackingFinDry?.AddDays(dias).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture),
-                    StackingInicioReefer = it.StackingInicioReefer?.AddDays(dias).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture),
-                    StackingFinReefer = it.StackingFinReefer?.AddDays(dias).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture)
+                    StackingInicioDry = it.StackingInicio?.AddDays(dias).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture),
+                    StackingFinDry = it.StackingFin?.AddDays(dias).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture)
                 };
                 FormularioAbierto = true;
                 if (Editar != null)
@@ -296,6 +304,7 @@ namespace AtilsonCargoSpa.Pages.Operaciones
             StackingInicioDry = r.StackingInicioDry, StackingFinDry = r.StackingFinDry,
             StackingInicioReefer = r.StackingInicioReefer, StackingFinReefer = r.StackingFinReefer,
             TraeStacking = true,
+            FechaLate = r.FechaLate, FechaExtraLate = r.FechaExtraLate,
         };
 
         // ---------------------------------------------------------------------
@@ -308,7 +317,7 @@ namespace AtilsonCargoSpa.Pages.Operaciones
             if (!res.Ok)
                 return new JsonResult(new { success = false, message = Avisos.TryGetValue(res.Codigo, out var a) ? a.Texto : "No se pudo guardar la salida." });
             var salida = await ConsultaSalidas().FirstAsync(x => x.Id == res.Salida!.Id);
-            return new JsonResult(new { success = true, naveCreada = res.NaveCreada, salida = SalidaJson(salida) });
+            return new JsonResult(new { success = true, naveCreada = res.NaveCreada, salida = (await JsonSalidasAsync(new() { salida }))[0] });
         }
 
         // ---------------------------------------------------------------------
@@ -399,7 +408,7 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                 desde = inicio.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 hasta = fin.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 hayMas,
-                salidas = lista.Select(SalidaJson).ToList()
+                salidas = await JsonSalidasAsync(lista)
             });
         }
 
@@ -407,7 +416,7 @@ namespace AtilsonCargoSpa.Pages.Operaciones
         public async Task<IActionResult> OnGetSalidaAsync(int id)
         {
             var x = await ConsultaSalidas(incluirInactivas: true).FirstOrDefaultAsync(i => i.Id == id);
-            return x == null ? new JsonResult(new { success = false }) : new JsonResult(new { success = true, salida = SalidaJson(x) });
+            return x == null ? new JsonResult(new { success = false }) : new JsonResult(new { success = true, salida = (await JsonSalidasAsync(new() { x }))[0] });
         }
 
         // Una salida por texto "NAVE / VIAJE" (PDF del booking, copia o cotización sin Id).
@@ -416,7 +425,7 @@ namespace AtilsonCargoSpa.Pages.Operaciones
             int? id = await ItinerariosHelper.ResolverSalidaAsync(_context, null, nave, naviera);
             if (id == null) return new JsonResult(new { success = false });
             var x = await ConsultaSalidas().FirstAsync(i => i.Id == id);
-            return new JsonResult(new { success = true, salida = SalidaJson(x) });
+            return new JsonResult(new { success = true, salida = (await JsonSalidasAsync(new() { x }))[0] });
         }
 
         private sealed class FilaSalida
@@ -435,6 +444,8 @@ namespace AtilsonCargoSpa.Pages.Operaciones
             public DateOnly Eta { get; set; }
             public TimeOnly? HoraEta { get; set; }
             public DateTime? CorteDocumental { get; set; }
+            public DateTime? FechaLate { get; set; }
+            public DateTime? FechaExtraLate { get; set; }
             public string? Transbordo { get; set; }
             public string? Observaciones { get; set; }
             public DateTime? ZarpeEfectivo { get; set; }
@@ -458,13 +469,29 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                     Pod = i.IdPuertoDestinoNavigation != null ? i.IdPuertoDestinoNavigation.NombrePuerto : "",
                     Etd = i.Etd, HoraEtd = i.HoraEtd, Eta = i.Eta, HoraEta = i.HoraEta,
                     CorteDocumental = i.CorteDocumental, Transbordo = i.Transbordo, Observaciones = i.Observaciones,
+                    FechaLate = i.FechaLate, FechaExtraLate = i.FechaExtraLate,
                     ZarpeEfectivo = i.ZarpeEfectivo,
                     ArriboEfectivo = i.ArriboEfectivo,
                     StackingInicioDry = i.StackingInicioDry, StackingFinDry = i.StackingFinDry,
                     StackingInicioReefer = i.StackingInicioReefer, StackingFinReefer = i.StackingFinReefer,
                 });
 
-        private static object SalidaJson(FilaSalida x)
+        // 20-nov: cada salida lleva las navieras que pueden vender su nave (armadora primero), para
+        // elegirla en Crear operación. La elegida es la que se guarda en el booking y manda en tarifas.
+        private async Task<List<object>> JsonSalidasAsync(List<FilaSalida> lista)
+        {
+            var mapa = await NavesCatalogoHelper.NavierasPorNaveAsync(_context, lista.Select(x => x.Nave));
+            var idsSalida = lista.Select(x => x.IdNaviera).Distinct().ToList();
+            var idsExtra = mapa.Values.SelectMany(v => v).Concat(idsSalida).Distinct().ToList();
+            // Las navieras adicionales eliminadas no se ofrecen; la de la salida siempre se muestra.
+            var nombres = await _context.Navieras.AsNoTracking()
+                .Where(n => idsExtra.Contains(n.Id) && (!n.IsDeleted || idsSalida.Contains(n.Id)))
+                .ToDictionaryAsync(n => n.Id, n => n.NombreNaviera);
+            foreach (var x in lista) if (!nombres.ContainsKey(x.IdNaviera) && !string.IsNullOrWhiteSpace(x.Naviera)) nombres[x.IdNaviera] = x.Naviera;
+            return lista.Select(x => SalidaJson(x, NavesCatalogoHelper.OpcionesSalida(x.IdNaviera, x.Nave, mapa, nombres))).ToList();
+        }
+
+        private static object SalidaJson(FilaSalida x, List<NavesCatalogoHelper.NavieraOpcion> navieras)
         {
             var inv = CultureInfo.InvariantCulture;
             string naveViaje = string.IsNullOrWhiteSpace(x.NumeroViaje) ? x.Nave : $"{x.Nave} / {x.NumeroViaje}";
@@ -486,14 +513,22 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                 etaHora = x.HoraEta?.ToString("HH:mm", inv),
                 transito = x.Eta.DayNumber - x.Etd.DayNumber,
                 corte = x.CorteDocumental?.ToString("yyyy-MM-ddTHH:mm", inv),
-                stkDryIni = x.StackingInicioDry?.ToString("yyyy-MM-ddTHH:mm", inv),
-                stkDryFin = x.StackingFinDry?.ToString("yyyy-MM-ddTHH:mm", inv),
-                stkRfIni = x.StackingInicioReefer?.ToString("yyyy-MM-ddTHH:mm", inv),
-                stkRfFin = x.StackingFinReefer?.ToString("yyyy-MM-ddTHH:mm", inv),
+                // 17-nov: Late y Extra Late de la nave (informativos).
+                late = x.FechaLate?.ToString("yyyy-MM-ddTHH:mm", inv),
+                extraLate = x.FechaExtraLate?.ToString("yyyy-MM-ddTHH:mm", inv),
+                // 17-nov: un solo stacking por nave (stkIni / stkFin). Dry y Rf llevan lo mismo, por
+                // compatibilidad con pantallas que aún lean esos nombres.
+                stkIni = (x.StackingInicioDry ?? x.StackingInicioReefer)?.ToString("yyyy-MM-ddTHH:mm", inv),
+                stkFin = (x.StackingFinDry ?? x.StackingFinReefer)?.ToString("yyyy-MM-ddTHH:mm", inv),
+                stkDryIni = (x.StackingInicioDry ?? x.StackingInicioReefer)?.ToString("yyyy-MM-ddTHH:mm", inv),
+                stkDryFin = (x.StackingFinDry ?? x.StackingFinReefer)?.ToString("yyyy-MM-ddTHH:mm", inv),
+                stkRfIni = (x.StackingInicioDry ?? x.StackingInicioReefer)?.ToString("yyyy-MM-ddTHH:mm", inv),
+                stkRfFin = (x.StackingFinDry ?? x.StackingFinReefer)?.ToString("yyyy-MM-ddTHH:mm", inv),
                 transbordo = x.Transbordo,
                 observaciones = x.Observaciones,
                 zarpada = x.ZarpeEfectivo != null,
                 zarpe = x.ZarpeEfectivo?.ToString("yyyy-MM-ddTHH:mm", inv),
+                navieras = navieras.Select(n => new { id = n.Id, nombre = n.Nombre, armadora = n.Armadora }).ToList(),
             };
         }
 
@@ -550,14 +585,16 @@ namespace AtilsonCargoSpa.Pages.Operaciones
             // 13-nov: misma lógica que el registro desde el Mainboard (Services/CicloNaveServicio.cs).
             string? copia = User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value;
             var res = await CicloNave.RegistrarEnSalidaAsync(_context, _email, it, fecha, esZarpe, notificar, usuario, copia, $"Itinerarios, salida #{it.Id}");
-            int bookings = res.Bookings, enviados = res.Enviados;
+            int bookings = res.Bookings, enviados = res.Enviados, otrasSalidas = res.OtrasSalidas;
             var sinCorreo = res.SinEnviar;
 
             await _context.SaveChangesAsync();
             string nombre = esZarpe ? "Zarpe efectivo" : "Arribo efectivo";
             string destino = esZarpe ? "Zarpe Real" : "Arribo Efectivo";
             if (fecha != null && bookings > 0)
-                TempData["AvisoItinerario"] = $"{nombre} registrado y copiado al {destino} de {bookings} booking(s) de esta salida."
+                TempData["AvisoItinerario"] = $"{nombre} registrado y copiado al {destino} de {bookings} booking(s) de esta nave."
+                    + (otrasSalidas > 0 ? $" También quedó en {otrasSalidas} salida(s) más del mismo viaje." : "")
+                    + (res.ConTransbordo.Count > 0 ? $" Con transbordo confirmado (no se tocaron): {string.Join(", ", res.ConTransbordo.Take(6))}." : "")
                     + (notificar ? $" Confirmación enviada a {enviados} cliente(s)." : "")
                     + (sinCorreo.Count > 0 ? $" Sin enviar: {string.Join("; ", sinCorreo.Take(6))}{(sinCorreo.Count > 6 ? "…" : "")}." : "");
             return RedirectToPage(Volver(fecha == null ? (esZarpe ? "zarpe_borrado" : "arribo_borrado") : (esZarpe ? "zarpe" : "arribo")));

@@ -7,6 +7,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] - Atilson Cargo ERP</title>
     <script>
+        // Modo claro / oscuro (nov-2026): se fija antes de pintar. Ver wwwroot/js/tema-atilson.js.
+        (function () {
+            var tema = 'claro';
+            try { if (localStorage.getItem('atilson-tema') === 'oscuro') tema = 'oscuro'; } catch (e) { }
+            var html = document.documentElement;
+            html.setAttribute('data-tema', tema);
+            if (tema === 'oscuro') {
+                html.setAttribute('data-tema-preparando', '');
+                setTimeout(function () { html.removeAttribute('data-tema-preparando'); }, 3000);
+            }
+        })();
+        // Transiciones entre páginas (ver tema-atilson.css): si el navegador hace la
+        // transición, no se repite la animación de entrada del contenido.
+        window.addEventListener('pagereveal', function (e) {
+            if (e.viewTransition) document.documentElement.classList.add('at-vt');
+        });
+    </script>
+    <style data-tema-propio>
+        /* Va aquí y no en tema-atilson.css: el navegador la reconoce siempre antes de mostrar la página nueva. */
+        @@media screen and (prefers-reduced-motion: no-preference) { @@view-transition { navigation: auto; } }
+    </style>
+    <script>
         // Densidad de la vista (oct-2026, adaptable desde nov-2026): con el navegador al 100%
         // el ERP se dibuja al 90% en pantallas de notebook/escritorio (como con el zoom del
         // navegador en 90%). En monitores grandes sube (100% / 110%) para que letras y tablas
@@ -44,327 +66,9 @@
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
 
-    <style>
-            :root {
-                --atilson-dark: #0f172a;
-                --atilson-darker: #020617;
-                --atilson-accent: #6d2d9e;
-                --atilson-accent-light: #9b51e0;
-                --dark-text: #1e293b;
-                --bg-light: #f8fafc;
-                --sidebar-width: 240px; /* Ajustado para lectura completa */
-                --sidebar-collapsed-width: 70px;
-            }
-
-            body {
-                font-family: var(--font-sans);
-                background-color: var(--bg-light);
-                color: var(--dark-text);
-                overflow-x: hidden;
-            }
-
-            /* SIDEBAR */
-            .sidebar {
-                display: flex;
-                flex-direction: column;
-                width: var(--sidebar-width);
-                background-color: var(--atilson-dark);
-                color: white;
-                position: fixed;
-                top: 0;
-                bottom: 0;
-                left: 0;
-                box-shadow: 4px 0 25px rgba(0,0,0,0.1);
-                z-index: 1000;
-                transition: width 0.3s cubic-bezier(0.25, 1, 0.5, 1);
-                border-right: 1px solid rgba(255,255,255,0.03);
-                overflow-x: hidden;
-                white-space: nowrap;
-            }
-
-            .sidebar-header {
-                height: 75px;
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                padding: 0 18px;
-                border-bottom: 1px solid rgba(255,255,255,0.05);
-            }
-
-            .logo-atilson {
-                height: 34px;
-                width: auto;
-                max-width: 150px;
-                display: block;
-            }
-            /* Mi perfil (oct-2026): el pie del menú lleva al perfil, con la foto */
-            .user-perfil { color: inherit; text-decoration: none; border-radius: 10px; padding: 4px; margin: -4px; transition: background-color .2s; }
-            .user-perfil:hover { background: rgba(255,255,255,.06); color: inherit; }
-            .user-avatar { position: relative; }
-            .user-avatar img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
-
-
-            .minimal-toggle {
-                background: transparent;
-                border: none;
-                color: rgba(255,255,255,0.5);
-                font-size: 24px;
-                cursor: pointer;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                transition: color 0.3s;
-            }
-
-                .minimal-toggle:hover {
-                    color: var(--atilson-accent-light);
-                }
-
-            .sidebar-nav {
-                list-style: none;
-                padding: 15px 10px;
-                margin: 0;
-                flex-grow: 1;
-                overflow-y: auto;
-                scrollbar-width: none;
-            }
-
-                .sidebar-nav::-webkit-scrollbar {
-                    display: none;
-                }
-
-            .nav-link {
-                color: rgba(255,255,255,0.65);
-                padding: 10px 12px;
-                border-radius: 8px;
-                font-size: 12.5px;
-                font-weight: 600;
-                display: flex;
-                align-items: center;
-                justify-content: flex-start;
-                text-decoration: none;
-                transition: all 0.2s ease;
-                margin-bottom: 4px;
-            }
-
-                .nav-link:focus, .nav-link:active {
-                    outline: none;
-                    box-shadow: none;
-                    color: inherit;
-                }
-
-                .nav-link i.icon-main {
-                    font-size: 17px;
-                    margin-right: 12px;
-                    min-width: 20px;
-                    text-align: center;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    transition: color 0.2s ease;
-                }
-
-            .nav-text {
-                flex-grow: 1;
-                white-space: normal;
-                line-height: 1.2;
-                display: flex;
-                align-items: center;
-            }
-
-            .nav-link:hover {
-                background-color: rgba(255,255,255,0.05);
-                color: white;
-            }
-
-            .nav-link.active {
-                background-color: rgba(109, 45, 158, 0.2);
-                color: var(--atilson-accent-light);
-            }
-
-                .nav-link.active i.icon-main, .nav-link:hover i.icon-main {
-                    color: var(--atilson-accent-light);
-                }
-
-            /* FLECHAS PERFECTAMENTE ALINEADAS Y PEQUEÑAS */
-            .nav-link .bi-chevron-down {
-                font-size: 8px;
-                margin-left: auto;
-                margin-right: 4px;
-                opacity: 0.5;
-                transition: transform 0.3s ease;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                height: 100%;
-            }
-
-            .nav-link[aria-expanded="true"] .bi-chevron-down {
-                transform: rotate(180deg);
-                opacity: 1;
-                color: var(--atilson-accent-light);
-            }
-
-            /* SUBMENÚS */
-            #sidebarMenu .collapse .nav-link,
-            #sidebarMenu .collapsing .nav-link {
-                padding: 8px 12px 8px 44px;
-                font-size: 11.5px;
-                background-color: transparent;
-                margin-bottom: 2px;
-                color: rgba(255,255,255,0.5);
-            }
-
-                #sidebarMenu .collapse .nav-link:hover,
-                #sidebarMenu .collapsing .nav-link:hover {
-                    color: white;
-                    background-color: rgba(255,255,255,0.05);
-                }
-
-                #sidebarMenu .collapse .nav-link.active {
-                    color: var(--atilson-accent-light);
-                    background-color: rgba(109, 45, 158, 0.15);
-                }
-
-            .sidebar-title {
-                font-size: 9.5px;
-                font-weight: 800;
-                text-transform: uppercase;
-                letter-spacing: 1.5px;
-                color: rgba(255,255,255,0.25);
-                padding-left: 12px;
-                margin-top: 18px !important;
-                margin-bottom: 8px !important;
-            }
-
-            /* DENSIDAD DE LA VISTA (zoom 0.9): el panel lateral de documentos mide 100vh */
-            html[data-escala]:not([data-escala="1"]) .doc-base-panel { height: calc(100vh / var(--escala, 1)) !important; }
-
-            /* USUARIO */
-            .sidebar-user-footer {
-                padding: 18px 15px;
-                border-top: 1px solid rgba(255,255,255,0.05);
-                background-color: var(--atilson-darker);
-            }
-
-            .user-avatar {
-                width: 32px;
-                height: 32px;
-                border-radius: 8px;
-                background: linear-gradient(135deg, var(--atilson-accent) 0%, #3b1459 100%);
-                display: flex;
-                justify-content: center;
-                align-items: center;
-                font-weight: 900;
-                color: #fff;
-                font-size: 13px;
-                margin-right: 12px;
-                flex-shrink: 0;
-            }
-
-            .btn-logout {
-                background: transparent;
-                border: 1px solid rgba(255,255,255,0.1);
-                color: rgba(255,255,255,0.5);
-                padding: 8px;
-                width: 100%;
-                border-radius: 6px;
-                font-size: 10px;
-                font-weight: 800;
-                text-transform: uppercase;
-                margin-top: 12px;
-                transition: all 0.2s;
-            }
-
-                .btn-logout:hover {
-                    background: rgba(239, 68, 68, 0.1);
-                    border-color: rgba(239, 68, 68, 0.3);
-                    color: #fca5a5;
-                }
-
-            /* ÁREA PRINCIPAL */
-            .main-content {
-                margin-left: var(--sidebar-width);
-                min-height: 100vh;
-                transition: margin-left 0.3s cubic-bezier(0.25, 1, 0.5, 1);
-            }
-
-            /* ==========================================================
-                               MODO CONTRAÍDO (PERFECTAMENTE ALINEADO)
-                    ========================================================== */
-            body.sidebar-collapsed .sidebar {
-                width: var(--sidebar-collapsed-width);
-            }
-
-            body.sidebar-collapsed .main-content {
-                margin-left: var(--sidebar-collapsed-width);
-            }
-
-            body.sidebar-collapsed .sidebar-header {
-                justify-content: center;
-                padding: 0;
-            }
-
-            body.sidebar-collapsed .brand-logo-link,
-            body.sidebar-collapsed .nav-text,
-            body.sidebar-collapsed .sidebar-title,
-            body.sidebar-collapsed .user-info,
-            body.sidebar-collapsed .btn-logout span,
-            body.sidebar-collapsed .bi-chevron-down,
-            body.sidebar-collapsed #sidebarMenu .collapse,
-            body.sidebar-collapsed #sidebarMenu .collapsing {
-                display: none !important;
-            }
-
-            body.sidebar-collapsed #sidebarMenu [data-bs-toggle="collapse"] {
-                pointer-events: none;
-            }
-
-            body.sidebar-collapsed .nav-link {
-                justify-content: center;
-                padding: 12px 0;
-                margin-bottom: 6px;
-            }
-
-                body.sidebar-collapsed .nav-link i.icon-main {
-                    margin: 0 !important;
-                    font-size: 20px;
-                    min-width: auto !important;
-                }
-
-            body.sidebar-collapsed .sidebar-user-footer {
-                padding: 15px 0;
-                background: transparent;
-                border-top: none;
-            }
-
-                body.sidebar-collapsed .sidebar-user-footer .d-flex {
-                    justify-content: center !important;
-                }
-
-            body.sidebar-collapsed .user-avatar {
-                margin-right: 0;
-            }
-
-            body.sidebar-collapsed .btn-logout {
-                border: none;
-                padding: 8px 0;
-                margin-top: 0;
-            }
-
-                body.sidebar-collapsed .btn-logout i.icon-logout {
-                    display: inline-block !important;
-                    font-size: 18px;
-                    margin: 0;
-                    color: rgba(255,255,255,0.4);
-                }
-
-                body.sidebar-collapsed .btn-logout:hover i.icon-logout {
-                    color: #ef4444;
-                }
-    </style>
+    <link id="tema-atilson" rel="stylesheet" href="~/css/tema-atilson.css" asp-append-version="true" data-tema-propio />
 </head>
-<body>
+<body data-at-usuario="@(User.Identity?.Name)">
 
     <script>
             if (window.innerWidth >= 992 && localStorage.getItem('sidebar-collapsed-erp') === 'true') {
@@ -375,6 +79,20 @@
     @{
         var currentUrl = ViewContext.RouteData.Values["page"]?.ToString() ?? "/App/Dashboard";
         string nombreUsuario = User.Identity?.Name ?? "Sistema";
+        // Barra superior (nov-2026): sección del menú, título de la página y fecha.
+        string seccionActual =
+            currentUrl.StartsWith("/Operaciones/Cotizaciones") || currentUrl.StartsWith("/Comercial") ? "Comercial"
+            : currentUrl.StartsWith("/Operaciones") ? "Operaciones"
+            : currentUrl.StartsWith("/Finanzas") ? "Finanzas"
+            : currentUrl.StartsWith("/Integraciones") || currentUrl.StartsWith("/App/Integraciones") ? "Integraciones"
+            : currentUrl.StartsWith("/App/Administracion") || currentUrl.StartsWith("/App/Equipo") || currentUrl == "/App/Clientes/Solicitudes" ? "Administración"
+            : new[] { "/App/Clientes", "/App/Plantas", "/App/Depositos", "/App/Proveedores", "/App/Agencias", "/App/Navieras", "/App/Naves", "/App/Puertos", "/App/Ciudades" }.Any(r => currentUrl.StartsWith(r)) ? "Maestros operativos"
+            : currentUrl is "/App/Soporte" or "/App/Chat" or "/App/Directorio" or "/App/PerfilEquipo" ? "Clientes y equipo"
+            : "ATILSON";
+        string tituloActual = ViewData["Title"]?.ToString() ?? "";
+        var culturaChile = System.Globalization.CultureInfo.GetCultureInfo("es-CL");
+        string fechaHoy = DateTime.Now.ToString("dddd d 'de' MMMM", culturaChile);
+        if (fechaHoy.Length > 0) fechaHoy = char.ToUpper(fechaHoy[0], culturaChile) + fechaHoy.Substring(1);
         // Jefaturas (nombres en Helpers/PermisosEquipo.cs) o rol Administrador.
         bool esJefatura = AtilsonCargoSpa.Helpers.PermisosEquipo.EsJefatura(User);
         bool esAdminEquipo = AtilsonCargoSpa.Helpers.PermisosEquipo.EsAdmin(User);
@@ -384,10 +102,11 @@
         bool soloTarifasTransporte = AtilsonCargoSpa.Helpers.PermisosEquipo.SoloTarifasTransporte(User);
         // Vistas por usuario (13-nov-2026): cada enlace del menú según PermisosEquipo.PuedeVer.
         Func<string, bool> ver = clave => AtilsonCargoSpa.Helpers.PermisosEquipo.PuedeVer(User, clave);
-        bool verOperaciones = ver("operaciones.mainboard") || ver("operaciones.cotizaciones") || ver("operaciones.itinerarios");
+        bool verOperaciones = ver("operaciones.mainboard") || ver("operaciones.itinerarios");
         bool verTarifas = ver("comercial.tarifas"), verTransporte = ver("comercial.transporte"), verAcuerdos = ver("comercial.acuerdos");
-        bool verComercial = verTarifas || verTransporte || verAcuerdos;
-        string[] vistasMaestros = { "maestros.clientes", "maestros.solicitudes", "maestros.plantas", "maestros.depositos", "maestros.proveedores", "maestros.agencias", "maestros.navieras", "maestros.naves", "maestros.puertos", "maestros.ciudades" };
+        bool verCotizaciones = ver("operaciones.cotizaciones"); // clave histórica conservada para no perder permisos existentes
+        bool verComercial = verTarifas || verTransporte || verAcuerdos || verCotizaciones;
+        string[] vistasMaestros = { "maestros.clientes", "maestros.plantas", "maestros.depositos", "maestros.proveedores", "maestros.agencias", "maestros.navieras", "maestros.naves", "maestros.puertos", "maestros.ciudades" };
         bool verMaestros = esAdminEquipo || vistasMaestros.Any(ver);
         bool verEquipo = ver("equipo.soporte") || ver("equipo.chat") || ver("equipo.directorio");
         // Antes esta plantilla ejecutaba 8-12 consultas SQL SECUENCIALES
@@ -458,7 +177,8 @@
     <aside class="sidebar">
         <div class="sidebar-header">
             <a asp-page="/App/Dashboard" class="brand-logo-link">
-                <img src="~/img/marca/atilson-logo-blanco.svg" alt="Atilson" class="logo-atilson me-2" onerror="this.style.display='none'" asp-append-version="true" />
+                <img src="~/img/marca/atilson-logo.svg" alt="Atilson" class="logo-atilson logo-claro" asp-append-version="true" />
+                <img src="~/img/marca/atilson-logo-blanco.svg" alt="Atilson" class="logo-atilson logo-oscuro" asp-append-version="true" />
             </a>
             <button id="sidebarToggle" class="minimal-toggle" title="Contraer Menú">
                 <i class="bi bi-list"></i>
@@ -486,7 +206,6 @@
                 <div class="collapse" id="menuOperaciones" data-bs-parent="#sidebarMenu">
                     <ul class="nav flex-column">
                         @if (ver("operaciones.mainboard")) { <li><a class="nav-link sub-link" asp-page="/Operaciones/Index">Main Board</a></li> }
-                        @if (ver("operaciones.cotizaciones")) { <li><a class="nav-link sub-link" asp-page="/Operaciones/Cotizaciones">Cotizaciones</a></li> }
                         @if (ver("operaciones.itinerarios")) { <li><a class="nav-link sub-link" asp-page="/Operaciones/Itinerarios">Itinerarios de Naves</a></li> }
                     </ul>
                 </div>
@@ -532,6 +251,7 @@
                             @if (verTarifas) { <li><a class="nav-link sub-link" asp-page="/Comercial/Index">Tarifas</a></li> }
                             else if (verTransporte) { <li><a class="nav-link sub-link" asp-page="/Comercial/Index">Tarifas de transporte</a></li> }
                             @if (verAcuerdos) { <li><a class="nav-link sub-link" asp-page="/Comercial/AcuerdosOperativos">Acuerdos por Booking</a></li> }
+                            @if (verCotizaciones) { <li><a class="nav-link sub-link" asp-page="/Operaciones/Cotizaciones">Cotizaciones</a></li> }
                         </ul>
                     </div>
                 </li>
@@ -568,18 +288,39 @@
                 </a>
             </li>
 
-            @if (verMaestros) { <li class="nav-item sidebar-title">Configuración Base</li> }
+            @if (esAdminEquipo)
+            {
+                <li class="nav-item sidebar-title">Administración</li>
+                @* 20-nov: un solo acceso. Permisos por usuario, resumen del equipo, historial de cambios,
+                   equipo ATILSON y solicitudes de registro están como secciones dentro de «Administrador». *@
+                bool enAdministracion = currentUrl.StartsWith("/App/Administracion") || currentUrl.StartsWith("/App/Equipo")
+                    || currentUrl == "/App/Clientes/Solicitudes";
+                <li class="nav-item">
+                    <a asp-page="/App/Administracion/Index" class="nav-link @(enAdministracion ? "active" : "")"
+                       title="Centro de administración: permisos, equipo, historial y solicitudes">
+                        <i class="bi bi-shield-lock-fill icon-main"></i>
+                        <span class="nav-text">Administrador
+                            @if (registrosPendientes + cuentasEquipoPendientes > 0)
+                            {
+                                <span class="nav-badge-traspaso" title="Solicitudes pendientes">@(registrosPendientes + cuentasEquipoPendientes)</span>
+                            }
+                        </span>
+                    </a>
+                </li>
+            }
+
+            @if (verMaestros) { <li class="nav-item sidebar-title">Maestros operativos</li> }
 
             <li class="nav-item @(verMaestros ? "" : "d-none")">
                 <a class="nav-link" data-bs-toggle="collapse" href="#menuMaestros" role="button" aria-expanded="false" aria-controls="menuMaestros">
                     <i class="bi bi-buildings-fill icon-main"></i>
-                    <span class="nav-text">Maestros @if (registrosPendientes + plantasPorValidar + depositosPorValidar + cuentasEquipoPendientes > 0) { <span class="nav-badge-traspaso" title="Registros por revisar">@(registrosPendientes + plantasPorValidar + depositosPorValidar + cuentasEquipoPendientes)</span> }</span>
+                    <span class="nav-text">Maestros @if (plantasPorValidar + depositosPorValidar > 0) { <span class="nav-badge-traspaso" title="Registros por revisar">@(plantasPorValidar + depositosPorValidar)</span> }</span>
                     <i class="bi bi-chevron-down"></i>
                 </a>
                 <div class="collapse" id="menuMaestros" data-bs-parent="#sidebarMenu">
                     <ul class="nav flex-column">
                         @if (ver("maestros.clientes")) { <li><a class="nav-link sub-link" asp-page="/App/Clientes/Index">Mis Clientes</a></li> }
-                        <li class="@(ver("maestros.solicitudes") ? "" : "d-none")"><a class="nav-link sub-link" asp-page="/App/Clientes/Solicitudes">Solicitudes de registro @if (registrosPendientes > 0) { <span class="nav-badge-traspaso" title="Empresas esperando aprobación">@registrosPendientes</span> }</a></li>
+
                         <li class="@(ver("maestros.plantas") ? "" : "d-none")"><a class="nav-link sub-link" asp-page="/App/Plantas/Index">Plantas @if (plantasPorValidar > 0) { <span class="nav-badge-traspaso" title="Plantas registradas por clientes, por validar">@plantasPorValidar</span> }</a></li>
                         <li class="@(ver("maestros.depositos") ? "" : "d-none")"><a class="nav-link sub-link" asp-page="/App/Depositos/Index">Depósitos @if (depositosPorValidar > 0) { <span class="nav-badge-traspaso" title="Ubicaciones registradas por clientes, por validar">@depositosPorValidar</span> }</a></li>
                         @if (ver("maestros.proveedores"))
@@ -592,11 +333,7 @@
                         @if (ver("maestros.naves")) { <li><a class="nav-link sub-link" asp-page="/App/Naves/Index">Naves</a></li> }
                         @if (ver("maestros.puertos")) { <li><a class="nav-link sub-link" asp-page="/App/Puertos/Index">Puertos</a></li> }
                         @if (ver("maestros.ciudades")) { <li><a class="nav-link sub-link" asp-page="/App/Ciudades/Index">Ciudades</a></li> }
-                        @if (esAdminEquipo)
-                        {
-                            <li><a class="nav-link sub-link" asp-page="/App/Equipo/Index">Equipo Atilson @if (cuentasEquipoPendientes > 0) { <span class="nav-badge-traspaso" title="Cuentas del equipo por validar">@cuentasEquipoPendientes</span> }</a></li>
-                            <li><a class="nav-link sub-link" asp-page="/App/Equipo/Permisos">Permisos por usuario</a></li>
-                        }
+
                     </ul>
                 </div>
             </li>
@@ -610,8 +347,8 @@
                         @if (miPerfil?.FotoUrl != null) { <img src="@miPerfil.FotoUrl" alt="" /> } else { @AtilsonCargoSpa.Services.PerfilUsuarioService.Iniciales(nombreUsuario) }
                     </div>
                     <div class="user-info">
-                        <span class="d-block fw-bold text-white text-truncate" style="font-size: 12px; max-width: 120px;">@nombreUsuario</span>
-                        <span style="font-size: 9.5px; font-weight: 600; color: var(--atilson-accent-light);">@User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value · Mi perfil</span>
+                        <span class="user-nombre">@nombreUsuario</span>
+                        <span class="user-rol">@User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value · Mi perfil</span>
                     </div>
                 </a>
                 <form method="post" asp-page="/Logout" title="Cerrar Sesión">
@@ -629,13 +366,36 @@
     <main class="main-content">
         <div class="barra-movil">
             <button type="button" id="menuMovilAbrir" aria-label="Abrir menú" aria-expanded="false" aria-controls="sidebarMenu"><i class="bi bi-list"></i></button>
-            <a asp-page="/App/Dashboard" aria-label="Ir al Dashboard"><img src="~/img/marca/atilson-logo-blanco.svg" alt="Atilson" asp-append-version="true" /></a>
+            <a asp-page="/App/Dashboard" aria-label="Ir al Dashboard">
+                <img src="~/img/marca/atilson-logo.svg" alt="Atilson" class="logo-claro" asp-append-version="true" />
+                <img src="~/img/marca/atilson-logo-blanco.svg" alt="Atilson" class="logo-oscuro" asp-append-version="true" />
+            </a>
             <span class="titulo-movil">@ViewData["Title"]</span>
+            <button type="button" class="at-buscar-movil" data-at-buscar aria-haspopup="dialog" aria-label="Buscar o ir a una sección"><i class="bi bi-search" aria-hidden="true"></i></button>
+            <button type="button" class="boton-tema" data-tema-boton aria-pressed="false" aria-label="Cambiar modo claro u oscuro"><i class="bi bi-moon-stars-fill" aria-hidden="true"></i></button>
         </div>
-        <div class="contenido-pagina" style="flex-grow: 1; padding: 25px;">
+        <header class="barra-superior">
+            <div class="ruta-actual">
+                <span>@seccionActual</span>
+                @if (!string.IsNullOrWhiteSpace(tituloActual) && !string.Equals(tituloActual, seccionActual, StringComparison.OrdinalIgnoreCase))
+                {
+                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    <b>@tituloActual</b>
+                }
+            </div>
+            <button type="button" class="at-buscar" data-at-buscar aria-haspopup="dialog">
+                <i class="bi bi-search" aria-hidden="true"></i><span>Ir a una sección o buscar un booking</span><kbd>Ctrl K</kbd>
+            </button>
+            <span class="barra-fecha"><i class="bi bi-calendar3" aria-hidden="true"></i> @fechaHoy</span>
+            <button type="button" class="boton-tema" data-tema-boton aria-pressed="false">
+                <i class="bi bi-moon-stars-fill" aria-hidden="true"></i><span data-tema-texto>Oscuro</span>
+            </button>
+        </header>
+        <div class="contenido-pagina">
             @RenderBody()
         </div>
     </main>
+    <script src="~/js/tema-atilson.js" asp-append-version="true"></script>
 
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
@@ -714,11 +474,14 @@
     <partial name="_AvisoRegistros" />
     @if (User.Identity?.IsAuthenticated == true && !User.IsInRole("Cliente"))
     {
+        <span id="presenciaToken" hidden>@Html.AntiForgeryToken()</span>
+        <script src="~/js/presencia-equipo.js" asp-append-version="true" defer></script>
         <script src="~/js/chat-aviso.js" asp-append-version="true" defer></script>
         <script src="~/js/soporte-aviso.js" asp-append-version="true" defer></script>
     }
     @await RenderSectionAsync("Scripts", required: false)
     <script src="~/js/menu-movil.js" asp-append-version="true"></script>
+    <script src="~/js/navegacion-atilson.js" asp-append-version="true"></script>
     <script src="~/js/escala-vista.js" asp-append-version="true"></script>
     <script src="~/js/buscador-selects.js" asp-append-version="true"></script>
     <script src="~/js/ruta-paises.js" asp-append-version="true"></script>

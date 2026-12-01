@@ -6,9 +6,10 @@ namespace AtilsonCargoSpa.Helpers
 {
     // =====================================================================================
     // Vistas por usuario (13-nov-2026). Catálogo de las vistas del menú lateral, agrupadas por
-    // módulo, que el administrador marca por persona en Maestros › Equipo › Permisos por usuario.
+    // módulo, que el administrador marca por persona en Administración › Permisos por usuario.
     // Sin selección propia, cada persona ve lo que da su rol (PermisosEquipo.VistaPorRol).
-    // El Dashboard y Equipo no se configuran aquí (Dashboard: todos; Equipo: administradores).
+    // Maestros y Clientes y equipo son compartidos: no se pueden quitar desde la matriz.
+    // Administración solo para administradores (nunca configurable por persona).
     // =====================================================================================
     public static class VistasCatalogo
     {
@@ -20,7 +21,6 @@ namespace AtilsonCargoSpa.Helpers
             new("operaciones", "Operaciones", "bi-briefcase-fill", new Vista[]
             {
                 new("operaciones.mainboard", "Main Board (bookings, detalle y creación)"),
-                new("operaciones.cotizaciones", "Cotizaciones"),
                 new("operaciones.itinerarios", "Itinerarios de Naves"),
             }),
             new("finanzas", "Finanzas", "bi-currency-dollar", new Vista[]
@@ -39,29 +39,12 @@ namespace AtilsonCargoSpa.Helpers
                 new("comercial.tarifas", "Tarifas (todas)"),
                 new("comercial.transporte", "Tarifas de transporte (solo costos de transportistas)"),
                 new("comercial.acuerdos", "Acuerdos por Booking"),
+                // Mantener clave histórica: los permisos personalizados existentes siguen válidos.
+                new("operaciones.cotizaciones", "Cotizaciones"),
             }),
             new("integraciones", "Integraciones", "bi-plug-fill", new Vista[]
             {
                 new("integraciones", "Integraciones"),
-            }),
-            new("equipo", "Clientes y equipo", "bi-people-fill", new Vista[]
-            {
-                new("equipo.soporte", "Soporte clientes"),
-                new("equipo.chat", "Chat del equipo"),
-                new("equipo.directorio", "Directorio del equipo"),
-            }),
-            new("maestros", "Configuración base (Maestros)", "bi-buildings-fill", new Vista[]
-            {
-                new("maestros.clientes", "Mis Clientes"),
-                new("maestros.solicitudes", "Solicitudes de registro"),
-                new("maestros.plantas", "Plantas"),
-                new("maestros.depositos", "Depósitos"),
-                new("maestros.proveedores", "Transportistas y depósitos de almacenamiento"),
-                new("maestros.agencias", "Agencias de aduana"),
-                new("maestros.navieras", "Navieras"),
-                new("maestros.naves", "Naves"),
-                new("maestros.puertos", "Puertos"),
-                new("maestros.ciudades", "Ciudades"),
             }),
         };
 

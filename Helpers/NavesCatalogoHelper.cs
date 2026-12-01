@@ -33,6 +33,58 @@ namespace AtilsonCargoSpa.Helpers
             return sb.ToString();
         }
 
+        // ---------------------------------------------------------------------------------
+        // 20-nov-2026: una nave puede operar con varias navieras. Son las de cada registro de la
+        // nave en el catálogo (naves.IdNaviera, la armadora; antes una misma nave se repetía por
+        // naviera) más las marcadas en Maestros › Naves (dbo.NavesNavieras).
+        // ---------------------------------------------------------------------------------
+        public sealed record NavieraOpcion(int Id, string Nombre, bool Armadora);
+
+        /// <summary>Por nave (nombre normalizado): Ids de las navieras que la operan según el catálogo.</summary>
+        public static async Task<Dictionary<string, HashSet<int>>> NavierasPorNaveAsync(AtilsonContext db, IEnumerable<string?> naves)
+        {
+            var nombres = naves.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => Normalizar(n)).Distinct().ToList();
+            var mapa = nombres.ToDictionary(n => n, _ => new HashSet<int>());
+            if (nombres.Count == 0) return mapa;
+            var registros = await db.Naves.AsNoTracking().Where(n => !n.IsDeleted && nombres.Contains(n.Nombre))
+                .Select(n => new { n.Id, n.Nombre, n.IdNaviera }).ToListAsync();
+            var ids = registros.Select(r => r.Id).ToList();
+            var adicionales = ids.Count == 0 ? new List<NaveNaviera>()
+                : await db.NavesNavieras.AsNoTracking().Where(x => ids.Contains(x.IdNave)).ToListAsync();
+            foreach (var r in registros)
+            {
+                if (!mapa.TryGetValue(Normalizar(r.Nombre), out var set)) continue;
+                if (r.IdNaviera != null) set.Add(r.IdNaviera.Value);
+                foreach (var a in adicionales.Where(a => a.IdNave == r.Id)) set.Add(a.IdNaviera);
+            }
+            return mapa;
+        }
+
+        /// <summary>
+        /// Navieras que se pueden elegir para un booking de una salida: primero la de la salida
+        /// (armadora), luego las demás que operan la nave, en orden alfabético.
+        /// </summary>
+        public static List<NavieraOpcion> OpcionesSalida(int idNavieraSalida, string? nave,
+            Dictionary<string, HashSet<int>> mapa, IReadOnlyDictionary<int, string> nombresNavieras)
+        {
+            var lista = new List<NavieraOpcion>
+            {
+                new(idNavieraSalida, nombresNavieras.TryGetValue(idNavieraSalida, out var n0) ? n0 : "Naviera #" + idNavieraSalida, true)
+            };
+            if (!string.IsNullOrWhiteSpace(nave) && mapa.TryGetValue(Normalizar(nave), out var ids))
+                lista.AddRange(ids.Where(id => id != idNavieraSalida && nombresNavieras.ContainsKey(id))
+                    .Select(id => new NavieraOpcion(id, nombresNavieras[id], false)).OrderBy(x => x.Nombre));
+            return lista;
+        }
+
+        /// <summary>¿La naviera puede vender esta salida? (la de la salida o una que opera la nave).</summary>
+        public static async Task<bool> NavieraPermitidaAsync(AtilsonContext db, int idNavieraSalida, string? nave, int idNaviera)
+        {
+            if (idNaviera == idNavieraSalida) return true;
+            var mapa = await NavierasPorNaveAsync(db, new[] { nave });
+            return !string.IsNullOrWhiteSpace(nave) && mapa.TryGetValue(Normalizar(nave), out var ids) && ids.Contains(idNaviera);
+        }
+
         public static Task<List<Nafe>> ActivasAsync(AtilsonContext db) =>
             db.Naves.AsNoTracking().Where(n => !n.IsDeleted).OrderBy(n => n.Nombre).ToListAsync();
 

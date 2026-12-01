@@ -310,7 +310,7 @@ namespace AtilsonCargoSpa.Pages.Operaciones
         {
             if (monto == null) return "No cotizado";
             var cl = CultureInfo.GetCultureInfo("es-CL");
-            return moneda == "CLP" ? $"CLP {monto.Value.ToString("N0", cl)}" : $"{moneda ?? "USD"} {monto.Value.ToString("N2", cl)}";
+            return moneda == "CLP" ? $"CLP {monto.Value.ToString("N0", cl)}" : $"{moneda ?? "USD"} {monto.Value.MontoFmt("N2", cl)}";
         }
 
         // Mismo estilo de correo que la Confirmación de Reserva (Operaciones/Index):

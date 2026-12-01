@@ -93,6 +93,13 @@ public partial class AtilsonContext : DbContext
     public virtual DbSet<ChatConversacion> ChatConversaciones { get; set; } // chat del equipo (nov-2026)
     public virtual DbSet<ChatParticipante> ChatParticipantes { get; set; }
     public virtual DbSet<ChatMensaje> ChatMensajes { get; set; }
+    public virtual DbSet<DocumentoAdicionalOperacion> DocumentosAdicionalesOperacion { get; set; }
+    public virtual DbSet<NotaInternaOperacion> NotasInternasOperacion { get; set; } = null!;
+    public virtual DbSet<NaveNaviera> NavesNavieras { get; set; } = null!; // navieras adicionales por nave (20-nov-2026)
+    public virtual DbSet<RevisionCertificadoCliente> RevisionesCertificadosCliente { get; set; }
+    public virtual DbSet<ChatArchivo> ChatArchivos { get; set; }
+    public virtual DbSet<ChatReaccion> ChatReacciones { get; set; }
+    public virtual DbSet<PresenciaUsuario> PresenciaUsuarios { get; set; }
     public virtual DbSet<TicketSoporte> TicketsSoporte { get; set; } // soporte del portal (oct-2026)
     public virtual DbSet<ArchivoOperacion> ArchivosOperacion { get; set; } = null!; // Gestor Documental (nov-2026)
     public virtual DbSet<MensajeSoporte> MensajesSoporte { get; set; } // conversación de cada consulta (oct-2026)
@@ -182,7 +189,7 @@ public partial class AtilsonContext : DbContext
                 .HasConstraintName("FK__ciudades__IdPais__47DBAE45");
         });
 
-        modelBuilder.Entity<TarifasCliente>(entity => { entity.ToTable("TarifasClientes"); });
+        modelBuilder.Entity<TarifasCliente>(entity => { entity.ToTable("TarifasClientes"); entity.Property(e => e.TipoDiasLibresDestino).HasMaxLength(20); });
 
         modelBuilder.Entity<Cliente>(entity =>
         {
@@ -414,6 +421,8 @@ public partial class AtilsonContext : DbContext
 
         modelBuilder.Entity<Operacione>(entity =>
         {
+            entity.Property(e => e.Tara).HasColumnType("decimal(10, 2)");
+            entity.Property(e => e.FotoTara).HasMaxLength(500);
             entity.HasKey(e => e.Id).HasName("PK__operacio__3214EC07A9A23533");
 
             entity.ToTable("operaciones");
@@ -827,6 +836,7 @@ public partial class AtilsonContext : DbContext
             entity.HasKey(e => e.Id).HasName("PK__TarifasM__3214EC0701BED886");
 
             entity.Property(e => e.DiasLibresDestino).HasMaxLength(50);
+            entity.Property(e => e.TipoDiasLibresDestino).HasMaxLength(20);
             entity.Property(e => e.DiasLibresOrigen).HasMaxLength(50);
             entity.Property(e => e.Equipamiento).HasMaxLength(50);
             entity.Property(e => e.PaisDestino).HasMaxLength(50);
@@ -893,6 +903,7 @@ public partial class AtilsonContext : DbContext
         modelBuilder.Entity<Unidadestecnica>(entity =>
         {
             entity.HasKey(e => e.Id).HasName("PK__unidades__3214EC0731AB95CE");
+            entity.Property(e => e.FotoTara).HasMaxLength(500);
 
             entity.ToTable("unidadestecnicas");
 
@@ -1025,6 +1036,7 @@ public partial class AtilsonContext : DbContext
                 .HasConstraintName("FK_ArchivosOperaciones_Operaciones");
         });
 
+        modelBuilder.Entity<PresenciaUsuario>().HasKey(x => x.IdUsuario);
         OnModelCreatingPartial(modelBuilder);
 
         modelBuilder.Entity<AgenciasAduana>(entity =>
@@ -1033,6 +1045,7 @@ public partial class AtilsonContext : DbContext
 
             entity.Property(e => e.Contacto).HasMaxLength(100);
             entity.Property(e => e.CorreoContacto).HasMaxLength(100);
+            entity.Property(e => e.AgenteAduana).HasMaxLength(150);
             entity.Property(e => e.FechaCreacion)
                 .HasColumnType("datetime")
                 .HasDefaultValueSql("(getdate())");

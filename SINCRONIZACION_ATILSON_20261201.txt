@@ -1,0 +1,9 @@
+﻿Sincronizacion academica con ATILSON real
+Referencia: 68effe900096754cfbad2279430759537817e0b9 (01-dic-2026)
+Incluye cambios en Pages, Models, Helpers, Services, Program, CSS, JS y recursos.
+Conserva el appsettings CargoPortafolio, scripts academicos 01-07, datos falsos,
+logos ficticios, solucion academica y archivos de demostracion.
+Copia los logos estaticos publicos del sitio real sin quitar los ficticios.
+Excluye respaldos de operaciones reales (wwwroot/uploads), scripts operativos
+de produccion, documentos subidos y credenciales de produccion.
+Migracion schema: sql/08_actualizacion_01_dic_2026.sql.

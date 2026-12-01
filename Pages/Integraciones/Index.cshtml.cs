@@ -22,6 +22,7 @@ namespace AtilsonCargoSpa.Pages.Integraciones
             public string Descripcion { get; set; } = "";
             public string Icono { get; set; } = "";
             public bool EndpointConfigurado { get; set; }
+            public string Plan { get; set; } = "";
         }
 
         private string? Valor(params string[] claves)
@@ -45,6 +46,7 @@ namespace AtilsonCargoSpa.Pages.Integraciones
                 {
                     Nombre = "Commercial Schedule",
                     Version = "v3",
+                    Plan = Valor("HapagLloyd:CommercialSchedulePlan") ?? "Basic",
                     Descripcion = "Consulta de itinerarios y alternativas de ruta en fase pre-booking.",
                     Icono = "bi-calendar3",
                     EndpointConfigurado = Valor("HapagLloyd:CommercialScheduleUrl", "Hapag:CommercialScheduleUrl") != null
@@ -53,6 +55,7 @@ namespace AtilsonCargoSpa.Pages.Integraciones
                 {
                     Nombre = "Offers",
                     Version = "v4",
+                    Plan = Valor("HapagLloyd:OffersPlan") ?? "Tryout",
                     Descripcion = "Consulta de ofertas y tarifas disponibles para las rutas habilitadas.",
                     Icono = "bi-tags",
                     EndpointConfigurado = Valor("HapagLloyd:OffersUrl", "Hapag:OffersUrl") != null
@@ -61,6 +64,7 @@ namespace AtilsonCargoSpa.Pages.Integraciones
                 {
                     Nombre = "Track & Trace",
                     Version = "v2",
+                    Plan = Valor("HapagLloyd:TrackAndTracePlan") ?? "Basic",
                     Descripcion = "Seguimiento por booking o contenedor y consulta de eventos de transporte.",
                     Icono = "bi-geo-alt",
                     EndpointConfigurado = Valor("HapagLloyd:TrackAndTraceUrl", "Hapag:TrackAndTraceUrl") != null

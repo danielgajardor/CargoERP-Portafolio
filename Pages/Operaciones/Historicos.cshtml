@@ -61,7 +61,7 @@
             {
                 <tr class="oph-row">
                     <td>
-                        <div class="d-flex align-items-center gap-2"><span class="oph-bkg">@op.NumeroBooking</span><span class="oph-chip">Histórico Excel</span></div>
+                        <div class="d-flex flex-column align-items-start gap-1"><span class="oph-bkg">@op.NumeroBooking</span><span class="oph-chip">Histórico Excel</span></div>
                         <div class="text-muted mt-1">@(op.IdClienteNavigation?.RazonSocial ?? "Sin cliente")</div>
                     </td>
                     <td>@(op.FechaCreacion?.ToString("dd/MM/yyyy") ?? "Sin fecha")</td>

@@ -18,6 +18,12 @@
     .pg-tabs .nav-link.active{background:#0f172a;color:#fff;box-shadow:0 1px 4px rgba(15,23,42,.15)}
     .pg-count{display:inline-flex;min-width:19px;height:19px;padding:0 5px;border-radius:999px;align-items:center;justify-content:center;margin-left:6px;background:rgba(148,163,184,.18);font-size:9px}
     .pg-tabs .nav-link.active .pg-count{background:rgba(255,255,255,.18)}
+    .pg-exportar{margin-left:auto;display:flex;align-items:center;gap:6px}
+    .pg-exportar__lbl{font-size:10.5px;font-weight:800;color:#94a3b8;white-space:nowrap;margin-right:2px}
+    .pg-exportar__btn{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 12px;border:1px solid #e2e8f0;border-radius:7px;background:#fff;color:#334155;font-size:11.5px;font-weight:800;text-decoration:none;white-space:nowrap}
+    .pg-exportar__btn:hover{border-color:#a78bfa;color:#5b21b6;background:#f5f3ff}
+    .pg-exportar__btn .bi-file-earmark-excel{color:#15803d}
+    .pg-exportar__btn .bi-file-earmark-pdf{color:#b91c1c}
     .pg-bookings{min-width:960px}
     .pg-bookings th{font-size:9px;text-transform:uppercase;letter-spacing:.04em;color:#64748b;background:#fff;white-space:nowrap;padding:10px 12px;vertical-align:middle}
     .pg-bookings td{font-size:11px;vertical-align:middle;padding:10px 12px;border-color:#eef2f7}
@@ -196,6 +202,19 @@
                     <span class="pg-count">@Model.Pagos.Count(x => x.TipoMovimiento == "INGRESO")</span>
                 </button>
             </li>
+            @* 17-nov: exportar lo filtrado (todas las páginas, Egresos e Ingresos) a Excel o PDF. *@
+            @{
+                string urlExportarPg(string formato) => Url.Page("./Pagos", "Exportar", new
+                {
+                    formato, Model.Booking, Model.ClienteId, Model.NavieraId, Model.Nave, Model.Servicio,
+                    Model.Proveedor, Model.Estado, Model.Concepto
+                }) ?? "#";
+            }
+            <li class="nav-item pg-exportar">
+                <span class="pg-exportar__lbl">Exportar lo filtrado</span>
+                <a class="pg-exportar__btn" id="pgExportarExcel" href="@urlExportarPg("excel")" title="Descargar en Excel (Egresos e Ingresos, con totales)"><i class="bi bi-file-earmark-excel"></i> Excel</a>
+                <a class="pg-exportar__btn" id="pgExportarPdf" href="@urlExportarPg("pdf")" title="Descargar en PDF (totales y detalle)"><i class="bi bi-file-earmark-pdf"></i> PDF</a>
+            </li>
         </ul>
 
         <div class="tab-content">
@@ -328,7 +347,7 @@
                                                                         <span class="pg-sub">@(esIngreso ? "Cobro por contenedor" : "Por contenedor") · @pagadosC/@listaC.Count pagados@(listosC > 0 ? $" · {listosC} listos para pagar" : "")</span>
                                                                     </td>
                                                                     <td><span class="pg-provider">@string.Join(" / ", provsC)</span></td>
-                                                                    <td class="text-end pg-monto">@(monedasC.Count == 1 ? $"{monedasC[0]} {listaC.Sum(x => x.MontoNeto).ToString(monedasC[0] == "CLP" ? "N0" : "N2")}" : "—")</td>
+                                                                    <td class="text-end pg-monto">@(monedasC.Count == 1 ? $"{monedasC[0]} {listaC.Sum(x => x.MontoNeto).MontoFmt(monedasC[0] == "CLP" ? "N0" : "N2")}" : "—")</td>
                                                                     <td class="text-center">
                                                                         @if (pagadosC == listaC.Count) { <span class="pg-badge pg-ok"><i class="bi bi-check-circle-fill"></i>PAGADO</span> }
                                                                         else if (pagadosC > 0) { <span class="pg-badge pg-parcial" title="@pagadosC de @listaC.Count contenedores pagados"><i class="bi bi-circle-half"></i>PARCIAL @pagadosC/@listaC.Count</span> }
@@ -395,7 +414,7 @@
                                                                     {
                                                                         <span class="pg-concepto">@tx.Concepto</span>
                                                                         if (esIngreso && (tx.IdOperacionNavigation?.Unidadestecnicas?.Count ?? 0) > 0 && AtilsonCargoSpa.Pages.Finanzas.PagosModel.CobroPorBooking(tx.IdOperacionNavigation)
-                                                                             && (tx.Concepto ?? "").Length > 0 && ((tx.Concepto ?? "").StartsWith("Honorarios", StringComparison.OrdinalIgnoreCase) || (tx.Concepto ?? "").StartsWith("Legalización", StringComparison.OrdinalIgnoreCase)))
+                                                                             && (tx.Concepto ?? "").Length > 0 && (AtilsonCargoSpa.Helpers.ConceptosAgencia.EsServicioEmbarque(tx.Concepto) || AtilsonCargoSpa.Helpers.ConceptosAgencia.EsHonorariosAgente(tx.Concepto)))
                                                                         {
                                                                             <span class="pg-modalidad">Un cobro por booking (@(1 + tx.IdOperacionNavigation!.Unidadestecnicas.Count) contenedores)</span>
                                                                         }
@@ -422,7 +441,7 @@
                                                                     }
                                                                 </td>
                                                                 <td><span class="pg-provider">@Model.ResolverContraparte(tx)</span></td>
-                                                                <td class="text-end pg-monto">@tx.Moneda @tx.MontoNeto.ToString(tx.Moneda == "CLP" ? "N0" : "N2")</td>
+                                                                <td class="text-end pg-monto">@tx.Moneda @tx.MontoNeto.MontoFmt(tx.Moneda == "CLP" ? "N0" : "N2")</td>
                                                                 <td class="text-center">
                                                                     <span class="pg-badge @(pagado ? "pg-ok" : "pg-pend")"><i class="bi @(pagado ? "bi-check-circle-fill" : "bi-clock-fill")"></i>@(pagado ? "PAGADO" : "PENDIENTE")</span>
                                                                 </td>

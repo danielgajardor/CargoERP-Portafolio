@@ -22,13 +22,15 @@ namespace AtilsonCargoSpa.Pages.App.Equipo
 
         private readonly EmailService _email;
         private readonly IConfiguration _config;
+        private readonly RecuperacionClaveService _recuperacion;
 
-        public PermisosModel(AtilsonContext context, IMemoryCache cache, EmailService email, IConfiguration config)
+        public PermisosModel(AtilsonContext context, IMemoryCache cache, EmailService email, IConfiguration config, RecuperacionClaveService recuperacion)
         {
             _context = context;
             _cache = cache;
             _email = email;
             _config = config;
+            _recuperacion = recuperacion;
         }
 
         [BindProperty(SupportsGet = true)] public int? Id { get; set; }
@@ -42,6 +44,12 @@ namespace AtilsonCargoSpa.Pages.App.Equipo
         public (bool Valido, string Mensaje) EstadoCorreo { get; set; }
         public string? CorreoRemitente { get; set; }
         public string? CorreoServidor { get; set; }
+        public string CorreoModo { get; set; } = "Smtp";
+        // 17-nov: lo que ve quien recibe (con Gmail sale por esa cuenta y responde a Smtp:Sender).
+        public string CorreoNombreVisible { get; set; } = "";
+        public string CorreoDesde { get; set; } = "";
+        public string? CorreoResponderA { get; set; }
+        public bool CorreoPorOtraCuenta { get; set; }
         public string? CorreoUsuarioActual { get; set; }
 
         public List<Usuario> Usuarios { get; set; } = new();
@@ -96,7 +104,11 @@ namespace AtilsonCargoSpa.Pages.App.Equipo
             {
                 EstadoCorreo = _email.DiagnosticarConfiguracion();
                 CorreoRemitente = _config["Smtp:Sender"];
-                CorreoServidor = $"{_config["Smtp:Host"]}:{_config["Smtp:Port"]}";
+                CorreoServidor = _email.DescripcionServidor;
+                CorreoModo = _email.Modo;
+                var visible = _email.RemitenteVisible;
+                CorreoNombreVisible = visible.Nombre; CorreoDesde = visible.Desde; CorreoResponderA = visible.ResponderA;
+                CorreoPorOtraCuenta = !string.Equals(visible.Desde, CorreoRemitente ?? "", StringComparison.OrdinalIgnoreCase);
                 CorreoUsuarioActual = User.FindFirst(ClaimTypes.Email)?.Value;
             }
 
@@ -112,6 +124,22 @@ namespace AtilsonCargoSpa.Pages.App.Equipo
                 Modificado = $"{fila.FechaModificacion:dd/MM/yyyy HH:mm}{(string.IsNullOrWhiteSpace(fila.UsuarioModificador) ? "" : " · " + fila.UsuarioModificador)}";
             }
             else Marcadas = PorRol;
+        }
+
+        // Solo administradores: recuperación asistida sin enviar contraseñas ni
+        // depender de que SMTP esté operativo. Código caduca a los 30 minutos.
+        public async Task<IActionResult> OnPostCodigoRecuperacionAsync(int id)
+        {
+            if (!PermisosEquipo.EsAdmin(User)) return Forbid();
+            string? codigo = await _recuperacion.GenerarCodigoAdminAsync(id);
+            if (codigo == null)
+                TempData["PermisosError"] = "La cuenta no existe, está inactiva o es de cliente.";
+            else
+            {
+                TempData["CodigoRecuperacionUnico"] = codigo;
+                TempData["PermisosOk"] = "Código temporal creado. Compártelo únicamente con esta persona por un canal privado. Caduca a los 30 minutos y se invalida al usarlo.";
+            }
+            return RedirectToPage(new { tab = "persona", id });
         }
 
         public async Task<IActionResult> OnPostGuardarAsync(int id, List<string>? vistas)
@@ -165,7 +193,8 @@ namespace AtilsonCargoSpa.Pages.App.Equipo
             if (destino == "") { TempData["PermisosError"] = "Indica un correo de destino para la prueba."; return RedirectToPage(new { tab = "correo" }); }
             try
             {
-                string remitente = _config["Smtp:Sender"] ?? "";
+                var vis = _email.RemitenteVisible;
+                string remitente = vis.Nombre + " <" + vis.Desde + ">" + (vis.ResponderA != null ? " (respuestas a " + vis.ResponderA + ")" : "");
                 await _email.EnviarCorreoAsync(destino, "[ATILSON CARGO] Correo de prueba",
                     "<div style=\"font-family:Arial,sans-serif;font-size:14px;color:#0f172a\"><p>Este es un correo de prueba del sistema Atilson Cargo.</p>"
                     + $"<p>Enviado por {System.Net.WebUtility.HtmlEncode(User.Identity?.Name ?? "")} el {DateTime.Now:dd/MM/yyyy HH:mm} desde <strong>{System.Net.WebUtility.HtmlEncode(remitente)}</strong>.</p>"

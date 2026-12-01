@@ -197,6 +197,35 @@ namespace AtilsonCargoSpa.Pages.Operaciones
         }
 
         // Sólo archiva el aviso visual de este usuario; no cambia el estado de la solicitud.
+        // 20-nov: alertas informativas (camión en planta, citación próxima, logística en proceso):
+        // no pintan la fila en rojo y cada usuario puede cerrarlas con la «x» por operación.
+        // Las críticas (citación vencida, salida límite a puerto, etc.) no se pueden cerrar.
+        public const string TipoAlertaInfo = "ALERTA_INFO";
+        public HashSet<int> AlertasInfoDescartadas { get; set; } = new();
+
+        public async Task<IActionResult> OnPostDescartarAlertaInfoAsync(int idOperacion)
+        {
+            if (User.Identity?.IsAuthenticated != true || User.IsInRole("Cliente")) return Forbid();
+            var usuario = User.Identity?.Name;
+            if (string.IsNullOrWhiteSpace(usuario) || idOperacion <= 0) return BadRequest();
+            if (!await _context.Operaciones.AnyAsync(o => o.Id == idOperacion)) return NotFound();
+            if (!await _context.NotificacionesDescartadas.AnyAsync(x => x.Usuario == usuario && x.Tipo == TipoAlertaInfo && x.IdReferencia == idOperacion))
+            {
+                _context.NotificacionesDescartadas.Add(new NotificacionDescartada { Usuario = usuario, Tipo = TipoAlertaInfo, IdReferencia = idOperacion });
+                await _context.SaveChangesAsync();
+            }
+            return new JsonResult(new { success = true });
+        }
+
+        /// <summary>¿El HTML de alertas trae solo avisos informativos?</summary>
+        public static bool SoloInformativas(string? html)
+        {
+            if (string.IsNullOrEmpty(html)) return false;
+            int total = System.Text.RegularExpressions.Regex.Matches(html, "<div class='[^']*p-2 mb-1 rounded").Count;
+            int info = System.Text.RegularExpressions.Regex.Matches(html, "<div class='alerta-informativa ").Count;
+            return total > 0 && total == info;
+        }
+
         public async Task<IActionResult> OnPostDescartarNotificacionAsync(string tipo, int idReferencia)
         {
             if (User.Identity?.IsAuthenticated != true || User.IsInRole("Cliente"))
@@ -641,6 +670,8 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                     .Select(x => new { x.Tipo, x.IdReferencia })
                     .ToListAsync();
                 var claves = descartadas.Select(x => x.Tipo + ":" + x.IdReferencia).ToHashSet();
+                // 20-nov: alertas informativas de logística que este usuario cerró con la «x».
+                AlertasInfoDescartadas = descartadas.Where(x => x.Tipo == TipoAlertaInfo).Select(x => x.IdReferencia).ToHashSet();
                 NotificacionesPendientes = NotificacionesPendientes
                     .Where(n => !n.IdReferencia.HasValue || !claves.Contains(n.Tipo + ":" + n.IdReferencia.Value))
                     .ToList();
@@ -806,7 +837,7 @@ DateTime? LateArrival, DateTime? ElarDate)
     string? PuertoEntrega, string? TerminalTerrestreStr, string? NumeroContenedor, string? NumeroSello,
     bool AplicaInterplanta, string? PlantaCarga2, string? LinkMaps2, string? PlantaCarga3, string? LinkMaps3,
     string? FolioRetiro, DateTime? FechaRetiroVacio, IFormFile? UploadFolioRetiro,
-    IFormFile? FotoContenedor, IFormFile? FotoSello, IFormFile? UploadBookingTransporte)
+    IFormFile? FotoContenedor, IFormFile? FotoSello, IFormFile? UploadBookingTransporte, IFormFile? FotoTara = null)
         {
             var operacion = await _context.Operaciones
                 .Include(o => o.OperacionesTerrestres)
@@ -849,6 +880,16 @@ DateTime? LateArrival, DateTime? ElarDate)
                 if (Request.Form.ContainsKey("PuertoEntrega")) terrDb.PuertoEntrega = PuertoEntrega;
                 if (Request.Form.ContainsKey("TerminalTerrestreStr")) terrDb.TerminalTerrestreStr = TerminalTerrestreStr;
 
+                // 18-nov: tara del contenedor (kg), entre el N° de contenedor y el sello.
+                bool traeTara = Request.Form.ContainsKey("Tara");
+                if (traeTara && !AtilsonCargoSpa.Helpers.TaraHelper.Valida(Request.Form["Tara"].ToString()))
+                {
+                    string avisoTara = $"La tara «{Request.Form["Tara"]}» no es un número de kilos (ej. 3.750). No se guardó.";
+                    if (Request.Headers["X-Requested-With"] == "XMLHttpRequest") return new JsonResult(new { success = false, message = avisoTara });
+                    TempData["ErrorMsg"] = avisoTara;
+                    return Redirect(Request.Headers["Referer"].ToString() is string refTara && refTara != "" ? refTara : "/Operaciones/Index");
+                }
+                decimal? taraLeida = traeTara ? AtilsonCargoSpa.Helpers.TaraHelper.Leer(Request.Form["Tara"].ToString()) : null;
                 if (IdUnidadTecnica.HasValue)
                 {
                     var unidad = operacion.Unidadestecnicas.FirstOrDefault(u => u.Id == IdUnidadTecnica.Value);
@@ -856,12 +897,14 @@ DateTime? LateArrival, DateTime? ElarDate)
                     {
                         if (Request.Form.ContainsKey("NumeroContenedor")) unidad.NroContenedor = NumeroContenedor;
                         if (Request.Form.ContainsKey("NumeroSello")) unidad.NumeroSello = NumeroSello;
+                        if (traeTara) unidad.Tara = taraLeida;
                     }
                 }
                 else
                 {
                     if (Request.Form.ContainsKey("NumeroContenedor")) operacion.NumeroContenedor = NumeroContenedor;
                     if (Request.Form.ContainsKey("NumeroSello")) operacion.NumeroSello = NumeroSello;
+                    if (traeTara) operacion.Tara = taraLeida;
                 }
 
                 string uploadsFolder = Path.Combine(_env.WebRootPath, "uploads", "evidencias");
@@ -890,6 +933,19 @@ DateTime? LateArrival, DateTime? ElarDate)
                         if (unidad != null) unidad.FotoSello = rutaFotoSello;
                     }
                     else operacion.FotoSello = rutaFotoSello;
+                }
+                // 18-nov: respaldo de la tara (foto de la placa del contenedor o documento).
+                if (FotoTara != null && FotoTara.Length > 0)
+                {
+                    string uNameTara = $"{operacion.Id}_Tara_{DateTime.Now.Ticks}_{Path.GetFileName(FotoTara.FileName).Replace(" ", "_")}";
+                    using (var stream = new FileStream(Path.Combine(uploadsFolder, uNameTara), FileMode.Create)) { await FotoTara.CopyToAsync(stream); }
+                    string rutaFotoTara = $"/uploads/evidencias/{uNameTara}";
+                    if (IdUnidadTecnica.HasValue)
+                    {
+                        var unidad = operacion.Unidadestecnicas.FirstOrDefault(u => u.Id == IdUnidadTecnica.Value);
+                        if (unidad != null) unidad.FotoTara = rutaFotoTara;
+                    }
+                    else operacion.FotoTara = rutaFotoTara;
                 }
                 if (UploadBookingTransporte != null && UploadBookingTransporte.Length > 0)
                 {
@@ -956,6 +1012,20 @@ DateTime? LateArrival, DateTime? ElarDate)
                 docDb = new OperacionesDocumentale { IdUnidadTecnica = IdUnidadTecnica, FechaCreacion = DateTime.Now, UsuarioCreador = User.Identity?.Name ?? "Sistema", Activo = true };
                 op.OperacionesDocumentales.Add(docDb);
             }
+            // Documentos base Full Set / DHL enviados a Finanzas:
+            // impedir cambios también desde el modal Courier del Main Board.
+            var locksCourierBase = (docDb.CertsBloqueados ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (locksCourierBase.Contains("base-fullset") &&
+                ((Request.Form.ContainsKey("docUpdates.NumFullSet") &&
+                  !string.Equals(Request.Form["docUpdates.NumFullSet"].ToString().Trim(), docDb.NumFullSet ?? "", StringComparison.Ordinal))
+                 || UploadFullSet is { Length: > 0 }))
+                return new JsonResult(new { success = false, message = "Full Set remitido a Finanzas: solicita desbloqueo antes de modificarlo." });
+            if (locksCourierBase.Contains("base-dhl") &&
+                ((Request.Form.ContainsKey("docUpdates.TrackingDhl") &&
+                  !string.Equals(Request.Form["docUpdates.TrackingDhl"].ToString().Trim(), (docDb.TrackingDhl ?? docDb.DhlTracking ?? ""), StringComparison.Ordinal))
+                 || UploadDhl is { Length: > 0 }))
+                return new JsonResult(new { success = false, message = "DHL remitido a Finanzas: solicita desbloqueo antes de modificarlo." });
             docDb.AplicaCourier = Request.Form["docUpdates.AplicaCourier"].Contains("true");
             if (docDb.AplicaCourier == true)
             {
@@ -964,16 +1034,14 @@ DateTime? LateArrival, DateTime? ElarDate)
                 string? paisFormulario = Request.Form["docUpdates.PaisCourier"].FirstOrDefault();
                 if (docDb.TipoCourier == "Internacional")
                 {
-                    // Si el usuario no seleccionó país manualmente, se infiere del puerto
-                    // ya marcado en la operación: exportación (1-7) usa puerto destino,
-                    // importación (8-14) usa puerto origen — mismo rango que ya usa este
-                    // archivo más abajo para decidir PuertoEntrega.
-                    bool esImportacion = new[] { 8, 9, 10, 11, 12, 13, 14 }.Contains(op.IdTipoServicio ?? 0);
-                    string? paisInferido = esImportacion
-                        ? op.IdPuertoOrigenNavigation?.Pais?.ToUpper()
-                        : op.IdPuertoDestinoNavigation?.Pais?.ToUpper();
-
-                    docDb.PaisCourier = !string.IsNullOrWhiteSpace(paisFormulario) ? paisFormulario : paisInferido;
+                    // 18-nov: el país de destino del courier es manual; ya no se hereda del puerto
+                    // de la operación (el courier puede ir a otro país que el contenedor).
+                    if (string.IsNullOrWhiteSpace(paisFormulario))
+                    {
+                        TempData["ErrorMsg"] = "Selecciona el país de destino del courier internacional.";
+                        return RedirectToPage();
+                    }
+                    docDb.PaisCourier = paisFormulario.Trim();
                 }
                 else
                 {
@@ -1044,6 +1112,13 @@ DateTime? LateArrival, DateTime? ElarDate)
 
                 if (op == null) return NotFound();
 
+                // Todos los respaldos del formulario se revisan antes de guardar cualquiera.
+                foreach (var adjunto in Request.Form.Files.Where(f => f.Length > 0))
+                {
+                    var errorAdjunto = await AtilsonCargoSpa.Helpers.ArchivosDocumentales.ValidarAsync(adjunto, 25, $"El archivo «{Path.GetFileName(adjunto.FileName)}»");
+                    if (errorAdjunto != null) return new JsonResult(new { success = false, message = errorAdjunto });
+                }
+
                 // BÚSQUEDA ESPECÍFICA POR CONTENEDOR (Si viene nulo, asume que es el global)
                 var docDb = op.OperacionesDocumentales.FirstOrDefault(x => x.IdUnidadTecnica == IdUnidadTecnica);
                 if (docDb == null)
@@ -1056,6 +1131,33 @@ DateTime? LateArrival, DateTime? ElarDate)
                         Activo = true
                     };
                     op.OperacionesDocumentales.Add(docDb);
+                }
+
+                // 26-nov: los documentos base remitidos a Finanzas no pueden sobrescribirse
+                // al guardar otro certificado mediante el formulario documental global.
+                var bloqueosBase = (docDb.CertsBloqueados ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var camposBase = new (string Clave, string Campo, string? Actual, IFormFile? Archivo)[]
+                {
+                    ("instructivo", "docUpdates.InstructivoCliente", docDb.InstructivoCliente, UploadInstructivo),
+                    ("capturaAga", "docUpdates.NumCapturaAga", docDb.NumCapturaAga, UploadCapturaAga),
+                    ("booking", "docUpdates.BookingAtilson", docDb.BookingAtilson, UploadBookingAtilson),
+                    ("guia", "docUpdates.GuiaDespacho", docDb.GuiaDespacho ?? docDb.NumGuiaDespacho, UploadGuia),
+                    ("factura", "docUpdates.FacturaExportacion", docDb.FacturaExportacion, UploadFactura),
+                    ("packing", "docUpdates.NotificarA", docDb.NotificarA, UploadPacking),
+                    ("extra", "docUpdates.CertExtra", docDb.CertExtra, UploadCertExtra),
+                    ("libreven", "docUpdates.CertLibreVenta", docDb.CertLibreVenta, UploadLibreVenta),
+                    ("fullset", "docUpdates.NumFullSet", docDb.NumFullSet, UploadFullSet),
+                    ("dhl", "docUpdates.TrackingDhl", docDb.TrackingDhl ?? docDb.DhlTracking, UploadDhl)
+                };
+                foreach (var cb in camposBase)
+                {
+                    if (!bloqueosBase.Contains("base-" + cb.Clave)) continue;
+                    bool valorAlterado = Request.Form.ContainsKey(cb.Campo) &&
+                        !string.Equals(Request.Form[cb.Campo].ToString().Trim(), cb.Actual ?? "", StringComparison.Ordinal);
+                    if (valorAlterado || cb.Archivo is { Length: > 0 })
+                        return new JsonResult(new { success = false,
+                            message = $"El documento {cb.Clave} ya fue remitido a Finanzas. Solicita desbloqueo antes de modificarlo." });
                 }
 
                 // nov-2026: cada campo se actualiza solo si viene en el formulario. Antes, un campo
@@ -1081,11 +1183,34 @@ DateTime? LateArrival, DateTime? ElarDate)
 
                 // REGLA: ORIGEN 100% AUTOMÁTICO SI ES DOCUMENTAL, SAG O SERNAPESCA
                 bool isReqDocumental = new[] { 1, 3, 4, 7, 8, 10, 11, 14 }.Contains(op.IdTipoServicio ?? 0);
-                docDb.CertificadoOrigen = isReqDocumental || docDb.AplicaSag || docDb.AplicaSernapesca;
+                docDb.CertificadoOrigen = !docDb.OrigenAutovisativo && (isReqDocumental || docDb.AplicaSag || docDb.AplicaSernapesca);
 
                 if (Request.Form.ContainsKey("docUpdates.IdAgenciaAduana"))
-                    docDb.IdAgenciaAduana = FInt("docUpdates.IdAgenciaAduana");
-                if (Request.Form.ContainsKey("docUpdates.Dus")) docDb.DusDin = F("docUpdates.Dus");
+                {
+                    var agenciaSolicitada = FInt("docUpdates.IdAgenciaAduana");
+                    // El selector deshabilitado/recargado no puede borrar una agencia
+                    // confirmada. Solo actualizamos con un ID que exista en el maestro.
+                    if (agenciaSolicitada.HasValue && agenciaSolicitada.Value > 0)
+                    {
+                        string? nombreAgenciaSeleccionada = await _context.AgenciasAduanas.AsNoTracking()
+                            .Where(x => x.Id == agenciaSolicitada.Value).Select(x => x.NombreAgencia).FirstOrDefaultAsync();
+                        if (string.IsNullOrWhiteSpace(nombreAgenciaSeleccionada))
+                            return new JsonResult(new { success = false, message = "La Agencia de Aduanas seleccionada no existe en el maestro." });
+                        docDb.IdAgenciaAduana = agenciaSolicitada;
+                        docDb.AgenciaAduana = nombreAgenciaSeleccionada;
+                    }
+                }
+                if (Request.Form.ContainsKey("docUpdates.Dus"))
+                {
+                    string? numeroSolicitado = F("docUpdates.Dus");
+                    if (!string.Equals(numeroSolicitado, docDb.DusDin, StringComparison.OrdinalIgnoreCase) &&
+                        await _context.DocumentosAdicionalesOperacion.AnyAsync(x =>
+                            x.IdOperacion == IdOperacion && x.IdUnidadTecnica == IdUnidadTecnica &&
+                            (x.ClaveDocumento == "dus-primer" || x.ClaveDocumento == "dus-legalizado")))
+                        return new JsonResult(new { success = false,
+                            message = "El DUS tiene un envío documentado. No es posible cambiar el número sin un proceso de rectificación." });
+                    docDb.DusDin = numeroSolicitado;
+                }
                 if (Request.Form.ContainsKey("docUpdates.Din")) docDb.Din = F("docUpdates.Din");
                 if (Request.Form.ContainsKey("docUpdates.ValorDus")) docDb.ValorDus = ParseDinero("docUpdates.ValorDus"); // campo quitado de la vista (nov-2026): no se borra el dato
                 if (Request.Form.ContainsKey("docUpdates.ValorDin")) docDb.ValorDin = ParseDinero("docUpdates.ValorDin");
@@ -1118,6 +1243,12 @@ DateTime? LateArrival, DateTime? ElarDate)
                 if (Request.Form.ContainsKey("docUpdates.CertLibreVenta")) docDb.CertLibreVenta = F("docUpdates.CertLibreVenta");
                 if (Request.Form.ContainsKey("docUpdates.BookingAtilson")) docDb.BookingAtilson = F("docUpdates.BookingAtilson");
                 if (Request.Form.ContainsKey("docUpdates.NumGuiaDespacho")) docDb.NumGuiaDespacho = F("docUpdates.NumGuiaDespacho");
+                // 20-nov: la tarjeta «Guía de Despacho» envía docUpdates.GuiaDespacho; antes no se leía y el
+                // número se perdía al guardar. Se guarda en ambas columnas para que coincidan en todas las vistas.
+                if (Request.Form.ContainsKey("docUpdates.GuiaDespacho")) { docDb.GuiaDespacho = F("docUpdates.GuiaDespacho"); docDb.NumGuiaDespacho = docDb.GuiaDespacho; }
+                // 20-nov: N° y actividad de «Cert. Captura AGA» tampoco se leían.
+                if (Request.Form.ContainsKey("docUpdates.NumCapturaAga")) docDb.NumCapturaAga = F("docUpdates.NumCapturaAga");
+                if (Request.Form.ContainsKey("docUpdates.LogCapturaAga")) docDb.LogCapturaAga = F("docUpdates.LogCapturaAga");
                 if (Request.Form.ContainsKey("docUpdates.NumFullSet")) docDb.NumFullSet = F("docUpdates.NumFullSet");
                 if (Request.Form.ContainsKey("docUpdates.TrackingDhl")) docDb.TrackingDhl = F("docUpdates.TrackingDhl");
 
@@ -1148,6 +1279,8 @@ DateTime? LateArrival, DateTime? ElarDate)
                     setPath($"/uploads/documentos/{fileName}");
                 }
 
+                bool packingIncluidoAntes = AtilsonCargoSpa.Helpers.PackingInstructivo.Incluido(docDb);
+                string? instructivoAntes = docDb.RutaInstructivo;
                 await SaveFile(UploadFactura, p => docDb.RutaFactura = p);
                 await SaveFile(UploadGuia, p => docDb.RutaGuia = p);
                 await SaveFile(UploadInstructivo, p => docDb.RutaInstructivo = p);
@@ -1188,13 +1321,17 @@ DateTime? LateArrival, DateTime? ElarDate)
                 await SaveFile(UploadBookingAtilson, p => docDb.RutaBookingAtilson = p);
                 await SaveFile(UploadFullSet, p => docDb.RutaFullSet = p);
                 await SaveFile(UploadCapturaAga, p => docDb.RutaCapturaAga = p);
+                AtilsonCargoSpa.Helpers.PackingInstructivo.Revincular(docDb, packingIncluidoAntes, instructivoAntes);
 
                 if (Request.Form.ContainsKey("docUpdates.ObsOrigen")) docDb.ObsOrigen = F("docUpdates.ObsOrigen");
                 if (Request.Form.ContainsKey("docUpdates.ObsCaptura")) docDb.ObsCaptura = F("docUpdates.ObsCaptura");
-                if (Request.Form.ContainsKey("docUpdates.LogOrigen")) docDb.LogOrigen = DocumentalHelpers.SanitizarLogHtml(Request.Form["docUpdates.LogOrigen"].FirstOrDefault());
+                if (Request.Form.ContainsKey("docUpdates.LogOrigen")) docDb.LogOrigen = AtilsonCargoSpa.Helpers.OrigenTrazabilidad.ConservarRevisiones(docDb.LogOrigen,
+                    DocumentalHelpers.SanitizarLogHtml(Request.Form["docUpdates.LogOrigen"].FirstOrDefault()));
                 if (Request.Form.ContainsKey("docUpdates.LogFitosanitario")) docDb.LogFitosanitario = DocumentalHelpers.SanitizarLogHtml(Request.Form["docUpdates.LogFitosanitario"].FirstOrDefault());
-                if (Request.Form.ContainsKey("docUpdates.LogSanitario")) docDb.LogSanitario = DocumentalHelpers.SanitizarLogHtml(Request.Form["docUpdates.LogSanitario"].FirstOrDefault());
-                if (Request.Form.ContainsKey("docUpdates.LogCaptura")) docDb.LogCaptura = DocumentalHelpers.SanitizarLogHtml(Request.Form["docUpdates.LogCaptura"].FirstOrDefault());
+                if (Request.Form.ContainsKey("docUpdates.LogSanitario")) docDb.LogSanitario = AtilsonCargoSpa.Helpers.OrigenTrazabilidad.ConservarRevisiones(docDb.LogSanitario,
+                    DocumentalHelpers.SanitizarLogHtml(Request.Form["docUpdates.LogSanitario"].FirstOrDefault()));
+                if (Request.Form.ContainsKey("docUpdates.LogCaptura")) docDb.LogCaptura = AtilsonCargoSpa.Helpers.OrigenTrazabilidad.ConservarRevisiones(docDb.LogCaptura,
+                    DocumentalHelpers.SanitizarLogHtml(Request.Form["docUpdates.LogCaptura"].FirstOrDefault()));
                 if (Request.Form.ContainsKey("docUpdates.LogCoa")) docDb.LogCoa = DocumentalHelpers.SanitizarLogHtml(Request.Form["docUpdates.LogCoa"].FirstOrDefault());
                 if (Request.Form.ContainsKey("docUpdates.LogDt")) docDb.LogDt = DocumentalHelpers.SanitizarLogHtml(Request.Form["docUpdates.LogDt"].FirstOrDefault());
                 if (Request.Form.ContainsKey("docUpdates.LogCodaut")) docDb.LogCodaut = DocumentalHelpers.SanitizarLogHtml(Request.Form["docUpdates.LogCodaut"].FirstOrDefault());
@@ -1250,6 +1387,8 @@ DateTime? LateArrival, DateTime? ElarDate)
                 tx.FechaModificacion = DateTime.Now;
                 tx.UsuarioModificador = User.Identity?.Name ?? "Operaciones";
             }
+            // 16-nov: un extracosto (EXT-n) guarda también la elección en el extracosto.
+            await ExtracostosResponsabilidad.CopiarAlExtracostoAsync(_context, idOperacion, concepto, pagadoPor, responsable);
             await _context.SaveChangesAsync();
 
             // Al cambiar el responsable, re-sincronizamos para que el Ingreso
@@ -1379,9 +1518,39 @@ DateTime? LateArrival, DateTime? ElarDate)
             // 2..4=Reemisión 1..3) debe guardarse esta información, según cuáles ya
             // estén bloqueados (enviados a Finanzas). Ya no depende de un campo
             // oculto del formulario — lo calcula el servidor.
+            if (CertKey == "ori" && docDb.OrigenAutovisativo)
+                return new JsonResult(new { success = false, message = "Origen marcado como No aplica / Autovisativo. Desactiva esa opción para guardar un certificado físico." });
+            // Los subcertificados sólo corresponden al trámite de Sernapesca.
+            if (new[] { "coa", "dt", "cod", "cla", "nep" }.Contains(CertKey) && !docDb.AplicaSernapesca)
+                return new JsonResult(new { success = false, message = "Los subcertificados están disponibles solo con modalidad Sernapesca." });
+
+            // Validación uniforme: referencias Sernapesca sin enviar automáticamente a Finanzas.
+            if (new[] { "coa", "dt", "cod", "cla", "nep" }.Contains(CertKey))
+            {
+                if ((docDb.CertsBloqueados ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .Contains(CertKey, StringComparer.OrdinalIgnoreCase))
+                    return new JsonResult(new { success = false, message = "Este subcertificado está bloqueado por Finanzas. Solicita su desbloqueo." });
+
+                var campoSub = CertKey switch
+                {
+                    "coa" => "docUpdates.NumCoa1", "dt" => "docUpdates.NumDt1",
+                    "cod" => "docUpdates.NumCod1", "cla" => "docUpdates.NumCla1",
+                    _ => "docUpdates.NumNep1"
+                };
+                var referenciaSub = F(campoSub);
+                if (string.IsNullOrWhiteSpace(referenciaSub) && !SinNumero)
+                    return new JsonResult(new { success = false, message = "Ingresa el número de referencia antes de guardar." });
+                if ((CertKey == "cod" || CertKey == "cla") &&
+                    !string.IsNullOrWhiteSpace(referenciaSub) && !referenciaSub.All(char.IsDigit))
+                    return new JsonResult(new { success = false, message = "CODAUT y CLAVE deben contener solamente dígitos." });
+                if (CertKey == "nep" &&
+                    (string.IsNullOrWhiteSpace(docDb.NumCod1) || string.IsNullOrWhiteSpace(docDb.NumCla1)))
+                    return new JsonResult(new { success = false, message = "Guarda primero los números CODAUT y CLAVE para registrar NEPPEX." });
+            }
+
             bool esCertConReemisiones = CertKey == "ori" || CertKey == "fit" || CertKey == "san" || CertKey == "cap";
             int targetSlot = esCertConReemisiones ? DocumentalHelpers.SiguienteSlotEditable(docDb, CertKey) : 1;
-            if (esCertConReemisiones && EnviarFinanzas && targetSlot > 4)
+            if (esCertConReemisiones && targetSlot > 4)
                 return new JsonResult(new { success = false, message = "Ya se alcanzó el máximo de 3 reemisiones para este certificado. Contacte al equipo técnico si necesita una excepción." });
 
             string CampoNumParaSlot(string certKey, int slot) => certKey switch
@@ -1397,6 +1566,33 @@ DateTime? LateArrival, DateTime? ElarDate)
                 "nep" => "docUpdates.NumNep1",
                 _ => ""
             };
+
+            // Protección de versiones cerradas: una reemisión no puede sobrescribir
+            // el N° de una versión que ya fue confirmada en Finanzas.
+            if (esCertConReemisiones)
+            {
+                string? NumeroYaGuardado(int slot) => (CertKey, slot) switch
+                {
+                    ("ori", 1) => docDb.RemisionOrigen1, ("ori", 2) => docDb.RemisionOrigen2,
+                    ("ori", 3) => docDb.NumOri3, ("ori", 4) => docDb.NumOri4,
+                    ("fit", 1) => docDb.CertFitosanitario, ("fit", 2) => docDb.NumFit2,
+                    ("fit", 3) => docDb.NumFit3, ("fit", 4) => docDb.NumFit4,
+                    ("san", 1) => docDb.CertSanitario, ("san", 2) => docDb.NumSan2,
+                    ("san", 3) => docDb.NumSan3, ("san", 4) => docDb.NumSan4,
+                    ("cap", 1) => docDb.NumCap1, ("cap", 2) => docDb.NumCap2,
+                    ("cap", 3) => docDb.NumCap3, ("cap", 4) => docDb.NumCap4,
+                    _ => null
+                };
+                for (int version = 1; version <= 4; version++)
+                {
+                    if (!DocumentalHelpers.SlotBloqueado(docDb, CertKey, version)) continue;
+                    string campo = CampoNumParaSlot(CertKey, version);
+                    if (Request.Form.ContainsKey(campo) &&
+                        !string.Equals(F(campo) ?? "", NumeroYaGuardado(version) ?? "", StringComparison.Ordinal))
+                        return new JsonResult(new { success = false,
+                            message = $"La versión {version} está bloqueada por Finanzas. Solicita desbloqueo para modificar su número." });
+                }
+            }
             string campoNumPrincipal = CampoNumParaSlot(CertKey, targetSlot);
 
             if (EnviarFinanzas && !SinNumero && string.IsNullOrWhiteSpace(F(campoNumPrincipal)) && !string.IsNullOrWhiteSpace(campoNumPrincipal))
@@ -1409,7 +1605,7 @@ DateTime? LateArrival, DateTime? ElarDate)
                 docDb.AplicaSernapesca = FBoolPreserve("docUpdates.AplicaSernapesca", docDb.AplicaSernapesca);
 
             bool isReqDocumental = new[] { 1, 3, 4, 7, 8, 10, 11, 14 }.Contains(op.IdTipoServicio ?? 0);
-            docDb.CertificadoOrigen = isReqDocumental || docDb.AplicaSag || docDb.AplicaSernapesca;
+            docDb.CertificadoOrigen = !docDb.OrigenAutovisativo && (isReqDocumental || docDb.AplicaSag || docDb.AplicaSernapesca);
 
             // Para el registro de auditoría de modalidad SAG (se completa en el case "fit").
             string? sagModalidadAnteriorGuardado = null;
@@ -1418,38 +1614,62 @@ DateTime? LateArrival, DateTime? ElarDate)
             switch (CertKey)
             {
                 case "ori":
-                    docDb.RemisionOrigen1 = F("docUpdates.NumOri1"); docDb.RemisionOrigen2 = F("docUpdates.NumOri2"); docDb.NumOri3 = F("docUpdates.NumOri3"); docDb.NumOri4 = F("docUpdates.NumOri4");
-                    docDb.ValOri1 = ParseDinero("docUpdates.ValOri1"); docDb.ValOri2 = ParseDinero("docUpdates.ValOri2"); docDb.ValOri3 = ParseDinero("docUpdates.ValOri3"); docDb.ValOri4 = ParseDinero("docUpdates.ValOri4");
-                    docDb.ObsOrigen = F("docUpdates.ObsOrigen"); docDb.AcuerdoOrigen = F("docUpdates.AcuerdoOrigen"); docDb.CertificadoOrigen = true;
+                    if (Request.Form.ContainsKey("docUpdates.NumOri1")) docDb.RemisionOrigen1 = F("docUpdates.NumOri1"); if (Request.Form.ContainsKey("docUpdates.NumOri2")) docDb.RemisionOrigen2 = F("docUpdates.NumOri2"); if (Request.Form.ContainsKey("docUpdates.NumOri3")) docDb.NumOri3 = F("docUpdates.NumOri3"); if (Request.Form.ContainsKey("docUpdates.NumOri4")) docDb.NumOri4 = F("docUpdates.NumOri4");
+                    if (Request.Form.ContainsKey("docUpdates.ValOri1")) docDb.ValOri1 = ParseDinero("docUpdates.ValOri1"); if (Request.Form.ContainsKey("docUpdates.ValOri2")) docDb.ValOri2 = ParseDinero("docUpdates.ValOri2"); if (Request.Form.ContainsKey("docUpdates.ValOri3")) docDb.ValOri3 = ParseDinero("docUpdates.ValOri3"); if (Request.Form.ContainsKey("docUpdates.ValOri4")) docDb.ValOri4 = ParseDinero("docUpdates.ValOri4");
+                    docDb.ObsOrigen = F("docUpdates.ObsOrigen"); docDb.AcuerdoOrigen = F("docUpdates.AcuerdoOrigen"); docDb.CertificadoOrigen = !docDb.OrigenAutovisativo;
                     break;
                 case "fit":
-                    docDb.CertFitosanitario = F("docUpdates.NumFit1"); docDb.NumFit2 = F("docUpdates.NumFit2"); docDb.NumFit3 = F("docUpdates.NumFit3"); docDb.NumFit4 = F("docUpdates.NumFit4");
-                    docDb.ValFit1 = ParseDinero("docUpdates.ValFit1"); docDb.ValFit2 = ParseDinero("docUpdates.ValFit2"); docDb.ValFit3 = ParseDinero("docUpdates.ValFit3"); docDb.ValFit4 = ParseDinero("docUpdates.ValFit4");
+                    if (Request.Form.ContainsKey("docUpdates.NumFit1")) docDb.CertFitosanitario = F("docUpdates.NumFit1"); if (Request.Form.ContainsKey("docUpdates.NumFit2")) docDb.NumFit2 = F("docUpdates.NumFit2"); if (Request.Form.ContainsKey("docUpdates.NumFit3")) docDb.NumFit3 = F("docUpdates.NumFit3"); if (Request.Form.ContainsKey("docUpdates.NumFit4")) docDb.NumFit4 = F("docUpdates.NumFit4");
+                    if (Request.Form.ContainsKey("docUpdates.ValFit1")) docDb.ValFit1 = ParseDinero("docUpdates.ValFit1"); if (Request.Form.ContainsKey("docUpdates.ValFit2")) docDb.ValFit2 = ParseDinero("docUpdates.ValFit2"); if (Request.Form.ContainsKey("docUpdates.ValFit3")) docDb.ValFit3 = ParseDinero("docUpdates.ValFit3"); if (Request.Form.ContainsKey("docUpdates.ValFit4")) docDb.ValFit4 = ParseDinero("docUpdates.ValFit4");
                     docDb.AplicaSag = true;
-                    docDb.CertificadoOrigen = true; // REGLA: Si es SAG, gatilla Origen
+                    docDb.CertificadoOrigen = !docDb.OrigenAutovisativo; // REGLA: Si es SAG, gatilla Origen
 
                     sagModalidadAnteriorGuardado = docDb.SagModalidad;
                     sagModalidadNuevaGuardado = Request.Form.ContainsKey("docUpdates.SagModalidad") ? F("docUpdates.SagModalidad") : sagModalidadAnteriorGuardado;
                     if (Request.Form.ContainsKey("docUpdates.SagModalidad")) docDb.SagModalidad = sagModalidadNuevaGuardado; // "Planta" o "Puerto"
                     break;
                 case "san":
-                    docDb.CertSanitario = F("docUpdates.NumSan1"); docDb.NumSan2 = F("docUpdates.NumSan2"); docDb.NumSan3 = F("docUpdates.NumSan3"); docDb.NumSan4 = F("docUpdates.NumSan4");
-                    docDb.ValSan1 = ParseDinero("docUpdates.ValSan1"); docDb.ValSan2 = ParseDinero("docUpdates.ValSan2"); docDb.ValSan3 = ParseDinero("docUpdates.ValSan3"); docDb.ValSan4 = ParseDinero("docUpdates.ValSan4");
+                    if (Request.Form.ContainsKey("docUpdates.NumSan1")) docDb.CertSanitario = F("docUpdates.NumSan1"); if (Request.Form.ContainsKey("docUpdates.NumSan2")) docDb.NumSan2 = F("docUpdates.NumSan2"); if (Request.Form.ContainsKey("docUpdates.NumSan3")) docDb.NumSan3 = F("docUpdates.NumSan3"); if (Request.Form.ContainsKey("docUpdates.NumSan4")) docDb.NumSan4 = F("docUpdates.NumSan4");
+                    if (Request.Form.ContainsKey("docUpdates.ValSan1")) docDb.ValSan1 = ParseDinero("docUpdates.ValSan1"); if (Request.Form.ContainsKey("docUpdates.ValSan2")) docDb.ValSan2 = ParseDinero("docUpdates.ValSan2"); if (Request.Form.ContainsKey("docUpdates.ValSan3")) docDb.ValSan3 = ParseDinero("docUpdates.ValSan3"); if (Request.Form.ContainsKey("docUpdates.ValSan4")) docDb.ValSan4 = ParseDinero("docUpdates.ValSan4");
                     docDb.AplicaSernapesca = true;
-                    docDb.CertificadoOrigen = true; // REGLA: Si es Sernapesca, gatilla Origen
+                    docDb.CertificadoOrigen = !docDb.OrigenAutovisativo; // REGLA: Si es Sernapesca, gatilla Origen
                     break;
                 case "cap":
-                    docDb.NumCap1 = F("docUpdates.NumCap1"); docDb.NumCap2 = F("docUpdates.NumCap2"); docDb.NumCap3 = F("docUpdates.NumCap3"); docDb.NumCap4 = F("docUpdates.NumCap4");
-                    docDb.ValCap1 = ParseDinero("docUpdates.ValCap1"); docDb.ValCap2 = ParseDinero("docUpdates.ValCap2"); docDb.ValCap3 = ParseDinero("docUpdates.ValCap3"); docDb.ValCap4 = ParseDinero("docUpdates.ValCap4");
+                    if (Request.Form.ContainsKey("docUpdates.NumCap1")) docDb.NumCap1 = F("docUpdates.NumCap1"); if (Request.Form.ContainsKey("docUpdates.NumCap2")) docDb.NumCap2 = F("docUpdates.NumCap2"); if (Request.Form.ContainsKey("docUpdates.NumCap3")) docDb.NumCap3 = F("docUpdates.NumCap3"); if (Request.Form.ContainsKey("docUpdates.NumCap4")) docDb.NumCap4 = F("docUpdates.NumCap4");
+                    if (Request.Form.ContainsKey("docUpdates.ValCap1")) docDb.ValCap1 = ParseDinero("docUpdates.ValCap1"); if (Request.Form.ContainsKey("docUpdates.ValCap2")) docDb.ValCap2 = ParseDinero("docUpdates.ValCap2"); if (Request.Form.ContainsKey("docUpdates.ValCap3")) docDb.ValCap3 = ParseDinero("docUpdates.ValCap3"); if (Request.Form.ContainsKey("docUpdates.ValCap4")) docDb.ValCap4 = ParseDinero("docUpdates.ValCap4");
                     docDb.ObsCaptura = F("docUpdates.ObsCaptura"); docDb.AplicaSernapesca = true;
-                    docDb.CertificadoOrigen = true; // REGLA: Si es Sernapesca, gatilla Origen
+                    docDb.CertificadoOrigen = !docDb.OrigenAutovisativo; // REGLA: Si es Sernapesca, gatilla Origen
                     break;
                 case "aduana":
                     docDb.AplicaSag = FBoolPreserve("docUpdates.AplicaSag", docDb.AplicaSag);
                     docDb.AplicaSernapesca = FBoolPreserve("docUpdates.AplicaSernapesca", docDb.AplicaSernapesca);
                     if (Request.Form.ContainsKey("docUpdates.IdAgenciaAduana"))
-                        docDb.IdAgenciaAduana = FInt("docUpdates.IdAgenciaAduana");
-                    docDb.DusDin = F("docUpdates.Dus"); docDb.Din = F("docUpdates.Din");
+                    {
+                        var agenciaSolicitada = FInt("docUpdates.IdAgenciaAduana");
+                        if (agenciaSolicitada.HasValue && agenciaSolicitada.Value > 0)
+                        {
+                            string? nombreAgenciaSeleccionada = await _context.AgenciasAduanas.AsNoTracking()
+                                .Where(x => x.Id == agenciaSolicitada.Value).Select(x => x.NombreAgencia).FirstOrDefaultAsync();
+                            if (string.IsNullOrWhiteSpace(nombreAgenciaSeleccionada))
+                                return new JsonResult(new { success = false, message = "La Agencia de Aduanas seleccionada no existe en el maestro." });
+                            docDb.IdAgenciaAduana = agenciaSolicitada;
+                            docDb.AgenciaAduana = nombreAgenciaSeleccionada;
+                        }
+                    }
+                    if (Request.Form.ContainsKey("docUpdates.Dus") || Request.Form.ContainsKey("docUpdates.Din"))
+                    {
+                        string? numeroSolicitado = Request.Form.ContainsKey("docUpdates.Dus") ? F("docUpdates.Dus") : docDb.DusDin;
+                        string? dinSolicitado = Request.Form.ContainsKey("docUpdates.Din") ? F("docUpdates.Din") : docDb.Din;
+                        bool afectaDus = !string.Equals(numeroSolicitado, docDb.DusDin, StringComparison.OrdinalIgnoreCase)
+                            || !string.Equals(dinSolicitado, docDb.Din, StringComparison.OrdinalIgnoreCase);
+                        if (afectaDus && await _context.DocumentosAdicionalesOperacion.AnyAsync(x =>
+                            x.IdOperacion == IdOperacion && x.IdUnidadTecnica == IdUnidadTecnica &&
+                            (x.ClaveDocumento == "dus-primer" || x.ClaveDocumento == "dus-legalizado")))
+                            return new JsonResult(new { success = false,
+                                message = "El DUS ya fue enviado a la agencia. Sus datos están protegidos para conservar la trazabilidad." });
+                        docDb.DusDin = numeroSolicitado;
+                        docDb.Din = dinSolicitado;
+                    }
                     if (Request.Form.ContainsKey("docUpdates.ValorDus")) docDb.ValorDus = ParseDinero("docUpdates.ValorDus"); if (Request.Form.ContainsKey("docUpdates.ValorDin")) docDb.ValorDin = ParseDinero("docUpdates.ValorDin");
                     docDb.ValorAclaracion = ParseDinero("docUpdates.ValorAclaracion"); docDb.ValorCancelacion = ParseDinero("docUpdates.ValorCancelacion"); docDb.ValorRoleo = ParseDinero("docUpdates.ValorRoleo");
                     docDb.EstadoDocumental = F("docUpdates.EstadoDocumental");
@@ -1510,10 +1730,50 @@ DateTime? LateArrival, DateTime? ElarDate)
                 _ => p => { }
             };
             var archivo = Request.Form.Files.GetFile("UploadCertA1");
+            if (archivo is { Length: > 0 })
+            {
+                var errorCert = await AtilsonCargoSpa.Helpers.ArchivosDocumentales.ValidarAsync(archivo, 15, "El respaldo principal");
+                if (errorCert != null) return new JsonResult(new { success = false, message = errorCert });
+            }
+
             await SaveFile(archivo, setEvidencia);
+            if (archivo?.Length > 0 && (CertKey == "san" || CertKey == "cap"))
+            {
+                // Un nuevo respaldo reemplaza la versión enviada a aprobación.
+                // V°B° anterior no debe colorear de verde el nuevo documento.
+                if (CertKey == "san") { docDb.EstadoRevisionSanitario = "SIN_ENVIAR"; docDb.FechaVBSanitario = null; docDb.FechaEnvioSanitario = null; }
+                else { docDb.EstadoRevisionCaptura = "SIN_ENVIAR"; docDb.FechaVBCaptura = null; docDb.FechaEnvioCaptura = null; }
+                var revisionesPendientes = await _context.RevisionesCertificadosCliente
+                    .Where(r => r.IdOperacion == IdOperacion && r.IdUnidadTecnica == IdUnidadTecnica &&
+                        r.Tipo == CertKey && r.Estado == "PENDIENTE").ToListAsync();
+                foreach (var revision in revisionesPendientes) revision.Estado = "REEMPLAZADA";
+            }
 
             string? logEntrante = Request.Form[$"docUpdates.Log{CapitalizarCert(CertKey)}"].FirstOrDefault();
-            if (logEntrante != null) AsignarLogCert(docDb, CertKey, logEntrante);
+            if (logEntrante != null)
+            {
+                // No perder respuestas o envíos registrados después de abrir la pantalla.
+                if (CertKey == "ori") logEntrante = AtilsonCargoSpa.Helpers.OrigenTrazabilidad.ConservarRevisiones(docDb.LogOrigen, logEntrante) ?? logEntrante;
+                if (CertKey == "san") logEntrante = AtilsonCargoSpa.Helpers.OrigenTrazabilidad.ConservarRevisiones(docDb.LogSanitario, logEntrante) ?? logEntrante;
+                if (CertKey == "cap") logEntrante = AtilsonCargoSpa.Helpers.OrigenTrazabilidad.ConservarRevisiones(docDb.LogCaptura, logEntrante) ?? logEntrante;
+                AsignarLogCert(docDb, CertKey, logEntrante);
+            }
+            if (archivo?.Length > 0 && CertKey == "ori")
+            {
+                var traza = AtilsonCargoSpa.Helpers.OrigenTrazabilidad.Leer(docDb.LogOrigen);
+                if (traza.EnviadoEntidad)
+                    docDb.LogOrigen = AtilsonCargoSpa.Helpers.OrigenTrazabilidad.Entrada(AtilsonCargoSpa.Helpers.OrigenTrazabilidad.MarcaFinal,
+                        "Se adjuntó el certificado de origen final.", "#16a34a", "#f0fdf4") + docDb.LogOrigen;
+                else if (!traza.SinActividad)
+                {
+                    docDb.LogOrigen = AtilsonCargoSpa.Helpers.OrigenTrazabilidad.Entrada(AtilsonCargoSpa.Helpers.OrigenTrazabilidad.MarcaNuevaVersion,
+                        "Respaldo reemplazado: requiere una nueva revisión del cliente.", "#d97706", "#fffbeb") + docDb.LogOrigen;
+                    var revisionesOrigen = await _context.RevisionesCertificadosCliente
+                        .Where(r => r.IdOperacion == IdOperacion && r.IdUnidadTecnica == IdUnidadTecnica &&
+                            r.Tipo == "ori" && r.Estado == "PENDIENTE").ToListAsync();
+                    foreach (var revision in revisionesOrigen) revision.Estado = "REEMPLAZADA";
+                }
+            }
 
             if (CertKey == "fit" && !string.IsNullOrEmpty(sagModalidadNuevaGuardado) && sagModalidadNuevaGuardado != sagModalidadAnteriorGuardado)
             {
@@ -1635,7 +1895,7 @@ DateTime? LateArrival, DateTime? ElarDate)
         public string? ObtenerAcuerdoSugerido(Operacione op)
         {
             // Esta sugerencia (y el "no cobro" que implica) es una condición comercial
-            // exclusiva del cliente especial (Marfrio) — nunca se ofrece a un cliente
+            // exclusiva del cliente especial (Promar) — nunca se ofrece a un cliente
             // estándar, aunque el puerto de destino coincida con una regla de ReglasTlc.
             if (op.IdClienteNavigation?.EsClienteEspecial != true) return null;
 
@@ -2216,7 +2476,19 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
             catch (Exception ex) { _logger.LogError(ex, "Error no controlado en {Clase}", nameof(IndexModel)); return new JsonResult(new { success = false, message = ex.Message }); }
         }
 
-        public async Task<IActionResult> OnPostFinalizarServicioAsync(int id, int? idUnidadTecnica, DateTime? LlegadaPlanta, DateTime? SalidaPlanta, DateTime LlegadaPuerto, DateTime? SalidaPuerto, string? ResponsableLar, bool SorteoEscaner, IFormFile? EvidenciaEscaner, string correoCliente)
+        // 18-nov: previsualización del correo «Aviso de servicio finalizado» con los mismos datos
+        // del formulario (sin guardar nada).
+        public async Task<IActionResult> OnPostPrevisualizarAvisoFinalizadoAsync(int id, int? idUnidadTecnica, DateTime? LlegadaPlanta, DateTime? SalidaPlanta, DateTime? LlegadaPuerto, DateTime? SalidaPuerto, string? correoCliente)
+        {
+            var op = await _context.Operaciones.AsNoTracking().Include(o => o.OperacionesTerrestres).Include(o => o.Unidadestecnicas).Include(o => o.IdClienteNavigation)
+                .Include(o => o.IdPuertoOrigenNavigation).Include(o => o.IdNavieraNavigation).FirstOrDefaultAsync(o => o.Id == id);
+            if (op == null) return new JsonResult(new { success = false, message = "Operación no encontrada." });
+            var nombresAdjuntos = Request.Form.Files.Where(f => f.Name == "AdjuntosAviso" && f.Length > 0).Select(f => Path.GetFileName(f.FileName)).ToList();
+            var (asunto, html) = AvisoServicioFinalizado.Construir(op, idUnidadTecnica, LlegadaPlanta, SalidaPlanta, LlegadaPuerto, SalidaPuerto, nombresAdjuntos);
+            return new JsonResult(new { success = true, asunto, html, para = correoCliente ?? op.IdClienteNavigation?.Correo ?? "" });
+        }
+
+        public async Task<IActionResult> OnPostFinalizarServicioAsync(int id, int? idUnidadTecnica, DateTime? LlegadaPlanta, DateTime? SalidaPlanta, DateTime? LlegadaPuerto, DateTime? SalidaPuerto, string? ResponsableLar, bool SorteoEscaner, IFormFile? EvidenciaEscaner, string? correoCliente)
         {
             var op = await _context.Operaciones.Include(o => o.OperacionesTerrestres).Include(o => o.ExtracostosOperacions).Include(o => o.Unidadestecnicas).Include(o => o.IdClienteNavigation).FirstOrDefaultAsync(o => o.Id == id);
             if (op == null) return NotFound();
@@ -2243,7 +2515,7 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
             }
             if (LlegadaPlanta.HasValue) terr.LlegadaPlanta = LlegadaPlanta;
             if (SalidaPlanta.HasValue) terr.SalidaPlanta = SalidaPlanta;
-            terr.LlegadaPuerto = LlegadaPuerto;
+            if (LlegadaPuerto.HasValue) terr.LlegadaPuerto = LlegadaPuerto;
             if (SalidaPuerto.HasValue) terr.SalidaPuerto = SalidaPuerto;
             terr.SorteoEscaner = SorteoEscaner;
 
@@ -2253,13 +2525,28 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
             double horasLibresPlanta = 7; if (LeerHoras(Request.Form["HorasLibresPlanta"], out double hp)) horasLibresPlanta = hp;
             double horasLibresPuerto = 3; if (LeerHoras(Request.Form["HorasLibresPuerto"], out double hpu)) horasLibresPuerto = hpu;
 
-            if (LlegadaPlanta.HasValue && SalidaPlanta.HasValue) { var diff = SalidaPlanta.Value - LlegadaPlanta.Value; if (diff.TotalHours > horasLibresPlanta) { string m = $"[{contenedorLabel}] Camión en planta desde {LlegadaPlanta.Value:HH:mm} hasta {SalidaPlanta.Value:HH:mm}. Total espera: {diff.TotalHours:0.1} hrs. (Límite {horasLibresPlanta}h)"; op.ExtracostosOperacions.Add(new ExtracostosOperacion { TipoCosto = "Sobreestadía Planta", Motivo = m, Monto = 0, Moneda = "USD", Evidencia = "Generado por sistema interno", FechaCreacion = DateTime.Now, UsuarioCreador = User.Identity?.Name ?? "Sistema" }); } }
-            if (SalidaPuerto.HasValue) { var diffPuerto = SalidaPuerto.Value - LlegadaPuerto; if (diffPuerto.TotalHours > horasLibresPuerto) { string m = $"[{contenedorLabel}] Camión en puerto desde {LlegadaPuerto:HH:mm} hasta {SalidaPuerto.Value:HH:mm}. Total espera: {diffPuerto.TotalHours:0.1} hrs. (Límite {horasLibresPuerto}h)"; op.ExtracostosOperacions.Add(new ExtracostosOperacion { TipoCosto = "Sobreestadía Puerto", Motivo = m, Monto = 0, Moneda = "USD", Evidencia = "Generado por sistema interno", FechaCreacion = DateTime.Now, UsuarioCreador = User.Identity?.Name ?? "Sistema" }); } }
+            // 18-nov: una sola sobreestadía por contenedor y tipo. Si el servicio se finaliza otra
+            // vez, se actualiza la que ya existe (antes se duplicaba la línea en Finanzas). Si
+            // Operaciones ya la reportó con su valor, no se agrega otra en $0.
+            void AsegurarSobreestadia(string tipoCosto, string mensaje)
+            {
+                var existentes = op.ExtracostosOperacions.Where(e => e.TipoCosto == tipoCosto).ToList();
+                bool unSoloContenedor = op.Unidadestecnicas.Count == 0;
+                // Con un solo contenedor cualquier sobreestadía del mismo tipo es la de ese contenedor
+                // (aunque el N° de contenedor haya cambiado entre un cierre y otro).
+                var mismaUnidad = existentes.FirstOrDefault(e => (e.Motivo ?? "").StartsWith($"[{contenedorLabel}]"))
+                                  ?? (unSoloContenedor ? existentes.OrderByDescending(e => e.Monto).FirstOrDefault() : null);
+                if (mismaUnidad != null) { if (mismaUnidad.Monto == 0) mismaUnidad.Motivo = mensaje; return; }
+                op.ExtracostosOperacions.Add(new ExtracostosOperacion { TipoCosto = tipoCosto, Motivo = mensaje, Monto = 0, Moneda = "USD", Evidencia = "Generado por sistema interno", FechaCreacion = DateTime.Now, UsuarioCreador = User.Identity?.Name ?? "Sistema" });
+            }
+            if (LlegadaPlanta.HasValue && SalidaPlanta.HasValue) { var diff = SalidaPlanta.Value - LlegadaPlanta.Value; if (diff.TotalHours > horasLibresPlanta) { string m = $"[{contenedorLabel}] Camión en planta desde {LlegadaPlanta.Value:HH:mm} hasta {SalidaPlanta.Value:HH:mm}. Total espera: {diff.TotalHours:0.1} hrs. (Límite {horasLibresPlanta}h)"; AsegurarSobreestadia("Sobreestadía Planta", m); } }
+            // 18-nov: los tiempos en puerto ya no son obligatorios.
+            if (LlegadaPuerto.HasValue && SalidaPuerto.HasValue) { var diffPuerto = SalidaPuerto.Value - LlegadaPuerto.Value; if (diffPuerto.TotalHours > horasLibresPuerto) { string m = $"[{contenedorLabel}] Camión en puerto desde {LlegadaPuerto.Value:HH:mm} hasta {SalidaPuerto.Value:HH:mm}. Total espera: {diffPuerto.TotalHours:0.1} hrs. (Límite {horasLibresPuerto}h)"; AsegurarSobreestadia("Sobreestadía Puerto", m); } }
 
             DateTime? cutOff = idUnidadTecnica.HasValue
                 ? (unidad?.ElarDate ?? unidad?.LateArrival ?? op.CutOffMatriz)
                 : (op.ElarDate ?? op.LateArrival ?? op.CutOffMatriz);
-            bool huboLar = cutOff.HasValue && LlegadaPuerto > cutOff.Value;
+            bool huboLar = cutOff.HasValue && LlegadaPuerto.HasValue && LlegadaPuerto.Value > cutOff.Value;
             if (huboLar)
             {
                 if (unidad != null) unidad.EstadoLar = "INGRESADO CON LAR"; else op.EstadoLar = "INGRESADO CON LAR";
@@ -2272,13 +2559,44 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
             if (unidad != null) unidad.ContenedorIngresado = true; else op.ContenedorIngresado = true;
 
             if (SorteoEscaner) { string pathEvidencia = "Pendiente de subir"; if (EvidenciaEscaner != null && EvidenciaEscaner.Length > 0) { string uploadsFolder = Path.Combine(_env.WebRootPath, "uploads", "evidencias"); if (!Directory.Exists(uploadsFolder)) Directory.CreateDirectory(uploadsFolder); string uName = $"{id}_Escaner_{DateTime.Now.Ticks}_{Path.GetFileName(EvidenciaEscaner.FileName).Replace(" ", "_")}"; using (var stream = new FileStream(Path.Combine(uploadsFolder, uName), FileMode.Create)) { await EvidenciaEscaner.CopyToAsync(stream); } pathEvidencia = $"/uploads/evidencias/{uName}"; } op.ExtracostosOperacions.Add(new ExtracostosOperacion { TipoCosto = "Escáner de Aduana", Motivo = $"[{contenedorLabel}] Unidad seleccionada aleatoriamente para aforo.", Monto = 0, Moneda = "USD", Evidencia = pathEvidencia, FechaCreacion = DateTime.Now, UsuarioCreador = User.Identity?.Name ?? "Sistema" }); }
-            RegistrarHito(op, "GENERAL", $"Servicio finalizado ({contenedorLabel}) — Llegada Puerto: {LlegadaPuerto:dd/MM HH:mm} | LAR: {(huboLar ? "Sí" : "No")} | Escáner: {(SorteoEscaner ? "Sí" : "No")}");
+            RegistrarHito(op, "GENERAL", $"Servicio finalizado ({contenedorLabel}) — Llegada Puerto: {(LlegadaPuerto.HasValue ? LlegadaPuerto.Value.ToString("dd/MM HH:mm") : "no informada")} | LAR: {(huboLar ? "Sí" : "No")} | Escáner: {(SorteoEscaner ? "Sí" : "No")}");
             op.EstadoWorkflow = "Entregado a Stacking"; op.FechaModificacion = DateTime.Now; op.CorreoClienteEnviado = false;
 
             await _context.SaveChangesAsync();
             await SincronizarTodaOperacionAFinanzasAsync(id);
 
-            TempData["SuccessMsg"] = $"Se ha procesado el cierre físico del Booking <strong>{op.NumeroBooking}</strong> — Contenedor <strong>{contenedorLabel}</strong>.";
+            // 18-nov: el aviso al cliente ahora sí se envía (antes el correo se pedía pero no salía),
+            // con uno o varios archivos adjuntos. Un error de correo no deshace el cierre.
+            string avisoCorreo = "";
+            string? destinoAviso = correoCliente?.Trim();
+            if (!string.IsNullOrWhiteSpace(destinoAviso))
+            {
+                try
+                {
+                    var adjuntosAviso = new List<(string NombreArchivo, byte[] Contenido, string TipoMime)>();
+                    foreach (var f in Request.Form.Files.Where(f => f.Name == "AdjuntosAviso" && f.Length > 0).Take(10))
+                    {
+                        if (f.Length > 10 * 1024 * 1024) continue;
+                        using var ms = new MemoryStream();
+                        await f.CopyToAsync(ms);
+                        adjuntosAviso.Add((Path.GetFileName(f.FileName), ms.ToArray(), string.IsNullOrWhiteSpace(f.ContentType) ? "application/octet-stream" : f.ContentType));
+                    }
+                    var opAviso = await _context.Operaciones.AsNoTracking().Include(o => o.OperacionesTerrestres).Include(o => o.Unidadestecnicas).Include(o => o.IdClienteNavigation)
+                        .Include(o => o.IdPuertoOrigenNavigation).Include(o => o.IdNavieraNavigation).FirstAsync(o => o.Id == id);
+                    var (asuntoAviso, htmlAviso) = AvisoServicioFinalizado.Construir(opAviso, idUnidadTecnica, LlegadaPlanta, SalidaPlanta, LlegadaPuerto, SalidaPuerto, adjuntosAviso.Select(a => a.NombreArchivo).ToList());
+                    await _emailService.EnviarCorreoAsync(destinoAviso, asuntoAviso, htmlAviso, CorreoUsuarioActual(), adjuntosAviso);
+                    RegistrarHito(op, "GENERAL", $"Aviso de servicio finalizado ({contenedorLabel}) enviado a {destinoAviso}" + (adjuntosAviso.Count > 0 ? $" con {adjuntosAviso.Count} adjunto(s)" : ""));
+                    await _context.SaveChangesAsync();
+                    avisoCorreo = $" Aviso enviado a <strong>{System.Net.WebUtility.HtmlEncode(destinoAviso)}</strong>.";
+                }
+                catch (Exception exAviso)
+                {
+                    _logger.LogError(exAviso, "No se pudo enviar el aviso de servicio finalizado de la operación {Id}", id);
+                    TempData["ErrorMsg"] = "El servicio quedó finalizado, pero el aviso al cliente no se pudo enviar: " + System.Net.WebUtility.HtmlEncode(exAviso.Message);
+                }
+            }
+
+            TempData["SuccessMsg"] = $"Se ha procesado el cierre físico del Booking <strong>{op.NumeroBooking}</strong> — Contenedor <strong>{contenedorLabel}</strong>.{avisoCorreo}";
             return RedirectToPage("./Index");
         }
 
@@ -2377,14 +2695,20 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                 {
                     string etiqueta = System.Net.WebUtility.HtmlEncode(EtiquetaUnidad(terr));
 
-                    if (terr.FechaCarga.HasValue && !terr.LlegadaPlanta.HasValue)
+                    // 20-nov: si el contenedor ya avanzó (salió de planta, llegó a puerto o está marcado ING),
+                    // la citación está cumplida aunque no se haya registrado la llegada a planta.
+                    bool ingresadoCit = terr.IdUnidadTecnica.HasValue
+                        ? op.Unidadestecnicas?.FirstOrDefault(u => u.Id == terr.IdUnidadTecnica.Value)?.ContenedorIngresado == true
+                        : op.ContenedorIngresado == true;
+                    bool citacionCumplida = terr.LlegadaPlanta.HasValue || terr.SalidaPlanta.HasValue || terr.LlegadaPuerto.HasValue || ingresadoCit;
+                    if (terr.FechaCarga.HasValue && !citacionCumplida)
                     {
                         TimeSpan diffCarga = terr.FechaCarga.Value - now;
                         if (diffCarga.TotalHours <= 24)
                         {
                             string html;
                             if (diffCarga.TotalHours > 6)
-                                html = $"<div class='p-2 mb-1 rounded bg-light border-start border-3 border-info text-dark shadow-sm' style='font-size:11px;'><strong class='d-block text-info'><i class='bi bi-clock me-1'></i> CITACIÓN EN PLANTA · {etiqueta}</strong> Presentación: {terr.FechaCarga.Value:dd/MM HH:mm}. Faltan {Math.Ceiling(diffCarga.TotalHours)} hrs.</div>";
+                                html = $"<div class='alerta-informativa p-2 mb-1 rounded bg-light border-start border-3 border-info text-dark shadow-sm' style='font-size:11px;'><strong class='d-block text-info'><i class='bi bi-clock me-1'></i> CITACIÓN EN PLANTA · {etiqueta}</strong> Presentación: {terr.FechaCarga.Value:dd/MM HH:mm}. Faltan {Math.Ceiling(diffCarga.TotalHours)} hrs.</div>";
                             else if (diffCarga.TotalHours > 0)
                                 html = $"<div class='p-2 mb-1 rounded bg-light border-start border-3 border-warning text-dark shadow-sm' style='font-size:11px;'><strong class='d-block' style='color:#d97706;'><i class='bi bi-truck me-1'></i> CITACIÓN PRÓXIMA · {etiqueta}</strong> Presentación: {terr.FechaCarga.Value:dd/MM HH:mm}. Faltan {Math.Max(1, Math.Ceiling(diffCarga.TotalHours))} hrs.</div>";
                             else
@@ -2398,7 +2722,7 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                         TimeSpan enPlanta = now - terr.LlegadaPlanta.Value;
                         if (enPlanta.TotalMinutes >= 30)
                         {
-                            string html = $"<div class='p-2 mb-1 rounded bg-light border-start border-3 border-warning text-dark shadow-sm' style='font-size:11px;'><strong class='d-block' style='color:#d97706;'><i class='bi bi-truck-flatbed me-1'></i> CAMIÓN EN PLANTA · {etiqueta}</strong> Llegó a las {terr.LlegadaPlanta.Value:HH:mm}; aún no se registra salida. Tiempo: {Math.Floor(enPlanta.TotalHours)}h {enPlanta.Minutes}m.</div>";
+                            string html = $"<div class='alerta-informativa p-2 mb-1 rounded bg-light border-start border-3 border-warning text-dark shadow-sm' style='font-size:11px;'><strong class='d-block' style='color:#d97706;'><i class='bi bi-truck-flatbed me-1'></i> CAMIÓN EN PLANTA · {etiqueta}</strong> Llegó a las {terr.LlegadaPlanta.Value:HH:mm}; aún no se registra salida. Tiempo: {Math.Floor(enPlanta.TotalHours)}h {enPlanta.Minutes}m.</div>";
                             avisos.Add((-enPlanta.TotalHours, html));
                         }
                     }
@@ -2463,9 +2787,9 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                     bool solicitudesEnviadas = pendientes.Any() && pendientes.All(x => x.SolicitudEnviada);
 
                     if (solicitudesEnviadas)
-                        alertTransporte = $"<div class='p-2 mb-1 rounded bg-light border-start border-3 border-primary text-dark shadow-sm' style='font-size:11px;'><strong class='d-block text-primary'><i class='bi bi-envelope-check me-1'></i> LOGÍSTICA EN PROCESO</strong> {alcance} Solicitud enviada; esperando asignación.</div>";
+                        alertTransporte = $"<div class='alerta-informativa p-2 mb-1 rounded bg-light border-start border-3 border-primary text-dark shadow-sm' style='font-size:11px;'><strong class='d-block text-primary'><i class='bi bi-envelope-check me-1'></i> LOGÍSTICA EN PROCESO</strong> {alcance} Solicitud enviada; esperando asignación.</div>";
                     else if (diffTrans.TotalDays <= 5 && diffTrans.TotalDays > 3)
-                        alertTransporte = $"<div class='p-2 mb-1 rounded bg-light border-start border-3 border-info text-dark shadow-sm' style='font-size:11px;'><strong class='d-block text-info'><i class='bi bi-truck me-1'></i> LOGÍSTICA</strong> {alcance} Faltan {Math.Ceiling(diffTrans.TotalDays)} días para Stacking.</div>";
+                        alertTransporte = $"<div class='alerta-informativa p-2 mb-1 rounded bg-light border-start border-3 border-info text-dark shadow-sm' style='font-size:11px;'><strong class='d-block text-info'><i class='bi bi-truck me-1'></i> LOGÍSTICA</strong> {alcance} Faltan {Math.Ceiling(diffTrans.TotalDays)} días para Stacking.</div>";
                     else if (diffTrans.TotalDays <= 3 && diffTrans.TotalDays > 2)
                         alertTransporte = $"<div class='p-2 mb-1 rounded bg-light border-start border-3 border-warning text-dark shadow-sm' style='font-size:11px;'><strong class='d-block' style='color:#d97706;'><i class='bi bi-truck me-1'></i> ALERTA LOGÍSTICA</strong> {alcance} Faltan {Math.Ceiling(diffTrans.TotalDays)} días para Stacking.</div>";
                     else if (diffTrans.TotalDays <= 2 && diffTrans.TotalDays > 1)
@@ -2473,14 +2797,23 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                     else if (diffTrans.TotalDays <= 1 && diffTrans.TotalDays >= 0)
                         alertTransporte = $"<div class='p-2 mb-1 rounded bg-danger bg-opacity-10 border-start border-3 border-danger text-danger shadow-sm' style='font-size:11px;'><strong class='d-block'><i class='bi bi-truck me-1'></i> PELIGRO LOGÍSTICO</strong> {alcance} Stacking abre en menos de 24 hrs.</div>";
                     else if (diffTrans.TotalDays < 0)
-                        alertTransporte = $"<div class='p-2 mb-1 rounded bg-danger text-white border-start border-3 border-dark shadow-sm' style='font-size:11px;'><strong class='d-block'><i class='bi bi-exclamation-octagon-fill me-1'></i> LOGÍSTICA VENCIDA</strong> {alcance} Stacking ya está abierto.</div>";
+                        alertTransporte = $"<div class='p-2 mb-1 rounded bg-danger bg-opacity-10 border-start border-3 border-danger text-danger shadow-sm' style='font-size:11px;'><strong class='d-block'><i class='bi bi-exclamation-octagon-fill me-1'></i> LOGÍSTICA VENCIDA</strong> {alcance} Stacking ya está abierto.</div>";
                 }
             }
 
             // Documentación post-zarpe separada de Matriz para que no aparezca como
             // una segunda "Matriz" dentro del mismo panel de alertas.
             var docs = op.OperacionesDocumentales ?? new List<OperacionesDocumentale>();
-            bool dhlPendiente = docs.Any() ? docs.Any(x => x.DhlEnviadoCliente != true) : (d == null || d.DhlEnviadoCliente != true);
+            // 18-nov: la alerta se apaga cuando el Full Set ya salió: correo Full Set / DHL enviado al
+            // cliente, o courier con N° de tracking (antes exigía DhlEnviadoCliente en TODAS las filas
+            // documentales y ese dato no se marcaba nunca, así que la alerta no desaparecía).
+            static bool FullSetEnviado(OperacionesDocumentale x) =>
+                x.DhlEnviadoCliente == true
+                || !string.IsNullOrWhiteSpace(x.TrackingCourier)
+                || !string.IsNullOrWhiteSpace(x.TrackingDhl)
+                || (x.LogFullSet ?? "").Contains("ENVIADO", StringComparison.OrdinalIgnoreCase)
+                || (x.LogDhl ?? "").Contains("ENVIADO", StringComparison.OrdinalIgnoreCase);
+            bool dhlPendiente = docs.Any() ? !docs.Any(FullSetEnviado) : (d == null || !FullSetEnviado(d));
             // Solo si Atilson gestiona la parte documental (el Full Set/courier es de esa pestaña).
             if (reqDoc && op.EtdPol.HasValue && dhlPendiente)
             {
@@ -2536,25 +2869,22 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
         {
             try
             {
-                var op = await _context.Operaciones.FindAsync(id);
+                var op = await _context.Operaciones.Include(o => o.OperacionesDocumentales).FirstOrDefaultAsync(o => o.Id == id);
                 if (op == null) return new JsonResult(new { success = false, message = "Operación no encontrada" });
 
-                string htmlFinal = $@"
-                    <div style='font-family: Arial, sans-serif; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.05);'>
-                        <div style='background: linear-gradient(135deg, #0f172a 0%, #6d2d9e 100%); padding: 25px; text-align: center;'>
-                            <h2 style='color: #fff; margin: 0; letter-spacing: 1px;'>Notificación Logística</h2>
-                        </div>
-                        <div style='padding: 30px; background-color: #ffffff;'>
-                            <p style='font-size: 14px; line-height: 1.6; color: #475569;'>{cuerpoHtml.Replace("\n", "<br>")}</p>
-                            <hr style='border: 0; border-top: 1px solid #e2e8f0; margin: 30px 0;'>
-                            <p style='font-size: 11px; color: #94a3b8; text-align: center; margin: 0;'>Atilson Cargo SpA.</p>
-                        </div>
-                    </div>";
+                // 18-nov: el título del recuadro depende del correo (solicitud / asignación…).
+                string htmlFinal = AtilsonCargoSpa.Services.CorreoComun.Envolver(tipoCorreo, cuerpoHtml ?? "");
 
                 if (string.IsNullOrWhiteSpace(correoDestino))
                     return new JsonResult(new { success = false, message = "Falta el correo del destinatario." });
 
                 await _emailService.EnviarCorreoAsync(correoDestino, asunto, htmlFinal, copiaCc);
+                // 18-nov: con el Full Set / DHL enviado al cliente se apaga la alerta «Documentos post-zarpe».
+                if (tipoCorreo == "fullsetCliente" || tipoCorreo == "dhlCliente")
+                {
+                    var docCourier = op.OperacionesDocumentales.FirstOrDefault(x => x.IdUnidadTecnica == null) ?? op.OperacionesDocumentales.FirstOrDefault();
+                    if (docCourier != null) docCourier.DhlEnviadoCliente = true;
+                }
                 RegistrarHito(op, "TRANSPORTE", $"Correo de transporte ({tipoCorreo}) enviado a: {correoDestino}" +
                     (string.IsNullOrWhiteSpace(copiaCc) ? "" : $" · CC: {copiaCc}"));
                 await _context.SaveChangesAsync();
@@ -2661,7 +2991,9 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
             // 13-nov: la fecha real es de la NAVE. Si el booking va en una salida del maestro de
             // Itinerarios, se registra en la salida y se copia a sus demás bookings (con sus correos),
             // igual que desde Itinerarios. Borrar desde aquí solo corrige este booking.
-            var salida = valor != null ? await CicloNave.SalidaDeAsync(_context, op) : null;
+            var (salida, motivoSinSalida) = valor != null
+                ? await CicloNave.SalidaParaFechaRealAsync(_context, op, esZarpe)
+                : ((ItinerarioNave?)null, "");
             if (salida != null)
             {
                 var otra = esZarpe ? salida.ArriboEfectivo : salida.ZarpeEfectivo;
@@ -2672,12 +3004,8 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                 var res = await CicloNave.RegistrarEnSalidaAsync(_context, _emailService, salida, valor, esZarpe, notificar, usuario,
                     CorreoUsuarioActual(), $"Mainboard, booking {op.NumeroBooking}", op.Id);
                 await _context.SaveChangesAsync();
-                int otros = res.Actualizados.Count(o => o.Id != op.Id);
                 bool enviadoEste = notificar && !res.SinEnviar.Any(x => x.StartsWith(op.NumeroBooking + " ("));
-                string msg = $"{nombre} registrado en la salida {salida.NaveViaje}"
-                    + (otros > 0 ? $" y copiado a {otros} booking(s) más de esa nave." : ".")
-                    + (notificar ? $" Confirmación enviada a {res.Enviados} cliente(s)." : " Sin correo a los clientes.")
-                    + (res.SinEnviar.Count > 0 ? $" Sin enviar: {string.Join("; ", res.SinEnviar.Take(4))}." : "");
+                string msg = res.Resumen(nombre, salida.NaveViaje, op.Id, notificar);
                 return new JsonResult(new { success = true, message = msg, correoEnviado = notificar && enviadoEste, avisoCorreo = notificar && res.SinEnviar.Count > 0 });
             }
 
@@ -2699,6 +3027,7 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                 : correoEnviado ? $"{nombre} registrado y confirmación enviada a {op.IdClienteNavigation?.Correo}."
                 : notificar ? $"{nombre} registrado. No se envió el correo: {errorCorreo}."
                 : $"{nombre} registrado (sin correo al cliente).";
+            if (valor != null && motivoSinSalida.Length > 0) mensaje += $" Quedó solo en este booking: {motivoSinSalida}.";
             return new JsonResult(new { success = true, message = mensaje, correoEnviado, avisoCorreo = valor != null && notificar && !correoEnviado });
         }
 
@@ -2837,7 +3166,7 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                 var unidadesCorreo = (op.Unidadestecnicas ?? new List<Unidadestecnica>()).OrderBy(u => u.Id).ToList();
                 bool multiContenedor = unidadesCorreo.Count > 0;
 
-                string cliente = E(op.IdClienteNavigation?.RazonSocial ?? "Cliente"); string booking = E(op.NumeroBooking ?? "S/N"); string naviera = E(op.IdNavieraNavigation?.NombreNaviera ?? "-"); string nave = E(op.Nave ?? "Por confirmar"); string pol = E(op.IdPuertoOrigenNavigation?.NombrePuerto ?? "-"); string pod = E(op.IdPuertoDestinoNavigation?.NombrePuerto ?? "-"); string etd = op.EtdPol?.ToString("dd/MM/yyyy") ?? "Por confirmar"; string eta = op.EtaPod?.ToString("dd/MM/yyyy") ?? "Por confirmar"; string contenedor = E(op.NumeroContenedor ?? "Por asignar"); string sello = E(op.NumeroSello ?? "Por asignar"); string tipoConte = E(op.TipoContenedor ?? "-"); string cutOff = op.CutOffMatriz?.ToString("dd/MM/yyyy HH:mm") ?? "Pendiente"; string stacking = op.FechaStacking?.ToString("dd/MM/yyyy HH:mm") ?? "Pendiente"; string lar = op.LateArrival?.ToString("dd/MM/yyyy HH:mm") ?? "No activado"; string planta = E(t?.PlantaCarga ?? "-"); string deposito = E(t?.DepositoRetiro ?? "-"); string conductor = E(t?.NombreConductor ?? "-"); string patente = E(t?.Patente ?? "-"); string fechaCarga = t?.FechaCarga?.ToString("dd/MM/yyyy HH:mm") ?? "-";
+                string cliente = E(op.IdClienteNavigation?.RazonSocial ?? "Cliente"); string booking = E((op.NumeroBooking ?? "S/N").ToUpperInvariant()); string naviera = E(op.IdNavieraNavigation?.NombreNaviera ?? "-"); string nave = E(op.Nave ?? "Por confirmar"); string pol = E(op.IdPuertoOrigenNavigation?.NombrePuerto ?? "-"); string pod = E(op.IdPuertoDestinoNavigation?.NombrePuerto ?? "-"); string etd = op.EtdPol?.ToString("dd/MM/yyyy") ?? "Por confirmar"; string eta = op.EtaPod?.ToString("dd/MM/yyyy") ?? "Por confirmar"; string contenedor = E(op.NumeroContenedor ?? "Por asignar"); string sello = E(op.NumeroSello ?? "Por asignar"); string tipoConte = E(AtilsonCargoSpa.Services.CorreoComun.Equipo(op.TipoContenedor, op.IdTipoCarga)); string cutOff = op.CutOffMatriz?.ToString("dd/MM/yyyy HH:mm") ?? "Pendiente"; string stacking = op.FechaStacking?.ToString("dd/MM/yyyy HH:mm") ?? "Pendiente"; string lar = op.LateArrival?.ToString("dd/MM/yyyy HH:mm") ?? "Pendiente"; string elar = op.ElarDate?.ToString("dd/MM/yyyy HH:mm") ?? ""; string planta = E(t?.PlantaCarga ?? "-"); string deposito = E(t?.DepositoRetiro ?? "-"); string conductor = E(t?.NombreConductor ?? "-"); string patente = E(t?.Patente ?? "-"); string fechaCarga = t?.FechaCarga?.ToString("dd/MM/yyyy HH:mm") ?? "-";
                 int s = op.IdTipoServicio ?? 0; string nombreServicio = s switch { 1 => "Exportación Integral", 2 => "Exportación Marítimo + Terrestre", 3 => "Exportación Marítimo + Documental", 5 => "Exportación Marítimo", 6 => "Exportación Terrestre", 8 => "Importación Integral", 12 => "Importación Marítimo", _ => "Por confirmar" };
 
                 // El PDF de /Operaciones/ReservaPdf requiere rol interno y NO puede usarse
@@ -2853,7 +3182,7 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                         new { abrir = op.Id }, HttpContext.Request.Scheme) ?? rutaPortal);
                 string portalUrl = E(destinoPortal);
                 string versionTxt = nuevaVersion > 1 ? $" (V{nuevaVersion} — ACTUALIZACIÓN)" : "";
-                string asunto = $"[ATILSON CARGO] Confirmación de Reserva — BKG: {op.NumeroBooking ?? "S/N"}{versionTxt}";
+                string asunto = $"[ATILSON CARGO] Confirmación de Reserva — BK: {(op.NumeroBooking ?? "S/N").ToUpperInvariant()}{versionTxt}";
                 string mensajeExtra = string.IsNullOrWhiteSpace(mensajePersonalizado) ? "" :
                     "<div style='background:#f6f3fc;border-left:4px solid #6d2d9e;padding:12px 16px;margin:16px 0;color:#31244f;font-size:14px;line-height:1.6;white-space:pre-line;'>" +
                     E(mensajePersonalizado.Trim()) + "</div>";
@@ -2879,12 +3208,12 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                         filas.Append($"<tr style='{bg}'><td style='{tdc}'>{pos}</td><td style='{tdc}'>{E(string.IsNullOrWhiteSpace(tipo) ? "-" : tipo)}</td><td style='{tdc}'>{E(string.IsNullOrWhiteSpace(numero) ? "Por asignar" : numero)}</td><td style='{tdc}'>{E(string.IsNullOrWhiteSpace(selloC) ? "Por asignar" : selloC)}</td></tr>");
                         filasTer.Append($"<tr style='{bg}'><td style='{tdc}'>{pos}</td><td style='{tdc}'>{E(ter?.PlantaCarga ?? "-")}</td><td style='{tdc}'>{ter?.FechaCarga?.ToString("dd/MM/yyyy HH:mm") ?? "-"}</td><td style='{tdc}'>{E(ter?.NombreConductor ?? "-")}</td><td style='{tdc}'>{E(ter?.Patente ?? "-")}</td></tr>");
                     }
-                    AgregarContenedor(1, op.TipoContenedor, op.NumeroContenedor, op.NumeroSello, t);
+                    AgregarContenedor(1, AtilsonCargoSpa.Services.CorreoComun.Equipo(op.TipoContenedor, op.IdTipoCarga), op.NumeroContenedor, op.NumeroSello, t);
                     int posicion = 2;
                     foreach (var u in unidadesCorreo)
                     {
                         var terU = terrestresActivos.FirstOrDefault(x => x.IdUnidadTecnica == u.Id);
-                        AgregarContenedor(posicion++, u.TipoContenedor ?? op.TipoContenedor, u.NroContenedor, u.NumeroSello ?? u.SelloNaviera, terU);
+                        AgregarContenedor(posicion++, AtilsonCargoSpa.Services.CorreoComun.Equipo(u.TipoContenedor ?? op.TipoContenedor, u.IdTipoCarga ?? op.IdTipoCarga), u.NroContenedor, u.NumeroSello ?? u.SelloNaviera, terU);
                     }
                     int totalContenedores = unidadesCorreo.Count + 1;
                     filasContenedorUnico = "";
@@ -2893,7 +3222,7 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                 }
                 string alertaBanner = nuevaVersion > 1 ? $@"<div style='background:#fef3c7; border-left:4px solid #d97706; padding:10px 16px; margin-bottom:20px; border-radius:4px; font-size:13px; color:#92400e;'><strong>Actualización V{nuevaVersion}:</strong> Este documento reemplaza la confirmación anterior del Booking {booking}.</div>" : "";
 
-                string html = $@"<div style='font-family:Arial,sans-serif; max-width:640px; margin:0 auto;'><div style='background:linear-gradient(135deg,#0f172a 0%,#6d2d9e 100%); padding:28px 32px; border-radius:8px 8px 0 0;'><p style='color:#cbd5e1; font-size:10px; text-transform:uppercase; letter-spacing:1px; margin:0 0 4px;'>Atilson Cargo SpA — Confirmación Logística</p><h1 style='color:#fff; font-size:22px; margin:0; letter-spacing:-0.3px;'>Reserva Confirmada</h1><p style='color:#a78bfa; font-size:13px; margin:6px 0 0;'>Booking: <strong style='color:#fff;'>{booking}</strong>  ·  {nombreServicio}</p></div><div style='background:#fff; padding:28px 32px; border:0.5px solid #e2e8f0; border-top:none; border-radius:0 0 8px 8px;'>{alertaBanner}<p style='font-size:15px; color:#0f172a;'>Estimado/a <strong>{cliente}</strong>,</p><p style='font-size:14px; color:#475569; line-height:1.6; margin-bottom:0;'>{intro}</p>{mensajeExtra}<h2 style='{secHead}'>Itinerario marítimo</h2><table style='width:100%; border-collapse:collapse; border:0.5px solid #e2e8f0; border-radius:6px;'><tr><td style='{td1}'>Naviera</td><td style='{td2}'>{naviera}</td></tr><tr style='{rowAlt}'><td style='{td1}'>Nave / Viaje</td><td style='{td2}'>{nave}</td></tr><tr><td style='{td1}'>Puerto Origen (POL)</td><td style='{td2}'>{pol}</td></tr><tr style='{rowAlt}'><td style='{td1}'>Puerto Destino (POD)</td><td style='{td2}'>{pod}</td></tr><tr><td style='{td1}'>ETD — Zarpe estimado</td><td style='{td2}'>{etd}</td></tr><tr style='{rowAlt}'><td style='{td1}'>ETA — Arribo estimado</td><td style='{td2}'>{eta}</td></tr>{filaCondicion}{filasContenedorUnico}</table>{bloqueContenedores}<h2 style='{secHead}'>Fechas clave</h2><table style='width:100%; border-collapse:collapse; border:0.5px solid #e2e8f0; border-radius:6px;'><tr><td style='{td1}'>Apertura Stacking (IN)</td><td style='{td2}'>{stacking}</td></tr><tr style='{rowAlt}'><td style='{td1}'>Cut-Off Físico (OUT)</td><td style='{tdCrit}'>{cutOff}</td></tr><tr><td style='{td1}'>Late Arrival (LAR)</td><td style='{td2}'>{lar}</td></tr></table>{bloqueTerrestre}<div style='text-align:center; margin:32px 0 8px;'><a href='{portalUrl}' target='_blank' style='background:#0f172a; color:#fff; padding:14px 32px; text-decoration:none; border-radius:6px; font-weight:800; font-size:14px; display:inline-block; letter-spacing:0.3px;'>Ver reserva en el Portal Cliente</a></div><p style='font-size:11px; color:#94a3b8; text-align:center; margin:6px 0 0;'>Por seguridad, deberá iniciar sesión con su cuenta de cliente para ver la operación y los archivos publicados.</p><hr style='border:0; border-top:0.5px solid #e2e8f0; margin:28px 0;'><p style='font-size:11px; color:#94a3b8; text-align:center; margin:0;'><strong>Atilson Cargo SpA</strong> · Operaciones Logísticas<br>Ante cualquier consulta responda este correo electrónico.</p></div></div>";
+                string html = $@"<div style='font-family:Arial,sans-serif; max-width:640px; margin:0 auto;'><div style='background:linear-gradient(135deg,#0f172a 0%,#6d2d9e 100%); padding:28px 32px; border-radius:8px 8px 0 0;'><p style='color:#cbd5e1; font-size:10px; text-transform:uppercase; letter-spacing:1px; margin:0 0 4px;'>Atilson Cargo SpA — Confirmación Logística</p><h1 style='color:#fff; font-size:22px; margin:0; letter-spacing:-0.3px;'>Reserva Confirmada</h1><p style='color:#a78bfa; font-size:13px; margin:6px 0 0;'>Booking: <strong style='color:#fff;'>{booking}</strong>  ·  {nombreServicio}</p></div><div style='background:#fff; padding:28px 32px; border:0.5px solid #e2e8f0; border-top:none; border-radius:0 0 8px 8px;'>{alertaBanner}<p style='font-size:15px; color:#0f172a;'>Estimado/a <strong>{cliente}</strong>,</p><p style='font-size:14px; color:#475569; line-height:1.6; margin-bottom:0;'>{intro}</p>{mensajeExtra}<h2 style='{secHead}'>Itinerario marítimo</h2><table style='width:100%; border-collapse:collapse; border:0.5px solid #e2e8f0; border-radius:6px;'><tr><td style='{td1}'>Naviera</td><td style='{td2}'>{naviera}</td></tr><tr style='{rowAlt}'><td style='{td1}'>Nave / Viaje</td><td style='{td2}'>{nave}</td></tr><tr><td style='{td1}'>Puerto Origen (POL)</td><td style='{td2}'>{pol}</td></tr><tr style='{rowAlt}'><td style='{td1}'>Puerto Destino (POD)</td><td style='{td2}'>{pod}</td></tr><tr><td style='{td1}'>ETD — Zarpe estimado</td><td style='{td2}'>{etd}</td></tr><tr style='{rowAlt}'><td style='{td1}'>ETA — Arribo estimado</td><td style='{td2}'>{eta}</td></tr>{filaCondicion}{filasContenedorUnico}</table>{bloqueContenedores}<h2 style='{secHead}'>Fechas clave</h2><table style='width:100%; border-collapse:collapse; border:0.5px solid #e2e8f0; border-radius:6px;'><tr><td style='{td1}'>Stacking IN (apertura)</td><td style='{td2}'>{stacking}</td></tr><tr style='{rowAlt}'><td style='{td1}'>Stacking OUT (cierre)</td><td style='{tdCrit}'>{lar}</td></tr><tr><td style='{td1}'>Corte documental</td><td style='{tdCrit}'>{cutOff}</td></tr>{(elar == "" ? "" : $"<tr style='{rowAlt}'><td style='{td1}'>Late arrival extendido (ELAR)</td><td style='{td2}'>{elar}</td></tr>")}</table><p style='font-size:12px; color:#475569; margin:10px 0 0;'>Se adjunta el PDF de la confirmación de reserva.</p>{bloqueTerrestre}<div style='text-align:center; margin:32px 0 8px;'><a href='{portalUrl}' target='_blank' style='background:#0f172a; color:#fff; padding:14px 32px; text-decoration:none; border-radius:6px; font-weight:800; font-size:14px; display:inline-block; letter-spacing:0.3px;'>Ver reserva en el Portal Cliente</a></div><p style='font-size:11px; color:#94a3b8; text-align:center; margin:6px 0 0;'>Por seguridad, deberá iniciar sesión con su cuenta de cliente para ver la operación y los archivos publicados.</p><hr style='border:0; border-top:0.5px solid #e2e8f0; margin:28px 0;'><p style='font-size:11px; color:#94a3b8; text-align:center; margin:0;'><strong>Atilson Cargo SpA</strong> · Operaciones Logísticas<br>Ante cualquier consulta responda este correo electrónico.</p></div></div>";
             return (asunto, html);
         }
 
@@ -2962,6 +3291,7 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                 correo = op.IdClienteNavigation?.Correo ?? "",
                 asunto = contenido.Asunto,
                 html = contenido.Html,
+                adjunto = AtilsonCargoSpa.Services.ReservaPdfService.NombreArchivo(op),
                 introduccionDefault = IntroduccionCorreoReserva,
                 huella = HuellaCorreoReserva(contenido.Html),
                 smtpConfigurado = diagnosticoSmtp.Valido,
@@ -3004,7 +3334,10 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                         message = "El booking o el texto del correo cambió después de previsualizarlo. Actualiza la vista previa antes de enviar."
                     });
                 string asuntoFinal = string.IsNullOrWhiteSpace(asunto) ? contenido.Asunto : asunto.Trim();
-                await _emailService.EnviarCorreoAsync(correoDestino.Trim(), asuntoFinal, contenido.Html);
+                // 18-nov: el correo lleva adjunto el PDF de la confirmación de reserva (antes no se enviaba).
+                var pdfReserva = AtilsonCargoSpa.Services.ReservaPdfService.Generar(op);
+                await _emailService.EnviarCorreoAsync(correoDestino.Trim(), asuntoFinal, contenido.Html,
+                    new List<(string NombreArchivo, byte[] Contenido, string TipoMime)> { (AtilsonCargoSpa.Services.ReservaPdfService.NombreArchivo(op), pdfReserva, "application/pdf") });
                 aceptadoPorSmtp = true;
 
                 // Nunca marcar E antes de que SMTP haya aceptado el correo.
@@ -3051,9 +3384,8 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                     return new JsonResult(new { success = false, message = "Primero crea la ficha documental de esta operación." });
                 if (ArchivoBL is { Length: > 0 })
                 {
-                    if (ArchivoBL.Length > 15 * 1024 * 1024 ||
-                        !new[] { ".pdf", ".jpg", ".jpeg", ".png" }.Contains(Path.GetExtension(ArchivoBL.FileName).ToLowerInvariant()))
-                        return new JsonResult(new { success = false, message = "El borrador BL debe ser PDF/JPG/PNG y pesar máximo 15 MB." });
+                    var errorBl = await AtilsonCargoSpa.Helpers.ArchivosDocumentales.ValidarAsync(ArchivoBL, 15, "El borrador BL");
+                    if (errorBl != null) return new JsonResult(new { success = false, message = errorBl });
                     string ruta = Path.Combine(_env.WebRootPath, "uploads", "evidencias");
                     Directory.CreateDirectory(ruta);
                     string nombre = $"{op.Id}_BorradorBL_{Guid.NewGuid():N}{Path.GetExtension(ArchivoBL.FileName).ToLowerInvariant()}";
@@ -3074,8 +3406,10 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                     ?? $"/PortalCliente/AprobarBL/{op.Id}";
                 string html = $@"<div style='font-family: Arial, sans-serif; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px;'><div style='background: linear-gradient(135deg, #0f172a 0%, #6d2d9e 100%); padding: 25px; text-align: center; border-radius: 8px 8px 0 0;'><h2 style='color: #fff; margin: 0;'>Revisión de Borrador de B/L</h2><p style='color:#cbd5e1; margin-top:5px;'>Booking: <strong>{System.Net.WebUtility.HtmlEncode(op.NumeroBooking)}</strong></p></div><div style='padding: 30px; background-color: #ffffff;'><p>Estimado cliente, junto con saludar,</p><p>El borrador BL está disponible para revisión en el Portal Cliente. Ingresa con tu cuenta para ver el documento, aprobarlo o solicitar modificaciones.</p><div style='text-align: center; margin-top: 40px; margin-bottom: 20px;'><a href='{System.Net.WebUtility.HtmlEncode(urlRevision)}' style='background-color: #0f172a; color: white; padding: 14px 28px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;'>REVISAR BORRADOR EN EL PORTAL</a></div><hr style='border: 0; border-top: 1px solid #e2e8f0; margin: 30px 0;'><p style='font-size: 11px; color: #94a3b8; text-align: center; margin: 0;'>Atilson Cargo SpA.</p></div></div>";
 
-                await _emailService.EnviarCorreoAsync(correoDestino, $"[ATILSON CARGO] Borrador BL para Revisión - BKG {op.NumeroBooking}", html);
+                await _emailService.EnviarCorreoAsync(correoDestino, $"[ATILSON CARGO] Borrador BL para Revisión - BK {op.NumeroBooking?.ToUpperInvariant()}", html);
                 RegistrarHito(op, "DOCUMENTAL", $"Borrador de BL enviado al cliente para revisión a: {correoDestino}");
+                _context.DocumentosAdicionalesOperacion.Add(AtilsonCargoSpa.Helpers.EventosDocumentales.Crear(op.Id, doc.IdUnidadTecnica,
+                    AtilsonCargoSpa.Helpers.EventosDocumentales.MatrizEnvioCliente, $"Borrador de B/L enviado a {correoDestino}", User.Identity?.Name, doc.RutaBL));
                 await _context.SaveChangesAsync(); return new JsonResult(new { success = true });
             }
             catch (Exception ex) { _logger.LogError(ex, "Error no controlado en {Clase}", nameof(IndexModel)); return new JsonResult(new { success = false, message = ex.Message }); }
@@ -3157,7 +3491,7 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                                             return;
                                         }
                                         string htmlRecordatorio = $@"<div style='font-family:Arial,sans-serif;max-width:580px;margin:0 auto;'><div style='background:linear-gradient(135deg,#b91c1c 0%,#7f1d1d 100%);padding:24px 28px;border-radius:8px 8px 0 0;text-align:center;'><h2 style='color:#fff;margin:0;font-size:18px;'>⏰ Recordatorio: Visación Pendiente</h2><p style='color:#fecaca;margin:6px 0 0;font-size:13px;'>Booking: <strong style='color:#fff;'>{bookingStr}</strong></p></div><div style='background:#fff;padding:28px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 8px 8px;'><p style='font-size:14px;color:#475569;line-height:1.6;'>Estimado equipo de Agencia,</p><p style='font-size:14px;color:#475569;line-height:1.6;'>El sistema detecta que han pasado <strong>más de 30 minutos</strong> desde que se marcó el inicio del proceso de visación para el Booking <strong style='color:#0f172a;'>{bookingStr}</strong>, y aún no se ha confirmado su término.</p><div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:20px;margin:24px 0;text-align:center;'><p style='font-size:13px;font-weight:700;color:#0f172a;text-transform:uppercase;margin:0 0 14px;'>Si la guía ya fue visada, por favor confírmelo aquí:</p><a href='{linkVisado}' style='background:#16a34a;color:#fff;padding:14px 22px;text-decoration:none;border-radius:6px;font-weight:800;font-size:13px;display:inline-block;'>✅ CONFIRMAR GUÍA VISADA</a></div></div></div>";
-                                        await emailSvc.EnviarCorreoAsync(correoDestino, $"[ALERTA AUTOMÁTICA] Visación Pendiente — BKG: {bookingStr}", htmlRecordatorio);
+                                        await emailSvc.EnviarCorreoAsync(correoDestino, $"[ALERTA AUTOMÁTICA] Visación Pendiente — BK: {bookingStr?.ToUpperInvariant()}", htmlRecordatorio);
                                         string logAuto = $"<div style='border-left:2px solid #f59e0b; padding:6px; margin-bottom:6px; background:#fffbeb; border-top:1px solid #fde68a; border-right:1px solid #fde68a; border-bottom:1px solid #fde68a;'><div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;'><span style='font-weight:800; color:#d97706; text-transform:uppercase; font-size:10px;'>⏰ RECORDATORIO ENVIADO</span><span style='color:#64748b; font-size:9px;'>{DateTime.Now:dd/MM/yyyy HH:mm}</span></div><div style='color:#475569; font-size:10px; margin-bottom:3px;'>Por: <strong>Sistema Automático</strong></div><div style='color:#1e293b; font-size:11px; line-height:1.2;'>Alerta por demora enviada a {correoDestino}</div></div>\n";
                                         if (docActual != null) { docActual.LogGuia = logAuto + docActual.LogGuia; }
                                         await db.SaveChangesAsync();
@@ -3192,6 +3526,8 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                     var doc = op.OperacionesDocumentales.FirstOrDefault();
                     if (doc != null) doc.EstadoDocumental = "CAMBIOS B/L";
                     RegistrarHito(op, "DOCUMENTAL", $"El cliente ha RECHAZADO el Borrador de B/L y solicita los siguientes cambios: \"{comentariosCliente}\"");
+                    _context.DocumentosAdicionalesOperacion.Add(AtilsonCargoSpa.Helpers.EventosDocumentales.Crear(op.Id, null,
+                        AtilsonCargoSpa.Helpers.EventosDocumentales.MatrizCambios, $"El cliente pidió cambios: {comentariosCliente}", "Cliente"));
                     op.FechaModificacion = DateTime.Now; await _context.SaveChangesAsync();
                     string htmlResponse = $@"<!DOCTYPE html><html lang='es'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Cambios Registrados - Atilson Cargo</title><style>body {{ font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f1f5f9; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; padding: 20px; }} .card {{ background: white; padding: 40px; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); text-align: center; max-width: 450px; border-top: 6px solid #eab308; }} h1 {{ color: #eab308; margin-top: 0; }} p {{ color: #475569; line-height: 1.6; font-size: 15px; }}</style></head><body><div class='card'><h1>¡Correcciones Registradas!</h1><p>Hemos guardado sus comentarios exitosamente. Nuestro equipo de operaciones ha sido notificado y gestionará la corrección con la naviera a la brevedad.</p><p style='font-size: 13px; color: #94a3b8; margin-top: 30px;'>Ya puede cerrar esta pestaña.</p></div></body></html>";
                     return Content(htmlResponse, "text/html");
@@ -3310,6 +3646,9 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
 
                 double? distanciaKm = null, duracionMin = null;
                 var polilinea = new List<double[]>();
+                // 18-nov: tiempos por tramo (de dónde a dónde y cuántos km), para que el seguimiento
+                // diga claro «Ruta estimada: Planta a Puerto».
+                var tramosKm = new List<(double Km, double Min)>();
                 try
                 {
                     var respOsrm = await client.GetAsync(osrmUrl);
@@ -3322,6 +3661,9 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                             var rutaEl = routes[0];
                             distanciaKm = Math.Round(rutaEl.GetProperty("distance").GetDouble() / 1000.0, 1);
                             duracionMin = Math.Round(rutaEl.GetProperty("duration").GetDouble() / 60.0, 0);
+                            if (rutaEl.TryGetProperty("legs", out var legs))
+                                foreach (var leg in legs.EnumerateArray())
+                                    tramosKm.Add((leg.GetProperty("distance").GetDouble() / 1000.0, leg.GetProperty("duration").GetDouble() / 60.0));
                             // GeoJSON viene como [lon, lat]; Leaflet usa [lat, lon].
                             foreach (var c in rutaEl.GetProperty("geometry").GetProperty("coordinates").EnumerateArray())
                                 polilinea.Add(new double[] { c[1].GetDouble(), c[0].GetDouble() });
@@ -3336,11 +3678,34 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                 // Sin trazado por carretera igual se muestran las paradas bien ubicadas (unidas en línea recta).
                 if (polilinea.Count == 0) polilinea = paradas.Select(p => new[] { p.Lat, p.Lon }).ToList();
 
+                var tramos = new List<object>();
+                if (tramosKm.Count == paradas.Count - 1)
+                    for (int i = 0; i < tramosKm.Count; i++)
+                        tramos.Add(new
+                        {
+                            desdeTipo = paradas[i].Tipo, desde = paradas[i].Nombre,
+                            hastaTipo = paradas[i + 1].Tipo, hasta = paradas[i + 1].Nombre,
+                            distanciaKm = Math.Round(tramosKm[i].Km, 1), duracionMin = Math.Round(tramosKm[i].Min, 0)
+                        });
+                // Tramo prioritario: desde la (primera) planta hasta el puerto.
+                object? plantaPuerto = null;
+                int iPlanta = paradas.FindIndex(p => p.Tipo == "planta");
+                int iPuerto = paradas.FindLastIndex(p => p.Tipo == "puerto");
+                if (tramosKm.Count == paradas.Count - 1 && iPlanta >= 0 && iPuerto > iPlanta)
+                    plantaPuerto = new
+                    {
+                        desde = paradas[iPlanta].Nombre, hasta = paradas[iPuerto].Nombre,
+                        distanciaKm = Math.Round(tramosKm.Skip(iPlanta).Take(iPuerto - iPlanta).Sum(t => t.Km), 1),
+                        duracionMin = Math.Round(tramosKm.Skip(iPlanta).Take(iPuerto - iPlanta).Sum(t => t.Min), 0)
+                    };
+
                 return new JsonResult(new
                 {
                     success = true,
                     distanciaKm,
                     duracionMin,
+                    tramos,
+                    plantaPuerto,
                     trazadoPorCarretera = distanciaKm != null,
                     avisos,
                     puntos = paradas.Select(p => new
@@ -3362,39 +3727,16 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
             }
         }
 
-        public async Task<IActionResult> OnPostEnviarCertificadoClienteAsync(string idOperacion, string tipo, string correoDestino)
+        public async Task<IActionResult> OnPostEnviarCertificadoClienteAsync(string idOperacion, string tipo,
+            string correoDestino, int? idUnidadTecnica)
         {
-            try
-            {
-                int realId = int.Parse(idOperacion.Replace("sub-", "").Replace("v3-", ""));
-                var op = await _context.Operaciones.Include(o => o.OperacionesDocumentales).FirstOrDefaultAsync(o => o.Id == realId);
-                if (op == null) return new JsonResult(new { success = false, message = "Operación no encontrada" });
-
-                var doc = op.OperacionesDocumentales.FirstOrDefault();
-                string nombreCert = tipo == "san" ? "Sanitario" : "de Captura";
-                string? linkArchivo = null; int version = 1;
-
-                if (tipo == "san") { if (!string.IsNullOrEmpty(doc?.EvidenciaSanitario4)) { linkArchivo = doc.EvidenciaSanitario4; version = 4; } else if (!string.IsNullOrEmpty(doc?.EvidenciaSanitario3)) { linkArchivo = doc.EvidenciaSanitario3; version = 3; } else if (!string.IsNullOrEmpty(doc?.EvidenciaSanitario2)) { linkArchivo = doc.EvidenciaSanitario2; version = 2; } else { linkArchivo = doc?.EvidenciaSanitario1; version = 1; } }
-                else { if (!string.IsNullOrEmpty(doc?.EvidenciaCap4)) { linkArchivo = doc.EvidenciaCap4; version = 4; } else if (!string.IsNullOrEmpty(doc?.EvidenciaCap3)) { linkArchivo = doc.EvidenciaCap3; version = 3; } else if (!string.IsNullOrEmpty(doc?.EvidenciaCap2)) { linkArchivo = doc.EvidenciaCap2; version = 2; } else { linkArchivo = doc?.EvidenciaCap1; version = 1; } }
-
-                if (string.IsNullOrEmpty(linkArchivo)) return new JsonResult(new { success = false, message = "No hay ningún documento guardado para enviar." });
-
-                var req = HttpContext.Request; string baseUrl = $"{req.Scheme}://{req.Host}"; string urlDescarga = $"{baseUrl}{linkArchivo}";
-                string urlAprobar = $"{baseUrl}/Operaciones/Index?handler=RespuestaCertificadoCliente&id={idOperacion}&tipo={tipo}&respuesta=aprobar"; string urlRechazar = $"{baseUrl}/Operaciones/Index?handler=RespuestaCertificadoCliente&id={idOperacion}&tipo={tipo}&respuesta=rechazar";
-                string tituloAccion = "En caso de aprobar o requerir modificaciones, haga click en los botones correspondientes:";
-                string botonesHtml = $@"<a href='{urlAprobar}' style='background-color:#16a34a;color:#fff;padding:14px 28px;text-decoration:none;border-radius:6px;font-weight:bold;margin-right:10px;display:inline-block;'>APROBAR CERTIFICADO</a> <a href='{urlRechazar}' style='background-color:#dc2626;color:#fff;padding:14px 28px;text-decoration:none;border-radius:6px;font-weight:bold;display:inline-block;'>SOLICITAR CAMBIO</a>";
-
-                string html = $@"<div style='font-family: Arial, sans-serif; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px;'><div style='background: linear-gradient(135deg, #0f172a 0%, #6d2d9e 100%); padding: 25px; text-align: center; border-radius: 8px 8px 0 0;'><h2 style='color: #fff; margin: 0;'>Revisión de Certificado {nombreCert}{(version > 1 ? $" (V{version})" : "")}</h2><p style='color:#cbd5e1; margin-top:5px;'>Booking: <strong>{op.NumeroBooking}</strong></p></div><div style='padding: 30px; background-color: #ffffff;'><p>Estimado cliente, junto con saludar,</p><p>A continuación enviamos copia del Certificado {nombreCert} para su revisión.</p><div style='text-align: center; margin: 25px 0;'><a href='{urlDescarga}' style='color: #0ea5e9; font-weight: bold; text-decoration: underline;'>Ver Documento Adjunto (PDF/JPG)</a></div><p>{tituloAccion}</p><div style='text-align: center; margin-top: 30px; margin-bottom: 20px;'>{botonesHtml}</div><hr style='border: 0; border-top: 1px solid #e2e8f0; margin: 30px 0;'><p style='font-size: 11px; color: #94a3b8; text-align: center; margin: 0;'>Atilson Cargo SpA.</p></div></div>";
-
-                await _emailService.EnviarCorreoAsync(correoDestino, $"[ATILSON CARGO] Revisión Certificado {nombreCert}{(version > 1 ? $" (V{version})" : "")} - BKG {op.NumeroBooking}", html);
-
-                string logEntry = $"<div style='border-left:2px solid #0ea5e9; padding:6px; margin-bottom:6px; background:#f0f9ff; border-top:1px solid #bae6fd; border-right:1px solid #bae6fd; border-bottom:1px solid #bae6fd;'><div class='d-flex justify-content-between align-items-center mb-1'><span style='font-weight:800; color:#0284c7; text-transform:uppercase; font-size:10px;'>ENVÍO A CLIENTE{(version > 1 ? $" (V{version})" : "")}</span><span style='color:#64748b; font-size:9px;'>{DateTime.Now:dd/MM/yyyy HH:mm}</span></div><div style='color:#475569; font-size:10px; margin-bottom:3px;'>Por: <strong>Operaciones Atilson</strong></div><div style='color:#1e293b; font-size:11px; line-height:1.2;'>Certificado enviado para revisión a: <strong>{correoDestino}</strong></div></div>\n";
-                if (tipo == "san") doc.LogSanitario = logEntry + (doc.LogSanitario ?? ""); else if (tipo == "cap") doc.LogCaptura = logEntry + (doc.LogCaptura ?? "");
-
-                op.FechaModificacion = DateTime.Now; await _context.SaveChangesAsync();
-                return new JsonResult(new { success = true });
-            }
-            catch (Exception ex) { _logger.LogError(ex, "Error no controlado en {Clase}", nameof(IndexModel)); return new JsonResult(new { success = false, message = ex.Message }); }
+            // Enviar desde la ruta vigente, pero con vínculo público de aprobación seguro.
+            if (!int.TryParse((idOperacion ?? "").Replace("sub-", "").Replace("v3-", ""), out int id))
+                return new JsonResult(new { success = false, message = "Número de operación inválido." });
+            var servicio = HttpContext.RequestServices.GetRequiredService<RevisionCertificadoCorreoService>();
+            var (ok, mensaje) = await servicio.EnviarAsync(id, tipo, correoDestino,
+                $"{Request.Scheme}://{Request.Host}", idUnidadTecnica);
+            return new JsonResult(new { success = ok, message = mensaje });
         }
 
         public async Task<IActionResult> OnGetRespuestaCertificadoClienteAsync(string id, string tipo, string respuesta)
@@ -3533,7 +3875,7 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                                             return;
                                         }
                                         string htmlRecordatorio = $@"<div style='font-family:Arial,sans-serif;max-width:580px;margin:0 auto;'><div style='background:linear-gradient(135deg,#b91c1c 0%,#7f1d1d 100%);padding:24px 28px;border-radius:8px 8px 0 0;text-align:center;'><h2 style='color:#fff;margin:0;font-size:18px;'>⏰ Recordatorio: Visación Pendiente</h2><p style='color:#fecaca;margin:6px 0 0;font-size:13px;'>Booking: <strong style='color:#fff;'>{bookingStr}</strong></p></div><div style='background:#fff;padding:28px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 8px 8px;'><p style='font-size:14px;color:#475569;line-height:1.6;'>Estimado equipo de Agencia,</p><p style='font-size:14px;color:#475569;line-height:1.6;'>El sistema detecta que han pasado <strong>más de 30 minutos</strong> desde que se marcó el inicio del proceso de visación para el Booking <strong style='color:#0f172a;'>{bookingStr}</strong>, y aún no se ha confirmado su término.</p><div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:20px;margin:24px 0;text-align:center;'><p style='font-size:13px;font-weight:700;color:#0f172a;text-transform:uppercase;margin:0 0 14px;'>Si la guía ya fue visada, por favor confírmelo aquí:</p><a href='{linkVisado}' style='background:#16a34a;color:#fff;padding:14px 22px;text-decoration:none;border-radius:6px;font-weight:800;font-size:13px;display:inline-block;'>✅ CONFIRMAR GUÍA VISADA</a></div></div></div>";
-                                        await emailSvc.EnviarCorreoAsync(correoDestino, $"[ALERTA AUTOMÁTICA] Visación Pendiente — BKG: {bookingStr}", htmlRecordatorio);
+                                        await emailSvc.EnviarCorreoAsync(correoDestino, $"[ALERTA AUTOMÁTICA] Visación Pendiente — BK: {bookingStr?.ToUpperInvariant()}", htmlRecordatorio);
                                         string logAuto = $"<div style='border-left:2px solid #f59e0b; padding:6px; margin-bottom:6px; background:#fffbeb; border-top:1px solid #fde68a; border-right:1px solid #fde68a; border-bottom:1px solid #fde68a;'><div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;'><span style='font-weight:800; color:#d97706; text-transform:uppercase; font-size:10px;'>⏰ RECORDATORIO ENVIADO</span><span style='color:#64748b; font-size:9px;'>{DateTime.Now:dd/MM/yyyy HH:mm}</span></div><div style='color:#475569; font-size:10px; margin-bottom:3px;'>Por: <strong>Sistema Automático</strong></div><div style='color:#1e293b; font-size:11px; line-height:1.2;'>Alerta por demora enviada a {correoDestino}</div></div>\n";
                                         if (docActual != null) { docActual.LogGuia = logAuto + docActual.LogGuia; }
                                         await db.SaveChangesAsync();
@@ -3656,6 +3998,8 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
             string usuario = User.Identity?.Name ?? "Sistema";
             DateTime ahora = DateTime.Now;
 
+            // 16-nov: solo se recalculan o quitan las líneas sin respaldo (sin factura, OC, pago ni
+            // confirmación de valor); lo ya facturado o pagado no se toca.
             var txsEgresoActuales = op.TransaccionesFinancieras.Where(t => t.TipoMovimiento == "EGRESO" && t.GrupoCobro == "Almacenamiento").ToList();
             var txsIngresoActuales = op.TransaccionesFinancieras.Where(t => t.TipoMovimiento == "INGRESO" && t.GrupoCobro == "Almacenamiento").ToList();
 
@@ -3709,7 +4053,7 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                 {
                     _context.TransaccionesFinancieras.Add(new TransaccionesFinanciera { IdOperacion = op.Id, GrupoCobro = "Almacenamiento", TipoMovimiento = "EGRESO", Concepto = conceptoCostoBase, MontoNeto = montoCostoBase, Moneda = "CLP", EstadoFila = montoCostoBase > 0 ? "PROVISIÓN" : "PENDIENTE VALORIZAR", FechaCreacion = ahora, UsuarioCreador = usuario, IdProveedor = idProveedor.Value });
                 }
-                else if (!txEgresoBase.TarifaManual)
+                else if (AtilsonCargoSpa.Services.FinanzasSyncService.ProvisionalSinRespaldo(txEgresoBase))
                 {
                     txEgresoBase.Concepto = conceptoCostoBase; txEgresoBase.MontoNeto = montoCostoBase; txEgresoBase.IdProveedor = idProveedor.Value; txEgresoBase.EstadoFila = montoCostoBase > 0 ? "PROVISIÓN" : "PENDIENTE VALORIZAR";
                 }
@@ -3723,7 +4067,7 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                 {
                     _context.TransaccionesFinancieras.Add(new TransaccionesFinanciera { IdOperacion = op.Id, GrupoCobro = "Almacenamiento", TipoMovimiento = "INGRESO", Concepto = conceptoVentaBase, MontoNeto = montoVentaBase, Moneda = monedaVentaBase, EstadoFila = montoVentaBase > 0 ? "PROVISIÓN" : "PENDIENTE VALORIZAR", FechaCreacion = ahora, UsuarioCreador = usuario, IdCliente = idCliente });
                 }
-                else if (!txIngresoBase.TarifaManual)
+                else if (AtilsonCargoSpa.Services.FinanzasSyncService.ProvisionalSinRespaldo(txIngresoBase))
                 {
                     txIngresoBase.Concepto = conceptoVentaBase; txIngresoBase.MontoNeto = montoVentaBase; txIngresoBase.Moneda = monedaVentaBase; txIngresoBase.EstadoFila = montoVentaBase > 0 ? "PROVISIÓN" : "PENDIENTE VALORIZAR";
                 }
@@ -3734,7 +4078,7 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                     var txEgresoReefer = txsEgresoActuales.FirstOrDefault(t => (t.Concepto ?? "").Contains("Reefer"));
                     if (txEgresoReefer == null)
                         _context.TransaccionesFinancieras.Add(new TransaccionesFinanciera { IdOperacion = op.Id, GrupoCobro = "Almacenamiento", TipoMovimiento = "EGRESO", Concepto = conceptoReeferCosto, MontoNeto = montoCostoReefer, Moneda = "CLP", EstadoFila = montoCostoReefer > 0 ? "PROVISIÓN" : "PENDIENTE VALORIZAR", FechaCreacion = ahora, UsuarioCreador = usuario, IdProveedor = idProveedor.Value });
-                    else if (!txEgresoReefer.TarifaManual) { txEgresoReefer.MontoNeto = montoCostoReefer; txEgresoReefer.EstadoFila = montoCostoReefer > 0 ? "PROVISIÓN" : "PENDIENTE VALORIZAR"; }
+                    else if (AtilsonCargoSpa.Services.FinanzasSyncService.ProvisionalSinRespaldo(txEgresoReefer)) { txEgresoReefer.MontoNeto = montoCostoReefer; txEgresoReefer.EstadoFila = montoCostoReefer > 0 ? "PROVISIÓN" : "PENDIENTE VALORIZAR"; }
 
                     decimal montoVentaReefer = 0m; string monedaVentaReefer = "CLP"; string conceptoVentaReefer = "Conexión Reefer Almacén (Venta x Hora)";
                     var ventaReefer = tarifasVenta.FirstOrDefault(v => (v.Concepto ?? "").ToUpper().Contains("REEFER"));
@@ -3743,13 +4087,13 @@ DateTime? FechaSalida, string? ConductorSalidaNombre, string? ConductorSalidaRut
                     var txIngresoReefer = txsIngresoActuales.FirstOrDefault(t => (t.Concepto ?? "").Contains("Reefer"));
                     if (txIngresoReefer == null)
                         _context.TransaccionesFinancieras.Add(new TransaccionesFinanciera { IdOperacion = op.Id, GrupoCobro = "Almacenamiento", TipoMovimiento = "INGRESO", Concepto = conceptoVentaReefer, MontoNeto = montoVentaReefer, Moneda = monedaVentaReefer, EstadoFila = montoVentaReefer > 0 ? "PROVISIÓN" : "PENDIENTE VALORIZAR", FechaCreacion = ahora, UsuarioCreador = usuario, IdCliente = idCliente });
-                    else if (!txIngresoReefer.TarifaManual) { txIngresoReefer.Concepto = conceptoVentaReefer; txIngresoReefer.MontoNeto = montoVentaReefer; txIngresoReefer.Moneda = monedaVentaReefer; txIngresoReefer.EstadoFila = montoVentaReefer > 0 ? "PROVISIÓN" : "PENDIENTE VALORIZAR"; }
+                    else if (AtilsonCargoSpa.Services.FinanzasSyncService.ProvisionalSinRespaldo(txIngresoReefer)) { txIngresoReefer.Concepto = conceptoVentaReefer; txIngresoReefer.MontoNeto = montoVentaReefer; txIngresoReefer.Moneda = monedaVentaReefer; txIngresoReefer.EstadoFila = montoVentaReefer > 0 ? "PROVISIÓN" : "PENDIENTE VALORIZAR"; }
                 }
             }
             else
             {
-                foreach (var tx in txsEgresoActuales.Where(t => !t.TarifaManual)) _context.TransaccionesFinancieras.Remove(tx);
-                foreach (var tx in txsIngresoActuales.Where(t => !t.TarifaManual)) _context.TransaccionesFinancieras.Remove(tx);
+                foreach (var tx in txsEgresoActuales.Where(AtilsonCargoSpa.Services.FinanzasSyncService.ProvisionalSinRespaldo)) _context.TransaccionesFinancieras.Remove(tx);
+                foreach (var tx in txsIngresoActuales.Where(AtilsonCargoSpa.Services.FinanzasSyncService.ProvisionalSinRespaldo)) _context.TransaccionesFinancieras.Remove(tx);
             }
 
             await _context.SaveChangesAsync();

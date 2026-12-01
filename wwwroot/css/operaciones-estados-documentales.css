@@ -1,0 +1,11 @@
+
+/* Main Board: estado documental resumido y visible, sin ocupar una nueva columna */
+.ops-doc-estados{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:7px 0 3px;max-width:230px}
+.ops-doc-mini{display:inline-flex;align-items:center;justify-content:center;border:1px solid;border-radius:6px;padding:3px 6px;font-size:9px;font-weight:850;line-height:1.2;white-space:nowrap;letter-spacing:.012em}
+.ops-doc-mini:before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;margin-right:4px;flex:none}
+.ops-doc-mini-ok{background:#ecfdf3;color:#15803d;border-color:#bbf7d0}
+.ops-doc-mini-warning{background:#fffbeb;color:#b45309;border-color:#fde68a}
+.ops-doc-mini-danger{background:#fff1f2;color:#b91c1c;border-color:#fecdd3}
+.ops-doc-mini-neutral{background:#f8fafc;color:#64748b;border-color:#e2e8f0}
+.ops-doc-mini-info{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}
+.ops-doc-estados .ops-doc-mini[title]{cursor:help}

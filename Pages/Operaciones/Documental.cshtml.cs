@@ -27,6 +27,17 @@ namespace AtilsonCargoSpa.Pages.Operaciones
         public const int TamanoPagina = 20;
         public int TotalOperaciones { get; set; }
         public int TotalPaginas { get; set; }
+        public Dictionary<int, int> DocumentosAdicionalesPorOperacion { get; set; } = new();
+        [BindProperty(SupportsGet = true)]
+        public string? Filtro { get; set; }
+        /// <summary>20-nov: filtro por modalidad: sag, sernapesca o ninguna (vacío = todas).</summary>
+        [BindProperty(SupportsGet = true)]
+        public string? Modalidad { get; set; }
+        public List<AtilsonCargoSpa.Helpers.PanelServicioHelper.Kpi> Kpis { get; set; } = new();
+
+        /// <summary>1-dic: apuntes por operación visible y total de notas activas (tarjeta «Notas»).</summary>
+        public Dictionary<int, List<AtilsonCargoSpa.Helpers.NotasDocumental.Item>> NotasPorOperacion { get; set; } = new();
+        public int NotasActivas { get; set; }
 
         public async Task OnGetAsync()
         {
@@ -36,7 +47,12 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                 .AsNoTracking()
                 .AsSplitQuery()
                 .Include(o => o.IdClienteNavigation)
-                .Include(o => o.OperacionesDocumentales)
+                .Include(o => o.OperacionesDocumentales).ThenInclude(d => d.IdAgenciaAduanaNavigation)
+                .Include(o => o.OperacionesTerrestres)
+                .Include(o => o.IdNavieraNavigation)
+                .Include(o => o.IdPuertoOrigenNavigation)
+                .Include(o => o.IdPuertoDestinoNavigation)
+                .Include(o => o.Unidadestecnicas)
                 .Where(o => !o.IsDeleted && !o.EsHistorica && o.IdTipoServicio.HasValue && serviciosDoc.Contains(o.IdTipoServicio.Value))
                 .AsQueryable();
 
@@ -47,18 +63,47 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                     (o.NumeroBooking != null && o.NumeroBooking.ToLower().Contains(s)) ||
                     (o.IdClienteNavigation != null && o.IdClienteNavigation.RazonSocial != null && o.IdClienteNavigation.RazonSocial.ToLower().Contains(s)) ||
                     o.OperacionesDocumentales.Any(d => d.DusDin != null && d.DusDin.ToLower().Contains(s)) ||
-                    o.OperacionesDocumentales.Any(d => d.AgenciaAduana != null && d.AgenciaAduana.ToLower().Contains(s))
+                    o.OperacionesDocumentales.Any(d => d.AgenciaAduana != null && d.AgenciaAduana.ToLower().Contains(s)) ||
+                    o.OperacionesDocumentales.Any(d => d.IdAgenciaAduanaNavigation != null && d.IdAgenciaAduanaNavigation.NombreAgencia.ToLower().Contains(s))
                 );
             }
 
-            TotalOperaciones = await query.CountAsync();
-            TotalPaginas = System.Math.Max(1, (int)System.Math.Ceiling(TotalOperaciones / (double)TamanoPagina));
-            Pagina = System.Math.Clamp(Pagina, 1, TotalPaginas);
+            // 20-nov: los indicadores (KPI) se calculan sobre todas las operaciones de la vista
+            // y el filtro rápido se aplica antes de paginar.
+            var todas = await query.OrderByDescending(o => o.Id).ToListAsync();
+            Modalidad = Modalidad?.Trim().ToLowerInvariant() switch { "sag" => "sag", "sernapesca" => "sernapesca", "ninguna" => "ninguna", _ => null };
+            if (Modalidad != null)
+            {
+                bool Es(Operacione o, string m)
+                {
+                    bool serna = o.OperacionesDocumentales.Any(x => x.AplicaSernapesca), sag = o.OperacionesDocumentales.Any(x => x.AplicaSag);
+                    return m switch { "sag" => sag, "sernapesca" => serna, _ => !sag && !serna };
+                }
+                todas = todas.Where(o => Es(o, Modalidad)).ToList();
+            }
+            var resultado = AtilsonCargoSpa.Helpers.PanelServicioHelper.Aplicar("documental", todas, Filtro, Pagina, TamanoPagina);
+            Operaciones = resultado.Pagina;
+            TotalOperaciones = resultado.Total;
+            TotalPaginas = resultado.TotalPaginas;
+            Pagina = resultado.PaginaActual;
+            Kpis = resultado.Kpis;
+            Filtro = resultado.Filtro;
 
-            Operaciones = await query.OrderByDescending(o => o.Id)
-                .Skip((Pagina - 1) * TamanoPagina)
-                .Take(TamanoPagina)
-                .ToListAsync();
+            // Consulta agregada una vez por página; nunca una consulta por cada tarjeta.
+            var idsVisibles = Operaciones.Select(o => o.Id).ToList();
+            DocumentosAdicionalesPorOperacion = idsVisibles.Count == 0
+                ? new Dictionary<int, int>()
+                : await _context.DocumentosAdicionalesOperacion.AsNoTracking()
+                    .Where(d => idsVisibles.Contains(d.IdOperacion) && d.RutaArchivo != "" && !d.ClaveDocumento.StartsWith("fs-") && !d.ClaveDocumento.StartsWith("mbl-"))
+                    .GroupBy(d => d.IdOperacion)
+                    .Select(g => new { Id = g.Key, Total = g.Count() })
+                    .ToDictionaryAsync(x => x.Id, x => x.Total);
+
+            var (notas, _) = await AtilsonCargoSpa.Services.NotasDocumentalConsulta.TodasAsync(_context);
+            NotasActivas = notas.Count(n => !n.Archivada);
+            NotasPorOperacion = notas.Where(n => idsVisibles.Contains(n.IdOperacion))
+                .GroupBy(n => n.IdOperacion)
+                .ToDictionary(g => g.Key, g => AtilsonCargoSpa.Helpers.NotasDocumental.Ordenar(g).ToList());
         }
 
         // HANDLER PARA GUARDAR LA EDICIÓN DESDE EL MODAL RÁPIDO DOCUMENTAL

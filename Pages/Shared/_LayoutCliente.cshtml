@@ -4,6 +4,28 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] - Atilson Portal Clientes</title>
+    <script>
+        // Modo claro / oscuro: se fija antes de pintar. Ver wwwroot/js/tema-atilson.js.
+        (function () {
+            var tema = 'claro';
+            try { if (localStorage.getItem('atilson-tema') === 'oscuro') tema = 'oscuro'; } catch (e) { }
+            var html = document.documentElement;
+            html.setAttribute('data-tema', tema);
+            if (tema === 'oscuro') {
+                html.setAttribute('data-tema-preparando', '');
+                setTimeout(function () { html.removeAttribute('data-tema-preparando'); }, 3000);
+            }
+        })();
+        // Transiciones entre páginas (ver tema-atilson.css): si el navegador hace la
+        // transición, no se repite la animación de entrada del contenido.
+        window.addEventListener('pagereveal', function (e) {
+            if (e.viewTransition) document.documentElement.classList.add('at-vt');
+        });
+    </script>
+    <style data-tema-propio>
+        /* Va aquí y no en tema-atilson.css: el navegador la reconoce siempre antes de mostrar la página nueva. */
+        @@media screen and (prefers-reduced-motion: no-preference) { @@view-transition { navigation: auto; } }
+    </style>
 
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
@@ -13,325 +35,11 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 
-    <style>
-            :root {
-                --atilson-dark: #1e1b4b;
-                --atilson-darker: #111827;
-                --atilson-accent: #8b5cf6;
-                --atilson-accent-light: #a855f7;
-                --dark-text: #1e293b;
-                --bg-light: #f8fafc;
-                --sidebar-width: 240px; /* Ajustado para lectura completa */
-                --sidebar-collapsed-width: 70px;
-            }
-
-            body {
-                font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-                background-color: var(--bg-light);
-                color: var(--dark-text);
-                overflow-x: hidden;
-            }
-
-            /* SIDEBAR CLIENTES */
-            .sidebar {
-                display: flex;
-                flex-direction: column;
-                width: var(--sidebar-width);
-                background-color: var(--atilson-dark);
-                color: white;
-                position: fixed;
-                top: 0;
-                bottom: 0;
-                left: 0;
-                box-shadow: 4px 0 25px rgba(0,0,0,0.1);
-                z-index: 1000;
-                transition: width 0.3s cubic-bezier(0.25, 1, 0.5, 1);
-                border-right: 1px solid rgba(255,255,255,0.03);
-                overflow-x: hidden;
-                white-space: nowrap;
-            }
-
-            .sidebar-header {
-                height: 75px;
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                padding: 0 18px;
-                border-bottom: 1px solid rgba(255,255,255,0.05);
-            }
-
-            .logo-atilson {
-                height: 34px;
-                width: auto;
-                max-width: 150px;
-                display: block;
-            }
-
-            /* Mi perfil (oct-2026) */
-            .user-perfil { color: inherit; text-decoration: none; border-radius: 10px; padding: 4px; margin: -4px; transition: background-color .2s; }
-            .user-perfil:hover { background: rgba(255,255,255,.06); color: inherit; }
-            .user-avatar img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
-            .nav-badge-soporte { display: inline-block; min-width: 18px; padding: 1px 6px; margin-left: 6px; border-radius: 999px; background: #a78bfa; color: #fff; font-size: 10.5px; font-weight: 800; line-height: 16px; text-align: center; }
-
-            .minimal-toggle {
-                background: transparent;
-                border: none;
-                color: rgba(255,255,255,0.5);
-                font-size: 24px;
-                cursor: pointer;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                transition: color 0.3s;
-            }
-
-                .minimal-toggle:hover {
-                    color: var(--atilson-accent-light);
-                }
-
-            .sidebar-nav {
-                list-style: none;
-                padding: 15px 10px;
-                margin: 0;
-                flex-grow: 1;
-                overflow-y: auto;
-                scrollbar-width: none;
-            }
-
-                .sidebar-nav::-webkit-scrollbar {
-                    display: none;
-                }
-
-            .nav-link {
-                color: rgba(255,255,255,0.65);
-                padding: 10px 12px;
-                border-radius: 8px;
-                font-size: 12.5px;
-                font-weight: 600;
-                display: flex;
-                align-items: center;
-                justify-content: flex-start;
-                text-decoration: none;
-                transition: all 0.2s ease;
-                margin-bottom: 4px;
-            }
-
-                .nav-link:focus, .nav-link:active {
-                    outline: none;
-                    box-shadow: none;
-                    color: inherit;
-                }
-
-                .nav-link i.icon-main {
-                    font-size: 17px;
-                    margin-right: 12px;
-                    min-width: 20px;
-                    text-align: center;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    transition: color 0.2s ease;
-                }
-
-            .nav-text {
-                flex-grow: 1;
-                white-space: normal;
-                line-height: 1.2;
-                display: flex;
-                align-items: center;
-            }
-
-            .nav-link:hover {
-                background-color: rgba(255,255,255,0.05);
-                color: white;
-            }
-
-            .nav-link.active {
-                background-color: rgba(139, 92, 246, 0.2);
-                color: var(--atilson-accent-light);
-            }
-
-                .nav-link.active i.icon-main, .nav-link:hover i.icon-main {
-                    color: var(--atilson-accent-light);
-                }
-
-            .nav-link .bi-chevron-down {
-                font-size: 8px;
-                margin-left: auto;
-                margin-right: 4px;
-                opacity: 0.5;
-                transition: transform 0.3s ease;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                height: 100%;
-            }
-
-            .nav-link[aria-expanded="true"] .bi-chevron-down {
-                transform: rotate(180deg);
-                opacity: 1;
-                color: var(--atilson-accent-light);
-            }
-
-            /* Submenús */
-            #sidebarMenu .collapse .nav-link,
-            #sidebarMenu .collapsing .nav-link {
-                padding: 8px 12px 8px 44px;
-                font-size: 11.5px;
-                background-color: transparent;
-                margin-bottom: 2px;
-                color: rgba(255,255,255,0.5);
-            }
-
-                #sidebarMenu .collapse .nav-link:hover,
-                #sidebarMenu .collapsing .nav-link:hover {
-                    color: white;
-                    background-color: rgba(255,255,255,0.05);
-                }
-
-                #sidebarMenu .collapse .nav-link.active {
-                    color: var(--atilson-accent-light);
-                    background-color: rgba(139, 92, 246, 0.15);
-                }
-
-            .sidebar-title {
-                font-size: 9.5px;
-                font-weight: 800;
-                text-transform: uppercase;
-                letter-spacing: 1.5px;
-                color: rgba(255,255,255,0.25);
-                padding-left: 12px;
-                margin-top: 18px !important;
-                margin-bottom: 8px !important;
-            }
-
-            /* Footer de Usuario */
-            .sidebar-user-footer {
-                padding: 18px 15px;
-                border-top: 1px solid rgba(255,255,255,0.05);
-                background-color: var(--atilson-darker);
-            }
-
-            .user-avatar {
-                width: 32px;
-                height: 32px;
-                border-radius: 8px;
-                background: linear-gradient(135deg, var(--atilson-accent) 0%, #312e81 100%);
-                display: flex;
-                justify-content: center;
-                align-items: center;
-                font-weight: 900;
-                color: #fff;
-                font-size: 13px;
-                margin-right: 12px;
-                flex-shrink: 0;
-            }
-
-            .btn-logout {
-                background: transparent;
-                border: 1px solid rgba(255,255,255,0.1);
-                color: rgba(255,255,255,0.5);
-                padding: 8px;
-                width: 100%;
-                border-radius: 6px;
-                font-size: 10px;
-                font-weight: 800;
-                text-transform: uppercase;
-                margin-top: 12px;
-                transition: all 0.2s;
-                display: flex;
-                justify-content: center;
-                align-items: center;
-            }
-
-                .btn-logout:hover {
-                    background: rgba(239, 68, 68, 0.1);
-                    border-color: rgba(239, 68, 68, 0.3);
-                    color: #fca5a5;
-                }
-
-            .main-content {
-                margin-left: var(--sidebar-width);
-                min-height: 100vh;
-                transition: margin-left 0.3s cubic-bezier(0.25, 1, 0.5, 1);
-            }
-
-            /* --- MODO CONTRAÍDO --- */
-            body.sidebar-collapsed .sidebar {
-                width: var(--sidebar-collapsed-width);
-            }
-
-            body.sidebar-collapsed .main-content {
-                margin-left: var(--sidebar-collapsed-width);
-            }
-
-            body.sidebar-collapsed .sidebar-header {
-                justify-content: center;
-                padding: 0;
-            }
-
-            body.sidebar-collapsed .brand-logo-link,
-            body.sidebar-collapsed .nav-text,
-            body.sidebar-collapsed .sidebar-title,
-            body.sidebar-collapsed .user-info,
-            body.sidebar-collapsed .btn-logout span,
-            body.sidebar-collapsed .bi-chevron-down,
-            body.sidebar-collapsed #sidebarMenu .collapse,
-            body.sidebar-collapsed #sidebarMenu .collapsing {
-                display: none !important;
-            }
-
-            body.sidebar-collapsed #sidebarMenu [data-bs-toggle="collapse"] {
-                pointer-events: none;
-            }
-
-            body.sidebar-collapsed .nav-link {
-                justify-content: center;
-                padding: 12px 0;
-                margin-bottom: 6px;
-            }
-
-                body.sidebar-collapsed .nav-link i.icon-main {
-                    margin: 0 !important;
-                    font-size: 20px;
-                    min-width: auto !important;
-                }
-
-            body.sidebar-collapsed .sidebar-user-footer {
-                padding: 15px 0;
-                background: transparent;
-                border-top: none;
-            }
-
-                body.sidebar-collapsed .sidebar-user-footer .d-flex {
-                    justify-content: center !important;
-                }
-
-            body.sidebar-collapsed .user-avatar {
-                margin-right: 0;
-            }
-
-            body.sidebar-collapsed .btn-logout {
-                border: none;
-                padding: 8px 0;
-                margin-top: 0;
-            }
-
-                body.sidebar-collapsed .btn-logout i.icon-logout {
-                    display: inline-block !important;
-                    font-size: 18px;
-                    margin: 0;
-                    color: rgba(255,255,255,0.4);
-                }
-
-                body.sidebar-collapsed .btn-logout:hover i.icon-logout {
-                    color: #ef4444;
-                }
-    </style>
     <link rel="stylesheet" href="~/css/erp-comun.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/portal-avisos.css" asp-append-version="true" />
+    <link id="tema-atilson" rel="stylesheet" href="~/css/tema-atilson.css" asp-append-version="true" data-tema-propio />
 </head>
-<body>
+<body class="portal-clientes" data-at-usuario="@(User.FindFirst("IdCliente")?.Value)">
 
     <script>
             if (window.innerWidth >= 992 && localStorage.getItem('sidebar-collapsed-cliente') === 'true') {
@@ -341,6 +49,13 @@
 
     @{
         var currentUrl = ViewContext.RouteData.Values["page"]?.ToString() ?? "/PortalCliente/Index";
+        string tituloActual = ViewData["Title"]?.ToString() ?? "";
+        string seccionActual = new[] { "SolicitarCotizacion", "MisCotizaciones", "SolicitarReserva", "Itinerarios" }.Any(p => currentUrl.EndsWith("/" + p, StringComparison.OrdinalIgnoreCase)) ? "Solicitudes"
+            : new[] { "Facturas", "Documentos", "MisUbicaciones", "Notificaciones", "Soporte", "Perfil" }.Any(p => currentUrl.EndsWith("/" + p, StringComparison.OrdinalIgnoreCase)) ? "Mi cuenta"
+            : "Portal de clientes";
+        var culturaChile = System.Globalization.CultureInfo.GetCultureInfo("es-CL");
+        string fechaHoy = DateTime.Now.ToString("dddd d 'de' MMMM", culturaChile);
+        fechaHoy = char.ToUpper(fechaHoy[0], culturaChile) + fechaHoy.Substring(1);
         string nombreEmpresa = User.Identity?.Name ?? "Cliente";
         AtilsonCargoSpa.Services.ResumenPerfil? miPerfil = null;
         if (Context.RequestServices.GetService(typeof(AtilsonCargoSpa.Services.PerfilUsuarioService)) is AtilsonCargoSpa.Services.PerfilUsuarioService perfilSvc)
@@ -359,7 +74,8 @@
     <aside class="sidebar">
         <div class="sidebar-header">
             <a asp-page="/PortalCliente/Index" class="brand-logo-link">
-                <img src="~/img/marca/atilson-logo-blanco.svg" alt="Atilson" class="logo-atilson me-2" onerror="this.style.display='none'" asp-append-version="true" />
+                <img src="~/img/marca/atilson-logo.svg" alt="Atilson" class="logo-atilson logo-claro" asp-append-version="true" />
+                <img src="~/img/marca/atilson-logo-blanco.svg" alt="Atilson" class="logo-atilson logo-oscuro" asp-append-version="true" />
             </a>
             <button id="sidebarToggle" class="minimal-toggle" title="Contraer Menú">
                 <i class="bi bi-list"></i>
@@ -419,8 +135,8 @@
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link @Activo("/PortalCliente/MisUbicaciones")" asp-page="/PortalCliente/MisUbicaciones" title="Mis plantas y depósitos">
-                    <i class="bi bi-geo-alt-fill icon-main"></i> <span class="nav-text">Mis plantas y depósitos</span>
+                <a class="nav-link @Activo("/PortalCliente/MisUbicaciones")" asp-page="/PortalCliente/MisUbicaciones" title="Mis plantas">
+                    <i class="bi bi-geo-alt-fill icon-main"></i> <span class="nav-text">Mis plantas</span>
                 </a>
             </li>
             <li class="nav-item">
@@ -446,8 +162,8 @@
                     @if (miPerfil?.FotoUrl != null) { <img src="@miPerfil.FotoUrl" alt="" /> } else { @AtilsonCargoSpa.Services.PerfilUsuarioService.Iniciales(nombreEmpresa) }
                 </div>
                 <div class="user-info">
-                    <span class="d-block fw-bold text-white text-truncate" style="font-size: 12px; max-width: 120px;">@nombreEmpresa</span>
-                    <span style="font-size: 9.5px; font-weight: 600; color: var(--atilson-accent-light);">Mi perfil</span>
+                    <span class="user-nombre">@nombreEmpresa</span>
+                    <span class="user-rol">Mi perfil</span>
                 </div>
             </a>
             <form method="post" asp-page="/Logout" title="Cerrar Sesión">
@@ -464,17 +180,35 @@
     <main class="main-content">
         <div class="barra-movil">
             <button type="button" id="menuMovilAbrir" aria-label="Abrir menú" aria-expanded="false" aria-controls="sidebarMenu"><i class="bi bi-list"></i></button>
-            <a asp-page="/PortalCliente/Index" aria-label="Ir al inicio"><img src="~/img/marca/atilson-logo-blanco.svg" alt="Atilson" asp-append-version="true" /></a>
+            <a asp-page="/PortalCliente/Index" aria-label="Ir al inicio">
+                <img src="~/img/marca/atilson-logo.svg" alt="Atilson" class="logo-claro" asp-append-version="true" />
+                <img src="~/img/marca/atilson-logo-blanco.svg" alt="Atilson" class="logo-oscuro" asp-append-version="true" />
+            </a>
             <span class="titulo-movil">@ViewData["Title"]</span>
+            <button type="button" class="boton-tema" data-tema-boton aria-pressed="false" aria-label="Cambiar modo claro u oscuro"><i class="bi bi-moon-stars-fill" aria-hidden="true"></i></button>
             <button type="button" class="pa-campana @(avisosSinLeer > 0 ? "tiene" : "")" data-pa-campana data-inicial="@avisosSinLeer" aria-haspopup="true" aria-expanded="false" aria-controls="paPanel" aria-label="Avisos"><i class="bi bi-bell"></i><i class="bi bi-bell-fill"></i><span class="pa-campana__n" data-pa-n data-n="@avisosSinLeer">@(avisosSinLeer > 0 ? avisosSinLeer.ToString() : "")</span></button>
         </div>
-        <div class="pa-topbar">
-            <span class="pa-topbar__titulo">@ViewData["Title"]</span>
+        <header class="pa-topbar barra-superior">
+            <div class="ruta-actual">
+                <span>@seccionActual</span>
+                @if (!string.IsNullOrWhiteSpace(tituloActual) && !string.Equals(tituloActual, seccionActual, StringComparison.OrdinalIgnoreCase))
+                {
+                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    <b>@tituloActual</b>
+                }
+            </div>
+            <button type="button" class="at-buscar" data-at-buscar aria-haspopup="dialog">
+                <i class="bi bi-search" aria-hidden="true"></i><span>Ir a una sección o buscar un booking</span><kbd>Ctrl K</kbd>
+            </button>
+            <span class="barra-fecha"><i class="bi bi-calendar3" aria-hidden="true"></i> @fechaHoy</span>
             <div class="pa-topbar__der">
                 <a class="pa-topbar__link" asp-page="/PortalCliente/Soporte"><i class="bi bi-headset me-1"></i>Soporte</a>
                 <button type="button" class="pa-campana @(avisosSinLeer > 0 ? "tiene" : "")" data-pa-campana data-inicial="@avisosSinLeer" aria-haspopup="true" aria-expanded="false" aria-controls="paPanel" aria-label="Avisos" title="Avisos"><i class="bi bi-bell"></i><i class="bi bi-bell-fill"></i><span class="pa-campana__n" data-pa-n data-n="@avisosSinLeer">@(avisosSinLeer > 0 ? avisosSinLeer.ToString() : "")</span></button>
+                <button type="button" class="boton-tema" data-tema-boton aria-pressed="false">
+                    <i class="bi bi-moon-stars-fill" aria-hidden="true"></i><span data-tema-texto>Oscuro</span>
+                </button>
             </div>
-        </div>
+        </header>
         <div class="pa-panel" id="paPanel" role="dialog" aria-label="Avisos" hidden>
             <div class="pa-panel__cab">
                 <h2><i class="bi bi-bell me-1"></i> Avisos</h2>
@@ -484,10 +218,18 @@
             <div class="pa-panel__pie"><a asp-page="/PortalCliente/Notificaciones">Ver todos los avisos <i class="bi bi-arrow-right"></i></a></div>
         </div>
         <form id="paToken" hidden>@Html.AntiForgeryToken()</form>
-        <div class="contenido-pagina" style="flex-grow: 1; padding: 25px;">
+        <div class="contenido-pagina" style="flex-grow: 1;">
             @RenderBody()
         </div>
     </main>
+    <nav class="at-barra-inferior" aria-label="Accesos principales">
+        <a class="@Activo("/PortalCliente/Index")" asp-page="/PortalCliente/Index"><i class="bi bi-house-door-fill" aria-hidden="true"></i><span>Inicio</span></a>
+        <a class="@Activo("/PortalCliente/Operaciones", "/PortalCliente/AprobarBL")" asp-page="/PortalCliente/Operaciones"><i class="bi bi-box-seam" aria-hidden="true"></i><span>Operaciones</span></a>
+        <a class="principal @Activo("/PortalCliente/SolicitarReserva", "/PortalCliente/SolicitarCotizacion")" asp-page="/PortalCliente/SolicitarReserva"><i class="bi bi-plus-lg" aria-hidden="true"></i><span>Solicitar</span></a>
+        <button type="button" data-at-buscar aria-haspopup="dialog"><i class="bi bi-search" aria-hidden="true"></i><span>Buscar</span></button>
+        <button type="button" data-at-menu><i class="bi bi-list" aria-hidden="true"></i><span>Menú</span>@if (respuestasSinVer > 0) { <b title="Respuestas nuevas de Soporte">@respuestasSinVer</b> }</button>
+    </nav>
+    <script src="~/js/tema-atilson.js" asp-append-version="true"></script>
 
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
@@ -562,5 +304,6 @@
     <script src="~/js/buscador-selects.js" asp-append-version="true"></script>
     <script src="~/js/ruta-paises.js" asp-append-version="true"></script>
     <script src="~/js/menu-movil.js" asp-append-version="true"></script>
+    <script src="~/js/navegacion-atilson.js" asp-append-version="true"></script>
 </body>
 </html>

@@ -209,6 +209,14 @@ public partial class Operacione
 
     public DateTime? ElarDate { get; set; }
     public string? NumeroSello { get; set; }
+
+    // 18-nov-2026: tara del contenedor principal (kg), se ingresa en Transporte › Asig. Final
+    // entre el N° de contenedor y el sello y va en el correo de asignación final. Los
+    // contenedores adicionales usan Unidadestecnicas.Tara. Ver Sql/2026-11_ajustes_18nov.sql.
+    public decimal? Tara { get; set; }
+
+    // 18-nov-2026: respaldo de la tara (foto de la placa o documento). Ver Sql/2026-11_tara_respaldo.sql.
+    public string? FotoTara { get; set; }
     public string? FotoContenedor { get; set; }
     public string? FotoSello { get; set; }
     public string? UbicacionOriginalesDestino { get; set; }

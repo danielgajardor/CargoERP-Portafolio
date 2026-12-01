@@ -120,7 +120,11 @@
             + '<div class="emb-transito">' + s.transito + ' día' + (s.transito === 1 ? '' : 's') + '<i class="bi bi-arrow-right"></i></div>'
             + '<div><div class="emb-lbl">ETA (Arribo)</div><div class="emb-fecha">' + esc(fecha(s.eta, s.etaHora)) + '</div><div class="emb-puerto" title="' + esc(s.pod) + '">' + esc(s.pod) + '</div></div>'
             + '</div>'
-            + '<div><div class="emb-lbl">Corte Documental</div><div class="emb-corte">' + esc(fechaHoraIso(s.corte)) + '</div></div>'
+            + '<div><div class="emb-lbl">Corte Documental</div><div class="emb-corte">' + esc(fechaHoraIso(s.corte)) + '</div>'
+            // 17-nov: Late y Extra Late de la nave (informativos).
+            + (s.late ? '<div class="emb-late" title="Late Arrival de la nave (informativo)">Late ' + esc(fechaHoraIso(s.late)) + '</div>' : '')
+            + (s.extraLate ? '<div class="emb-late" title="Extra Late Arrival de la nave (informativo)">X-Late ' + esc(fechaHoraIso(s.extraLate)) + '</div>' : '')
+            + '</div>'
             + '<div class="emb-accion">' + accion + '</div>'
             + (s.observaciones ? '<div class="emb-obs"><i class="bi bi-chat-left-text me-1"></i>' + esc(s.observaciones) + '</div>' : '')
             + '</div>';
@@ -155,7 +159,7 @@
         if (!c.seleccion) return;
         c.seleccion.classList.toggle('d-none', !s);
         if (!s) return;
-        if (c.infoNaviera) c.infoNaviera.textContent = s.naviera || textoSel(c.naviera) || '—';
+        pintarNavieras(s);
         if (c.infoNave) c.infoNave.textContent = s.nave || '—';
         if (c.infoRuta) {
             c.infoRuta.innerHTML = esc(s.pol) + ' <i class="bi bi-arrow-right mx-1"></i> ' + esc(s.pod);
@@ -165,12 +169,50 @@
         if (c.infoSalida) c.infoSalida.textContent = 'Salida #' + s.id;
     }
 
-    // 13-nov: stacking de la salida según la carga del booking (Dry o Reefer). Solo se llena un
-    // campo vacío o con el valor que la salida había puesto antes (no pisa lo escrito a mano).
+    // 20-nov: una nave puede operar con varias navieras (Maestros › Naves). La salida trae la
+    // armadora y las demás; se elige una en la lista y esa es la que se guarda y manda en tarifas.
+    function navierasDe(s) {
+        const lista = (s && Array.isArray(s.navieras) && s.navieras.length) ? s.navieras
+            : (s && s.idNaviera ? [{ id: s.idNaviera, nombre: s.naviera, armadora: true }] : []);
+        return lista.map(n => ({ id: String(n.id), nombre: n.nombre || ('Naviera #' + n.id), armadora: !!n.armadora }));
+    }
+    function navieraPermitida(s, id) { return navierasDe(s).some(n => n.id === String(id || '')); }
+    function asegurarOpcion(id, nombre) {
+        if (c.naviera && id && !Array.from(c.naviera.options).some(o => o.value === String(id)))
+            c.naviera.add(new Option(nombre || ('Naviera #' + id), String(id)));
+    }
+    function pintarNavieras(s) {
+        if (!c.infoNaviera) return;
+        const lista = navierasDe(s);
+        if (lista.length <= 1) {
+            c.infoNaviera.classList.remove('emb-dato-select');
+            c.infoNaviera.textContent = s.naviera || textoSel(c.naviera) || '—';
+            c.infoNaviera.title = '';
+            return;
+        }
+        const actual = c.naviera ? String(c.naviera.value || '') : '';
+        c.infoNaviera.classList.add('emb-dato-select');
+        c.infoNaviera.title = 'La nave opera con ' + lista.length + ' navieras: elige con cuál va este booking (manda en tarifas).';
+        c.infoNaviera.innerHTML = '<select class="form-select erp-input emb-sel-naviera" aria-label="Naviera del booking">'
+            + lista.map(n => '<option value="' + esc(n.id) + '"' + (n.id === actual ? ' selected' : '') + '>'
+                + esc(n.nombre) + (n.armadora ? ' (armadora)' : '') + '</option>').join('')
+            + '</select><small class="emb-sel-nota"><i class="bi bi-diagram-2 me-1"></i>' + lista.length + ' navieras operan esta nave</small>';
+        const sel = c.infoNaviera.querySelector('select');
+        sel.addEventListener('change', () => {
+            const n = lista.find(x => x.id === sel.value);
+            asegurarOpcion(sel.value, n && n.nombre);
+            fijando = true;
+            try { fijarCampo(c.naviera, sel.value); } finally { fijando = false; }
+            actualizarEspejos();
+        });
+    }
+
+    // 13-nov: stacking de la salida. 17-nov: uno solo por nave, igual para todos los bookings
+    // (no depende del tipo de contenedor). Solo se llena un campo vacío o con el valor que la
+    // salida había puesto antes (no pisa lo escrito a mano).
     function aplicarStacking(s) {
         if (!s || !c.stackIn || !c.stackOut) return;
-        const rf = typeof c.esReefer === 'function' && c.esReefer();
-        const ini = rf ? s.stkRfIni : s.stkDryIni, fin = rf ? s.stkRfFin : s.stkDryFin;
+        const ini = s.stkIni || s.stkDryIni || s.stkRfIni, fin = s.stkFin || s.stkDryFin || s.stkRfFin;
         [[c.stackIn, ini], [c.stackOut, fin]].forEach(([campo, valor]) => {
             if (!campo) return;
             const auto = campo.dataset.autoSalida || '';
@@ -182,8 +224,8 @@
         });
         if (c.stackAviso) {
             c.stackAviso.innerHTML = (ini || fin)
-                ? '<i class="bi bi-magic me-1"></i>Stacking ' + (rf ? 'Reefer' : 'Dry') + ' de la salida ' + esc(s.nave) + '.'
-                : '<i class="bi bi-info-circle me-1"></i>La salida aún no tiene stacking ' + (rf ? 'Reefer' : 'Dry') + ': si lo ingresas, queda en la salida y se copia a los demás bookings de la nave.';
+                ? '<i class="bi bi-magic me-1"></i>Stacking de la nave ' + esc(s.nave) + ' (el mismo para todos sus bookings).'
+                : '<i class="bi bi-info-circle me-1"></i>La salida aún no tiene stacking: si lo ingresas, queda en la salida y se copia a los demás bookings de la nave.';
         }
     }
 
@@ -197,10 +239,13 @@
             c.nave.classList.remove('is-invalid');
             c.idItinerario.value = s.id;
             // La naviera es la de la salida (si no está en la lista, p. ej. inactiva, se agrega).
-            if (c.naviera && s.idNaviera && !Array.from(c.naviera.options).some(o => o.value === String(s.idNaviera)))
-                c.naviera.add(new Option(s.naviera || ('Naviera #' + s.idNaviera), String(s.idNaviera)));
-            if (c.naviera && s.idNaviera && c.naviera.value !== String(s.idNaviera))
-                fijarCampo(c.naviera, String(s.idNaviera));
+            // 20-nov: si el booking ya trae otra naviera que opera la nave (borrador, copia, vuelta
+            // del servidor), se conserva; si no, queda la armadora de la salida.
+            navierasDe(s).forEach(n => asegurarOpcion(n.id, n.nombre));
+            const navActual = c.naviera ? String(c.naviera.value || '') : '';
+            const navDestino = navActual && navieraPermitida(s, navActual) ? navActual : String(s.idNaviera || '');
+            if (c.naviera && navDestino && c.naviera.value !== navDestino)
+                fijarCampo(c.naviera, navDestino);
             // POL / POD: si están vacíos o son otros (salida elegida por precarga), quedan los de la salida.
             if (norm(textoSel(c.pol)) !== norm(s.pol)) { const o = opcionPorTexto(c.pol, s.pol); if (o) fijarCampo(c.pol, o.value); }
             if (norm(textoSel(c.pod)) !== norm(s.pod)) { const o = opcionPorTexto(c.pod, s.pod); if (o) fijarCampo(c.pod, o.value); }
@@ -315,13 +360,10 @@
         set('embNvCorte', c.corte.value || '');
         set('embNvTransbordo', c.modalidad && c.modalidad.value === 'TRANSBORDO' && c.puertoTransbordo ? c.puertoTransbordo.value : '');
         set('embNvObs', '');
-        // Stacking: si el booking ya lo trae (escrito a mano), se propone en la columna de su carga.
-        const rf = typeof c.esReefer === 'function' && c.esReefer();
+        // Stacking: si el booking ya lo trae (escrito a mano), se propone para la nave (uno solo).
         const propio = campo => campo && campo.value && campo.value !== (campo.dataset.autoSalida || '') ? campo.value : '';
-        set('embNvStkDryIni', rf ? '' : propio(c.stackIn));
-        set('embNvStkDryFin', rf ? '' : propio(c.stackOut));
-        set('embNvStkRfIni', rf ? propio(c.stackIn) : '');
-        set('embNvStkRfFin', rf ? propio(c.stackOut) : '');
+        set('embNvStkDryIni', propio(c.stackIn));
+        set('embNvStkDryFin', propio(c.stackOut));
         const selNave = m('embNvNave');
         Array.from(selNave.options).forEach(o => o.remove());
         if (nombreNave && window.NavesCatalogo) NavesCatalogo.fijar(selNave, nombreNave); else if ($) $(selNave).val(null).trigger('change');
@@ -363,7 +405,7 @@
             fd.append('Input.Etd', v('embNvEtd'));
             fd.append('Input.Eta', v('embNvEta'));
             fd.append('Input.CorteDocumental', v('embNvCorte'));
-            [['embNvStkDryIni', 'StackingInicioDry'], ['embNvStkDryFin', 'StackingFinDry'], ['embNvStkRfIni', 'StackingInicioReefer'], ['embNvStkRfFin', 'StackingFinReefer']]
+            [['embNvStkDryIni', 'StackingInicioDry'], ['embNvStkDryFin', 'StackingFinDry']]
                 .forEach(([id, campo]) => { if (m(id)) fd.append('Input.' + campo, v(id)); });
             fd.append('Input.Transbordo', v('embNvTransbordo'));
             fd.append('Input.Observaciones', v('embNvObs'));
@@ -440,7 +482,8 @@
         const $ = window.jQuery;
         const alCambiarNaviera = () => {
             if (fijando || !est.elegida) return;
-            if (c.naviera.value !== String(est.elegida.idNaviera)) soltar('Cambiaste la naviera: elige de nuevo la salida.');
+            if (!navieraPermitida(est.elegida, c.naviera.value)) soltar('Esa naviera no opera la nave de la salida: elige de nuevo la salida.');
+            else pintarNavieras(est.elegida);
         };
         const alCambiarRuta = () => {
             actualizarEspejos();
@@ -470,7 +513,8 @@
         else if (c.nave.value) fijarTexto(c.nave.value);
     }
 
-    // Cambió la carga del booking (Dry ↔ Reefer): se vuelve a tomar el stacking de la salida elegida.
+    // Cambió la carga del booking: el stacking es el mismo (uno por nave); se vuelve a aplicar por si
+    // el campo quedó vacío.
     function reaplicarStacking() { if (est.elegida) aplicarStacking(est.elegida); }
 
     window.BuscadorSalidas = { iniciar, buscar, fijarTexto, plantillaPuerto, reaplicarStacking };

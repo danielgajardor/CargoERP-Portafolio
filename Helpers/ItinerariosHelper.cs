@@ -66,6 +66,16 @@ namespace AtilsonCargoSpa.Helpers
             var ids = await context.ItinerariosNaves.AsNoTracking()
                 .Where(i => i.Activo && i.Nave == naveParte && i.NumeroViaje == viajeParte && (idNaviera == null || i.IdNaviera == idNaviera))
                 .Select(i => i.Id).Take(2).ToListAsync();
+            // 20-nov: el booking puede ir con otra naviera que opera la nave (Maestros › Naves):
+            // vale la salida de la armadora con ese «NAVE / VIAJE» si es la única.
+            if (ids.Count == 0 && idNaviera != null)
+            {
+                var otras = await context.ItinerariosNaves.AsNoTracking()
+                    .Where(i => i.Activo && i.Nave == naveParte && i.NumeroViaje == viajeParte)
+                    .Select(i => new { i.Id, i.IdNaviera, i.Nave }).Take(2).ToListAsync();
+                if (otras.Count == 1 && await NavesCatalogoHelper.NavieraPermitidaAsync(context, otras[0].IdNaviera, otras[0].Nave, idNaviera.Value))
+                    return otras[0].Id;
+            }
             return ids.Count == 1 ? ids[0] : null;
         }
 

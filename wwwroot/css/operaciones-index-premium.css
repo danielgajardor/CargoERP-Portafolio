@@ -87,7 +87,7 @@ body:has(.opidx-premium) {
 }
 .opidx-premium .ws-btn { border-radius: 8px !important; }
 .opidx-premium .ws-btn:hover { background: var(--opidx-tint) !important; color: var(--opidx-brand) !important; }
-.opidx-premium .ws-btn.active { box-shadow: 0 10px 22px -12px rgba(44,27,77,.55) !important; }
+.opidx-premium .ws-btn.active { background: var(--at-grad) !important; color: #fff !important; box-shadow: 0 10px 22px -12px rgba(44,27,77,.55) !important; }
 
 /* ---------- 3. Panel de filtros ---------- */
 .opidx-premium.filter-panel {
@@ -154,3 +154,17 @@ button.mb-fecha-real.pend:hover .data-val, button.mb-fecha-real.pend:hover .mb-f
 .cn-dest { margin: 6px 0 0; padding: 0; list-style: none; max-height: 170px; overflow: auto; border: 1px solid #e2e8f0; border-radius: 8px; }
 .cn-dest li { display: flex; justify-content: space-between; gap: 10px; padding: 4px 8px; border-top: 1px solid #f1f5f9; font-size: 11.5px; }
 .cn-dest li:first-child { border-top: 0; }
+
+/* ---------- Celular (1-dic-2026): cabecera y filtros en columna ---------- */
+@media (max-width: 767.98px) {
+    .contenido-pagina .container-fluid.opidx-premium .d-flex.justify-content-between.mb-4 { flex-direction: column; align-items: stretch !important; gap: 12px; }
+    .contenido-pagina .container-fluid.opidx-premium .d-flex.justify-content-between.mb-4 > .d-flex { flex-wrap: wrap; }
+    .contenido-pagina .container-fluid.opidx-premium .d-flex.justify-content-between.mb-4 > .d-flex > .btn { flex: 1 1 auto; }
+    .contenido-pagina .opidx-premium.filter-panel { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px; }
+    .contenido-pagina .opidx-premium.filter-panel .search-wrapper { width: 100%; max-width: none; gap: 10px; }
+    .contenido-pagina .opidx-premium.filter-panel .quick-filters { flex-wrap: wrap; overflow: visible; gap: 8px; padding: 10px 0 0; border-left: 0; border-top: 1px solid var(--border-soft); }
+    .contenido-pagina .opidx-premium.filter-panel .filter-group { flex: 1 1 120px; min-width: 0; }
+    .contenido-pagina .opidx-premium.filter-panel .filter-group-icon { display: none; }
+    .contenido-pagina .opidx-premium.filter-panel .filter-group select { flex: 1 1 auto; width: 100%; min-width: 0; min-height: 36px; padding: 6px 6px 6px 10px; }
+    .contenido-pagina .opidx-premium.filter-panel #btnResetFilters { flex: none; min-height: 38px; }
+}

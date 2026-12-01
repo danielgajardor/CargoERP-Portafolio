@@ -660,3 +660,12 @@ button.dt-chip-bad:hover { background: rgba(239,68,68,.3); }
 .dt-gate-costo--pend { background: #fffbeb; border-color: #fde68a; }
 .dt-gate-costo--pend > i, .dt-gate-costo--pend b { color: #b45309; }
 .dt-gate-costo--na > i, .dt-gate-costo--na b { color: #64748b; }
+
+/* 20-nov: línea de tiempo con check VERDE solo con registro real y «por confirmar» en ámbar */
+.dt-tl-item.is-done .dt-tl-dot { background: #16a34a !important; border-color: #16a34a !important; color: #fff; box-shadow: 0 8px 18px -8px rgba(22,163,74,.65); }
+.dt-tl-item.is-done::before { background: #86efac !important; }
+.dt-tl-item.is-late::before { background: #fcd34d; }
+.dt-tl-item.is-late .dt-tl-dot { background: #fffbeb; border-color: #f59e0b; color: #b45309; }
+.dt-tl-item.is-late .dt-tl-lbl { color: #92400e; }
+.dt-tl-rel--late { background: #fef3c7 !important; color: #92400e !important; }
+.dt-tl-resumen { margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--dt-muted, #64748b); }

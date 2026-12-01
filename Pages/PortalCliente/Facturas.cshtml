@@ -518,7 +518,7 @@
                                 <div class="pc-inv-ico"><i class="bi @(tienePendientes ? "bi-receipt" : "bi-receipt-cutoff")"></i></div>
                                 <div style="min-width:0;">
                                     <span class="pc-lbl">Booking</span>
-                                    <span class="pc-bkg mono">@(op.NumeroBooking ?? "S/N")</span>
+                                    <span class="pc-bkg mono">@((op.NumeroBooking ?? "S/N").ToUpperInvariant())</span>
                                     @if (op.EsHistorica) { <span class="pc-hist-chip"><i class="bi bi-archive-fill"></i> Histórico pre-ERP</span> }
                                     <span class="pc-date mono">@(op.FechaCreacion?.ToString("dd MMM yyyy", es) ?? "—")</span>
                                 </div>
@@ -538,7 +538,7 @@
                             </div>
 
                             <div class="pc-c-amount">
-                                <div class="pc-amount mono"><small>USD</small>$@totUsd.ToString("N2", es)</div>
+                                <div class="pc-amount mono"><small>USD</small>$@totUsd.MontoFmt("N2", es)</div>
                                 @if (totClp > 0)
                                 {
                                     <span class="pc-amount-clp mono">CLP $@totClp.ToString("N0", es)</span>
@@ -575,7 +575,7 @@
                                                         <tr>
                                                             <td class="concept">@tx.Concepto</td>
                                                             <td class="doc mono">@(string.IsNullOrWhiteSpace(tx.NumeroDocumento) ? "—" : tx.NumeroDocumento)</td>
-                                                            <td class="mono" style="text-align:right; white-space:nowrap;"><span class="pc-cur me-1">@tx.Moneda</span> @tx.MontoNeto.ToString(tx.Moneda == "CLP" ? "N0" : "N2", es)</td>
+                                                            <td class="mono" style="text-align:right; white-space:nowrap;"><span class="pc-cur me-1">@tx.Moneda</span> @tx.MontoNeto.MontoFmt(tx.Moneda == "CLP" ? "N0" : "N2", es)</td>
                                                             <td style="text-align:right;">
                                                                 <span class="pc-st @(txPag ? "ok" : "warn")"><i class="bi @(txPag ? "bi-check2" : "bi-clock")"></i> @(tx.EstadoFila ?? "Pendiente")</span>
                                                             </td>
@@ -591,9 +591,9 @@
                                         @if (totUsd > 0 || totClp == 0)
                                         {
                                             <div class="pc-summary-cur">
-                                                <div class="pc-srow"><span>Total USD</span><b class="mono">$@totUsd.ToString("N2", es)</b></div>
-                                                <div class="pc-srow"><span>Pagado</span><b class="mono" style="color:var(--pc-ok);">− $@pagUsd.ToString("N2", es)</b></div>
-                                                <div class="pc-srow total"><span>Saldo USD</span><b class="mono @(totUsd - pagUsd <= 0 ? "zero" : "")">$@((totUsd - pagUsd).ToString("N2", es))</b></div>
+                                                <div class="pc-srow"><span>Total USD</span><b class="mono">$@totUsd.MontoFmt("N2", es)</b></div>
+                                                <div class="pc-srow"><span>Pagado</span><b class="mono" style="color:var(--pc-ok);">− $@pagUsd.MontoFmt("N2", es)</b></div>
+                                                <div class="pc-srow total"><span>Saldo USD</span><b class="mono @(totUsd - pagUsd <= 0 ? "zero" : "")">$@((totUsd - pagUsd).MontoFmt("N2", es))</b></div>
                                             </div>
                                         }
                                         @if (totClp > 0)

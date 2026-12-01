@@ -105,6 +105,12 @@ namespace AtilsonCargoSpa.Pages.Finanzas
                     return RedirectToPage("./OrdenesCompra", new { SearchString, Pagina });
                 }
 
+                // 16-nov: el correlativo se calcula con candado (FoliosCorrelativos): dos personas
+                // generando OC a la vez ya no reciben el mismo número, y los conceptos se leen dentro
+                // del candado (si otra persona les acaba de dar OC, se detecta abajo).
+                await using var trxOc = await _context.Database.BeginTransactionAsync();
+                await AtilsonCargoSpa.Services.FoliosCorrelativos.BloquearAsync(_context, AtilsonCargoSpa.Services.FoliosCorrelativos.RecursoOc);
+
                 var transacciones = await _context.TransaccionesFinancieras
                     .Where(t => ids.Contains(t.Id) &&
                                 t.TipoMovimiento == "EGRESO" &&
@@ -120,8 +126,35 @@ namespace AtilsonCargoSpa.Pages.Finanzas
 
                 if (transacciones.Any(t => !string.IsNullOrWhiteSpace(t.NumeroOrdenCompra)))
                 {
-                    TempData["ErrorMsg"] = "Uno o más conceptos ya tienen una OC asignada.";
+                    var conOc = transacciones.Where(t => !string.IsNullOrWhiteSpace(t.NumeroOrdenCompra)).Select(t => t.NumeroOrdenCompra).Distinct();
+                    TempData["ErrorMsg"] = $"Uno o más conceptos ya tienen una OC asignada ({string.Join(", ", conOc)}).";
                     return RedirectToPage("./OrdenesCompra", new { SearchString, Pagina });
+                }
+
+                // 16-nov: el mismo servicio (mismo concepto y contenedor, mismo proveedor) no puede quedar
+                // en dos OC del booking. Pasa si una línea se repitió: la OC ya emitida cubre ese servicio.
+                {
+                    int idOpOc = transacciones[0].IdOperacion;
+                    var idsMarcados = transacciones.Select(t => t.Id).ToHashSet();
+                    var conOcDelBooking = await _context.TransaccionesFinancieras.AsNoTracking()
+                        .Where(t => t.IdOperacion == idOpOc && t.TipoMovimiento == "EGRESO" && t.NumeroOrdenCompra != null && t.NumeroOrdenCompra != "")
+                        .Select(t => new { t.Id, t.Concepto, t.IdProveedor, t.NumeroOrdenCompra })
+                        .ToListAsync();
+                    var repetidas = new List<string>();
+                    foreach (var t in transacciones)
+                    {
+                        var linea = AtilsonCargoSpa.Services.FacturasDuplicadas.Partes(t.Concepto);
+                        foreach (var o in conOcDelBooking.Where(o => !idsMarcados.Contains(o.Id) && (o.IdProveedor == t.IdProveedor || o.IdProveedor == null || t.IdProveedor == null)))
+                        {
+                            if (AtilsonCargoSpa.Services.FacturasDuplicadas.Partes(o.Concepto) == linea)
+                                repetidas.Add($"{t.Concepto} ya está en la {o.NumeroOrdenCompra}");
+                        }
+                    }
+                    if (repetidas.Any())
+                    {
+                        TempData["ErrorMsg"] = "No se generó la OC: " + string.Join(" · ", repetidas.Distinct().Take(4)) + ". Si de verdad es otro servicio, revisa el concepto en Operaciones.";
+                        return RedirectToPage("./OrdenesCompra", new { SearchString, Pagina });
+                    }
                 }
 
                 // CANDADO DE SEGURIDAD: no se emite OC si el valor de transporte sigue
@@ -140,14 +173,7 @@ namespace AtilsonCargoSpa.Pages.Finanzas
                     .Select(t => t.NumeroOrdenCompra)
                     .ToListAsync();
 
-                int maxCorrelativo = 2000;
-                foreach (var oc in ultimasOc)
-                {
-                    if (int.TryParse(oc.Replace("OC-", ""), out int num))
-                    {
-                        if (num > maxCorrelativo) maxCorrelativo = num;
-                    }
-                }
+                int maxCorrelativo = AtilsonCargoSpa.Services.FoliosCorrelativos.Maximo(ultimasOc, "OC-", 2000);
 
                 // 2. Generar el nuevo folio
                 string nuevaOc = $"OC-{maxCorrelativo + 1}";
@@ -159,6 +185,8 @@ namespace AtilsonCargoSpa.Pages.Finanzas
                 }
 
                 await _context.SaveChangesAsync();
+                await trxOc.CommitAsync();
+                TempData["SuccessMsg"] = $"Orden de compra {nuevaOc} generada ({transacciones.Count} concepto(s)).";
             }
 
             return RedirectToPage("./OrdenesCompra", new { SearchString, Pagina });

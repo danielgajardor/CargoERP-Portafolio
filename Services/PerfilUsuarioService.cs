@@ -29,14 +29,14 @@ namespace AtilsonCargoSpa.Services
         public const long MaxBytesFoto = 2 * 1024 * 1024;
         private readonly AtilsonContext _context;
         private readonly IWebHostEnvironment _env;
-        private readonly RegistroClientesService _correos;
+        private readonly EmailService _email;
         private readonly ILogger<PerfilUsuarioService> _logger;
 
-        public PerfilUsuarioService(AtilsonContext context, IWebHostEnvironment env, RegistroClientesService correos, ILogger<PerfilUsuarioService> logger)
+        public PerfilUsuarioService(AtilsonContext context, IWebHostEnvironment env, EmailService email, ILogger<PerfilUsuarioService> logger)
         {
             _context = context;
             _env = env;
-            _correos = correos;
+            _email = email;
             _logger = logger;
         }
 
@@ -172,35 +172,142 @@ namespace AtilsonCargoSpa.Services
 
         public async Task<(bool Ok, string Mensaje, string? Campo)> CambiarPasswordAsync(Usuario u, string? actual, string? nueva, string? confirmar)
         {
-            if (string.IsNullOrEmpty(actual)) return (false, "Escribe tu contraseña actual.", "PasswordActual");
-            if (!PasswordCorrecta(u, actual)) return (false, "La contraseña actual no es correcta.", "PasswordActual");
+            if (string.IsNullOrEmpty(actual))
+                return (false, "Escribe tu contraseña actual.", "PasswordActual");
+
             nueva ??= "";
             if (nueva.Length < 8 || !nueva.Any(char.IsLetter) || !nueva.Any(char.IsDigit))
-                return (false, "La nueva contraseña debe tener al menos 8 caracteres, con letras y números.", "PasswordNueva");
-            if (nueva == actual) return (false, "La nueva contraseña debe ser distinta de la actual.", "PasswordNueva");
-            if (nueva != confirmar) return (false, "La confirmación no coincide con la nueva contraseña.", "PasswordConfirmar");
+                return (false, "La nueva contraseña debe tener al menos 8 caracteres, incluyendo letras y números.", "PasswordNueva");
+            if (nueva.Length > 128 || System.Text.Encoding.UTF8.GetByteCount(nueva) > 72)
+                return (false, "La contraseña supera el máximo de 72 bytes. Intenta con una contraseña más corta.", "PasswordNueva");
+            if (nueva != confirmar)
+                return (false, "La confirmación no coincide con la nueva contraseña.", "PasswordConfirmar");
 
-            u.Password = BCrypt.Net.BCrypt.HashPassword(nueva);
-            var p = await ObtenerAsync(u.Id, crearSiFalta: true);
-            if (p != null) p.FechaCambioPassword = DateTime.Now;
-            await _context.SaveChangesAsync();
+            // No confiar en el objeto previamente cargado por Mi perfil, porque puede
+            // existir otra sesión o un administrador actualizando la misma cuenta.
+            // Consulta independiente sin tracking y actualización condicional atómica.
+            var vigente = await _context.Usuarios.AsNoTracking()
+                .Where(x => x.Id == u.Id && x.Activo == 1)
+                .Select(x => new { x.Id, x.Password, x.Correo, x.NombreCompleto, x.Rol })
+                .SingleOrDefaultAsync();
+            if (vigente == null)
+                return (false, "Tu cuenta ya no está habilitada. Contacta al administrador.", "PasswordActual");
+            if (!PasswordCorrecta(vigente.Password, actual))
+                return (false, "La contraseña actual no es correcta.", "PasswordActual");
+            if (PasswordCorrecta(vigente.Password, nueva))
+                return (false, "La contraseña nueva debe ser distinta de la actual.", "PasswordNueva");
 
-            // Aviso de seguridad: si no fue la persona, sabrá que debe pedir ayuda.
-            _correos.EncolarCorreo(u.Correo, "Cambiaste tu contraseña de Atilson Cargo", RegistroClientesService.Plantilla("Contraseña actualizada",
-                $"<p>Hola {WebUtility.HtmlEncode(u.NombreCompleto)},</p><p>La contraseña de tu cuenta se cambió el {DateTime.Now:dd-MM-yyyy} a las {DateTime.Now:HH:mm}.</p>" +
-                "<p>Si no fuiste tú, avísanos de inmediato respondiendo este correo.</p>",
-                encabezado: u.Rol == "Cliente" ? "ATILSON CARGO · PORTAL DE CLIENTES" : "ATILSON CARGO · EQUIPO"));
-            return (true, "Cambiamos tu contraseña. La próxima vez entra con la nueva.", null);
+            string hashNuevo = BCrypt.Net.BCrypt.HashPassword(nueva);
+            try
+            {
+                // ExecuteUpdateAsync actualiza directamente dbo.Usuarios, sin depender
+                // del ChangeTracker ni de la existencia de dbo.PerfilesUsuario.
+                // La condición protege contra cambios concurrentes de contraseña.
+                int filas = await _context.Usuarios
+                    .Where(x => x.Id == vigente.Id && x.Activo == 1 && x.Password == vigente.Password)
+                    .ExecuteUpdateAsync(set => set.SetProperty(x => x.Password, hashNuevo));
+                if (filas != 1)
+                {
+                    _logger.LogWarning("No se actualizó contraseña: hash cambiado por otra sesión o usuario inactivo. UsuarioId={Id}", vigente.Id);
+                    return (false, "La contraseña fue modificada por otra sesión. Vuelve a cargar Mi perfil e inténtalo nuevamente.", "PasswordActual");
+                }
+
+                // Verificar por una segunda lectura física de BD, NO por una entidad
+                // rastreada ni por filas afectadas únicamente.
+                string? guardado = await _context.Usuarios.AsNoTracking()
+                    .Where(x => x.Id == vigente.Id)
+                    .Select(x => x.Password)
+                    .SingleOrDefaultAsync();
+                if (string.IsNullOrWhiteSpace(guardado) || !PasswordCorrecta(guardado, nueva))
+                {
+                    _logger.LogError("ALERTA: hash de contraseña no verificable después de actualizar usuario {Id}. Revisar columna Usuarios.Password y BD.", vigente.Id);
+                    return (false, "No pudimos comprobar que la contraseña nueva quedara guardada. No cierres sesión y comunícate con el administrador.", "PasswordNueva");
+                }
+
+                // No modificar el Usuario rastreado aquí: ExecuteUpdate ya escribió
+                // la BD y marcarlo como modificado causaría otro UPDATE innecesario
+                // al guardar la fecha del perfil, con riesgo de pisar otra sesión.
+                _logger.LogInformation("Contraseña guardada y verificada por BCrypt. UsuarioId={Id}", vigente.Id);
+            }
+            catch (Exception ex) when (ex is DbUpdateException || ex is Microsoft.Data.SqlClient.SqlException
+                || ex is InvalidOperationException)
+            {
+                _logger.LogError(ex, "Error guardando contraseña de usuario {Id}. Revisar longitud real de dbo.Usuarios.Password y conexión SQL.", vigente.Id);
+                return (false, "No pudimos guardar la contraseña nueva. Tu contraseña anterior sigue vigente si la actualización no se completó. Contacta al administrador.", "PasswordNueva");
+            }
+
+            // El perfil auxiliar es opcional: una tabla/perfil faltante jamás debe
+            // bloquear el cambio exitoso en dbo.Usuarios.
+            try
+            {
+                var perfil = await ObtenerAsync(vigente.Id, crearSiFalta: false);
+                if (perfil != null)
+                {
+                    perfil.FechaCambioPassword = DateTime.Now;
+                    await _context.SaveChangesAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Contraseña guardada pero fecha del perfil no actualizada. UsuarioId={Id}", vigente.Id);
+            }
+
+            const string mensajeCambio = "Contraseña actualizada y verificada. Ya puedes entrar con la nueva.";
+            // Aviso automático al correo de LA PERSONA que acaba de cambiar su
+            // contraseña. No usar el correo del administrador ni del remitente SMTP.
+            // La prueba manual del correo usa el mismo servicio, así que intentamos
+            // directamente el envío sin condicionar la notificación a un diagnóstico
+            // previo que puede diferir de la configuración real del transportador.
+            string correoDestinatario = (vigente.Correo ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(correoDestinatario))
+            {
+                _logger.LogWarning("Cambio de contraseña guardado sin correo asociado. UsuarioId={Id}", vigente.Id);
+                return (true, mensajeCambio + " No se envió el aviso porque tu cuenta no tiene un correo registrado.", null);
+            }
+
+            if (string.Equals(_email.Modo, "Demo", StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning("Cambio de contraseña guardado sin aviso real: modo Demo. UsuarioId={Id}", vigente.Id);
+                return (true, mensajeCambio + " El aviso no fue enviado porque los correos están en modo demostración.", null);
+            }
+
+            try
+            {
+                string html = RegistroClientesService.Plantilla("Tu contraseña fue actualizada",
+                    $"<p>Hola {WebUtility.HtmlEncode(vigente.NombreCompleto)},</p>" +
+                    "<p>La contraseña de tu cuenta ATILSON fue modificada correctamente.</p>" +
+                    $"<p>Fecha del cambio: {DateTime.Now:dd/MM/yyyy HH:mm}.</p>" +
+                    "<p>Si no realizaste este cambio, contacta inmediatamente al administrador del sistema.</p>" +
+                    "<p>Por seguridad, este mensaje no incluye tu contraseña.</p>",
+                    encabezado: vigente.Rol == "Cliente"
+                        ? "ATILSON CARGO · PORTAL DE CLIENTES"
+                        : "ATILSON CARGO · EQUIPO");
+
+                await _email.EnviarCorreoAsync(correoDestinatario,
+                    "ATILSON CARGO | Tu contraseña fue modificada", html);
+                _logger.LogInformation("Aviso de cambio de contraseña aceptado por servicio de correo. UsuarioId={Id}, Destinatario={Destino}",
+                    vigente.Id, correoDestinatario);
+                return (true, mensajeCambio + " Enviamos el aviso de seguridad a " + correoDestinatario
+                    + ". Si no lo ves, revisa spam o correo no deseado.", null);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "No se pudo enviar aviso de cambio de contraseña. UsuarioId={Id}, Destinatario={Destino}",
+                    vigente.Id, correoDestinatario);
+                return (true, mensajeCambio + " No se pudo enviar el aviso a " + correoDestinatario
+                    + ". El cambio de contraseña sí quedó guardado.", null);
+            }
         }
 
-        private static bool PasswordCorrecta(Usuario u, string clave)
+        private static bool PasswordCorrecta(string? hash, string clave)
         {
-            if (string.IsNullOrEmpty(u.Password)) return false;
-            if (u.Password.StartsWith("$2"))
+            if (string.IsNullOrEmpty(hash)) return false;
+            if (hash.StartsWith("$2", StringComparison.Ordinal))
             {
-                try { return BCrypt.Net.BCrypt.Verify(clave, u.Password); } catch { return false; }
+                try { return BCrypt.Net.BCrypt.Verify(clave, hash); }
+                catch { return false; }
             }
-            return u.Password == clave; // usuario aún sin migrar a BCrypt (ver Login)
+            return hash == clave; // Compatibilidad con usuarios legacy, migración en Login.
         }
 
         /// <summary>Extensión según los primeros bytes (no según el nombre del archivo).</summary>

@@ -190,6 +190,10 @@ namespace AtilsonCargoSpa.Pages.Comercial
         // ==================== LISTAS PARA TABLAS ====================
         public IList<TarifasCliente> TarifasClientes { get; set; } = default!;
         public IList<TarifasMaritima> TarifasMaritimas { get; set; } = default!;
+        // Últimas observaciones de auditoría visibles junto a los precios del tarifario.
+        // Se cargan en una sola consulta para evitar peticiones por cada fila.
+        public Dictionary<int, HistorialCambiosComercial> UltimasNotasMaritimas { get; set; } = new();
+        public Dictionary<int, HistorialCambiosComercial> UltimasNotasRecargos { get; set; } = new();
         public IList<TarifasMaestra> TarifasMaestrasMaritimo { get; set; } = default!;
         [BindProperty] public TarifasMaestra NuevaTarifaMaritimoExtra { get; set; } = new();
 
@@ -248,13 +252,32 @@ namespace AtilsonCargoSpa.Pages.Comercial
                 foreach (var naviera in NavierasComparativo)
                 {
                     TarifasMaestra? match = null;
-                    if (m.PorNaviera.TryGetValue(naviera, out var conceptoBuscado))
+                    m.PorNaviera.TryGetValue(naviera, out var conceptoBuscado);
+                    string[] grupos = m.Label switch
                     {
-                        match = TarifasMaestrasMaritimo.FirstOrDefault(t =>
-                            t.IdNavieraNavigation != null &&
-                            t.IdNavieraNavigation.NombreNaviera == naviera &&
-                            t.Concepto == conceptoBuscado);
-                    }
+                        "Late Arrival — Dry" => new[] { "LATE_ARRIVAL_DRY", "LATE_ARRIVAL_GENERICO" },
+                        "Late Arrival — Reefer" => new[] { "LATE_ARRIVAL_REEFER", "LATE_ARRIVAL_GENERICO" },
+                        "Corrección de B/L (tarifa base)" => new[] { "CORRECCION_BL" },
+                        "Recargo por Cancelación de Reserva" => new[] { "CANCELACION" },
+                        _ => Array.Empty<string>()
+                    };
+                    var hoyComparativo = DateOnly.FromDateTime(DateTime.Today);
+                    var propias = TarifasMaestrasMaritimo.Where(t => t.IdNavieraNavigation != null
+                            && t.IdNavieraNavigation.NombreNaviera == naviera
+                            && t.EsActiva
+                            && (!t.FechaVigenciaDesde.HasValue || t.FechaVigenciaDesde.Value <= hoyComparativo)
+                            && (!t.FechaVigenciaHasta.HasValue || t.FechaVigenciaHasta.Value >= hoyComparativo))
+                        .ToList();
+                    // GrupoConcepto es la clave estable; los conceptos históricos
+                    // conservan el fallback por nombre exacto de naviera.
+                    match = propias
+                        .Where(t => grupos.Contains(t.GrupoConcepto ?? "") ||
+                            (!string.IsNullOrWhiteSpace(conceptoBuscado) &&
+                             t.Concepto.Equals(conceptoBuscado, StringComparison.OrdinalIgnoreCase)))
+                        .OrderBy(t => Array.IndexOf(grupos, t.GrupoConcepto ?? "") < 0 ? 100 : Array.IndexOf(grupos, t.GrupoConcepto ?? ""))
+                        .ThenByDescending(t => t.FechaVigenciaDesde)
+                        .ThenByDescending(t => t.Id)
+                        .FirstOrDefault();
                     fila.PorNaviera[naviera] = match;
                 }
                 return fila;
@@ -446,7 +469,9 @@ namespace AtilsonCargoSpa.Pages.Comercial
                 if (!conceptosDoc.Any(c => c.Contains(clave))) conceptosDoc.Add(nombre);
             }
             conceptosDoc = conceptosDoc.Distinct().OrderBy(c => c).ToList();
-            ListaConceptosDocumentales = new SelectList(conceptosDoc);
+            // 18-nov: el valor sigue siendo el nombre interno; el texto muestra el nombre nuevo
+            // (Servicio de embarque / Honorarios agente de aduana).
+            ListaConceptosDocumentales = new SelectList(conceptosDoc.Select(c => new { Valor = c, Texto = AtilsonCargoSpa.Helpers.ConceptosAgencia.EtiquetaTarifa(c) }), "Valor", "Texto");
             // Catálogos por clasificación para la pestaña "TARIFA PLANA": unen 2 fuentes, ambas
             // filtradas a solo activas (ya traídas arriba) —
             //   (1) lo que ya se vendió a algún cliente bajo esa clasificación (TarifasClientes), y
@@ -460,7 +485,7 @@ namespace AtilsonCargoSpa.Pages.Comercial
             ConceptosDocSerna = ventasDocumentales.Where(v => v.Clasificacion == "SERNAPESCA").Select(v => v.Concepto)
                 .Concat(costosDocumentales.Where(c => c.Clasificacion == "SERNAPESCA").Select(c => c.Concepto))
                 .Distinct().OrderBy(c => c).ToList();
-            // ISPS y SMS (acuerdo Marfrio, minuta oct-2026) siempre disponibles para marcar si
+            // ISPS y SMS (acuerdo Promar, minuta oct-2026) siempre disponibles para marcar si
             // van incluidos en la tarifa plana; DUS y honorarios quedan como opción a evaluar.
             // Finanzas los reconoce por nombre ("Seguridad de la Carga ISPS...", "Honorarios
             // Agencia de Aduanas", "Legalización / Emisión DUS").
@@ -602,11 +627,124 @@ namespace AtilsonCargoSpa.Pages.Comercial
                 .OrderBy(t => t.IdNavieraNavigation != null ? t.IdNavieraNavigation.NombreNaviera : "ZZZ")
                 .ThenBy(t => t.Concepto)
                 .ToListAsync();
+
+            // Observaciones del motivo de edición: consulta única, sin N+1 por tarifa.
+            // Conservar cada nota ligada a la entidad realmente editada.
+            var idsFlete = TarifasMaritimas.Select(t => t.Id).ToArray();
+            var idsRecargo = TarifasMaestrasMaritimo.Select(t => t.Id).ToArray();
+            if (idsFlete.Length > 0 || idsRecargo.Length > 0)
+            {
+                var notas = await _context.HistorialCambiosComercial.AsNoTracking()
+                    .Where(h => h.Comentario != "" && h.Comentario != "(Sin comentario)"
+                        && ((h.TipoEntidad == "Maritimo" && idsFlete.Contains(h.IdRegistro))
+                            || (h.TipoEntidad == "MaritimoExtra" && idsRecargo.Contains(h.IdRegistro))))
+                    .OrderByDescending(h => h.FechaCambio).ThenByDescending(h => h.Id)
+                    .ToListAsync();
+                UltimasNotasMaritimas = notas.Where(h => h.TipoEntidad == "Maritimo")
+                    .GroupBy(h => h.IdRegistro).ToDictionary(g => g.Key, g => g.First());
+                UltimasNotasRecargos = notas.Where(h => h.TipoEntidad == "MaritimoExtra")
+                    .GroupBy(h => h.IdRegistro).ToDictionary(g => g.Key, g => g.First());
+            }
             ConstruirComparativoRecargos();
             CountClientesActivas = TarifasClientes.Count(t => t.FechaFinVigencia.Date >= hoyDt);
             CountMaritimasActivas = TarifasMaritimas.Count;
             CountTerrestresActivas = TarifasTerrestres.Count;
             CountPorExpirar = TarifasClientes.Count(t => t.FechaFinVigencia.Date >= hoyDt && t.FechaFinVigencia.Date <= limiteExpiracionDt);
+            ConstruirAlertasVigencia();
+        }
+
+
+        // Alertas sobre fechas reales de vigencia. No modifica ni archiva tarifas;
+        // las vencidas permanecen visibles para que Comercial pueda renovarlas.
+        public sealed record AlertaVigenciaTarifa(string Seccion, string Descripcion, DateOnly Fecha, int DiasRestantes);
+        public List<AlertaVigenciaTarifa> AlertasVigencia { get; private set; } = new();
+        public int AlertasVencidas => AlertasVigencia.Count(x => x.DiasRestantes < 0);
+        public int Alertas7Dias => AlertasVigencia.Count(x => x.DiasRestantes >= 0 && x.DiasRestantes <= 7);
+        public int Alertas14Dias => AlertasVigencia.Count(x => x.DiasRestantes >= 8 && x.DiasRestantes <= 14);
+        public int Alertas30Dias => AlertasVigencia.Count(x => x.DiasRestantes >= 15 && x.DiasRestantes <= 30);
+
+        public int? DiasParaVencer(DateOnly? hasta) =>
+            hasta.HasValue ? hasta.Value.DayNumber - DateOnly.FromDateTime(DateTime.Today).DayNumber : null;
+        public int? DiasParaVencer(DateTime? hasta) =>
+            hasta.HasValue ? (hasta.Value.Date - DateTime.Today).Days : null;
+        public string ClaseVigencia(DateOnly? hasta)
+        {
+            int? dias = DiasParaVencer(hasta);
+            if (!dias.HasValue || dias > 30) return "";
+            return dias < 0 ? "estado-vencida" : dias <= 7 ? "estado-7" : dias <= 14 ? "estado-14" : "estado-30";
+        }
+        public string ClaseVigencia(DateTime? hasta) =>
+            ClaseVigencia(hasta.HasValue ? DateOnly.FromDateTime(hasta.Value) : null);
+        public string EtiquetaVigencia(DateOnly? hasta)
+        {
+            int? dias = DiasParaVencer(hasta);
+            if (!dias.HasValue) return "";
+            if (dias < 0) return $"Vencida hace {-dias.Value} día(s)";
+            if (dias == 0) return "Vence hoy";
+            if (dias > 30) return "";
+            return $"Vence en {dias.Value} día(s)";
+        }
+        public string EtiquetaVigencia(DateTime? hasta) =>
+            EtiquetaVigencia(hasta.HasValue ? DateOnly.FromDateTime(hasta.Value) : null);
+
+        // Ambos cargos son condiciones de la naviera y no del trayecto POL/POD.
+        // Se incluyen todas sus variantes por equipo, ventana del ETD y vigencia;
+        // el motor de Operaciones sigue resolviendo el importe correspondiente.
+        public List<TarifasMaestra> RecargosGeneralesNaviera(int idNaviera) =>
+            TarifasMaestrasMaritimo
+                .Where(t => t.EsActiva && t.Categoria == "Marítimo" &&
+                    (t.IdNaviera == idNaviera || t.IdNaviera == null) &&
+                    (RecargoMaritimoCompatible(t, true, true) || RecargoMaritimoCompatible(t, true, false)
+                     || RecargoMaritimoCompatible(t, false, true) || RecargoMaritimoCompatible(t, false, false)))
+                .OrderBy(t => OrdenRecargoMaritimo(t))
+                .ThenBy(t => t.TipoContenedor)
+                .ThenBy(t => t.HorasDesdeEvento ?? int.MinValue)
+                .ThenByDescending(t => t.FechaVigenciaDesde)
+                .ToList();
+
+        public string NombreRecargoGeneral(TarifasMaestra t) =>
+            (RecargoMaritimoCompatible(t, true, true) || RecargoMaritimoCompatible(t, true, false))
+                ? "Corrección de B/L" : "Late Arrival";
+
+        private void ConstruirAlertasVigencia()
+        {
+            var hoy = DateOnly.FromDateTime(DateTime.Today);
+            var alertas = new List<AlertaVigenciaTarifa>();
+            void Agregar(string seccion, string nombre, DateOnly? fecha)
+            {
+                if (!fecha.HasValue) return;
+                int dias = fecha.Value.DayNumber - hoy.DayNumber;
+                if (dias <= 30)
+                    alertas.Add(new AlertaVigenciaTarifa(seccion, nombre, fecha.Value, dias));
+            }
+            void AgregarFecha(string seccion, string nombre, DateTime? fecha) =>
+                Agregar(seccion, nombre, fecha.HasValue ? DateOnly.FromDateTime(fecha.Value) : null);
+
+            foreach (var t in TarifasMaritimas)
+                Agregar("Proveedor · Marítimo", $"{t.IdNavieraNavigation?.NombreNaviera ?? "Naviera"} · {t.Pol} → {t.Pod} · {t.Equipamiento}", t.FechaFinVigencia);
+            foreach (var t in TarifasMaestrasMaritimo)
+                Agregar("Proveedor · Marítimo / Otros", $"{t.IdNavieraNavigation?.NombreNaviera ?? "Todas las navieras"} · {t.Concepto}", t.FechaVigenciaHasta);
+            foreach (var t in TarifasTerrestres)
+                Agregar("Proveedor · Terrestre", $"{t.IdProveedorNavigation?.NombreProveedor ?? "Transportista"} · {t.NombreTramo ?? "Tramo"}", t.FechaFinVigencia);
+            foreach (var t in TarifasMaestrasDocumentales)
+                Agregar("Proveedor · Documental", t.Concepto, t.FechaVigenciaHasta);
+            foreach (var t in TarifasMaestrasCourier)
+                Agregar("Proveedor · Courier", t.Concepto, t.FechaVigenciaHasta);
+            foreach (var t in CostosAgencias)
+                AgregarFecha("Proveedor · Agencia", t.Concepto, t.FechaFinVigencia);
+            foreach (var t in TarifasGate)
+                AgregarFecha("Proveedor · Gate", $"Tarifa Gate #{t.Id}", t.FechaFinVigencia);
+            foreach (var t in TarifasAlmacenamientos)
+                AgregarFecha("Proveedor · Almacenamiento", $"Almacenamiento #{t.Id}", t.FechaFinVigencia);
+            foreach (var t in PanelCollectNaviera.Tarifas)
+                AgregarFecha("Proveedor · Collect", $"Collect naviera #{t.Id} · {t.Pol} → {t.Pod}", t.FechaFinVigencia);
+            foreach (var t in PanelCollectCliente.Tarifas)
+                AgregarFecha("Cliente · Collect", $"Collect cliente #{t.Id} · {t.Pol} → {t.Pod}", t.FechaFinVigencia);
+            foreach (var t in TarifasClientes)
+                AgregarFecha("Cliente · Tarifas", $"{t.IdClienteNavigation?.RazonSocial ?? "Cliente"} · {t.Concepto ?? t.GrupoCobro}", t.FechaFinVigencia);
+            AlertasVigencia = alertas.OrderBy(x => x.DiasRestantes < 0 ? 0 : 1)
+                .ThenBy(x => x.DiasRestantes < 0 ? -x.DiasRestantes : x.DiasRestantes)
+                .ThenBy(x => x.Seccion).ThenBy(x => x.Descripcion).ToList();
         }
 
         private void RegistrarHistorialComercial(string tipoEntidad, int idRegistro, string campo, object? valorAnterior, object? valorNuevo, string? comentario)
@@ -626,12 +764,31 @@ namespace AtilsonCargoSpa.Pages.Comercial
 
         public async Task<IActionResult> OnGetHistorialAsync(string tipoEntidad, int idRegistro)
         {
-            var historial = await _context.HistorialCambiosComercial
+            if (idRegistro <= 0 || !CamposEditablesTarifa.ContainsKey(tipoEntidad)) return NotFound();
+            var historial = await _context.HistorialCambiosComercial.AsNoTracking()
                 .Where(h => h.TipoEntidad == tipoEntidad && h.IdRegistro == idRegistro)
                 .OrderByDescending(h => h.FechaCambio)
-                .Select(h => new { h.Usuario, Fecha = h.FechaCambio.ToString("dd/MM/yyyy HH:mm"), h.Campo, h.ValorAnterior, h.ValorNuevo, h.Comentario })
+                .Select(h => new { h.Usuario, Fecha = h.FechaCambio.ToString("dd/MM/yyyy HH:mm"),
+                    h.Campo, h.ValorAnterior, h.ValorNuevo, h.Comentario })
                 .ToListAsync();
-            return new JsonResult(historial);
+            if (historial.Count > 0) return new JsonResult(historial);
+
+            // Nunca inventar autor ni fecha para tarifas anteriores a la auditoría.
+            var registro = await BuscarTarifaFilaAsync(tipoEntidad, idRegistro);
+            if (registro == null) return NotFound();
+            string? autor = registro.GetType().GetProperty("UsuarioCreador")?.GetValue(registro)?.ToString();
+            var fecha = registro.GetType().GetProperty("FechaCreacion")?.GetValue(registro);
+            string textoFecha = fecha is DateTime d && d.Year >= 2000
+                ? d.ToString("dd/MM/yyyy HH:mm") : "Fecha de creación no registrada";
+            return new JsonResult(new[]
+            {
+                new {
+                    Usuario = string.IsNullOrWhiteSpace(autor) ? "Autor no registrado" : autor,
+                    Fecha = textoFecha, Campo = "Registro histórico",
+                    ValorAnterior = (string?)null, ValorNuevo = (string?)null,
+                    Comentario = "Sin cambios auditados. Se muestra solo la información conservada en la base de datos."
+                }
+            });
         }
 
 
@@ -640,11 +797,11 @@ namespace AtilsonCargoSpa.Pages.Comercial
         // en HistorialCambiosComercial, con usuario, fecha y motivo obligatorio.
         private static readonly Dictionary<string, string[]> CamposEditablesTarifa = new(StringComparer.OrdinalIgnoreCase)
         {
-            ["Maritimo"] = new[] { "TarifaUsd", "RebateUsd", "Pol", "Pod", "Equipamiento", "DiasLibresOrigen", "DiasLibresDestino", "FechaInicioVigencia", "FechaFinVigencia", "Comentarios" },
+            ["Maritimo"] = new[] { "TarifaUsd", "Pol", "Pod", "Equipamiento", "DiasLibresOrigen", "DiasLibresDestino", "TipoDiasLibresDestino", "FechaInicioVigencia", "FechaFinVigencia", "Comentarios" },
             ["Terrestre"] = new[] { "ValorNeto", "NombreTramo", "Comentarios", "HorasLibresPlanta", "HorasLibresPuerto", "FechaInicioVigencia", "FechaFinVigencia" },
             ["Documental"] = new[] { "Concepto", "ValorNeto", "Moneda", "AplicaIva", "FechaInicioVigencia", "FechaFinVigencia", "Clasificacion", "Comentarios" },
             ["MaritimoExtra"] = new[] { "Concepto", "Codigo", "ValorNeto", "Moneda", "AplicaIva", "TipoContenedor", "Unidad", "CondicionAplicacion", "EventoReferencia", "HorasDesdeEvento", "HorasHastaEvento", "FechaVigenciaDesde", "FechaVigenciaHasta", "GrupoConcepto" },
-            ["Courier"] = new[] { "Concepto", "ValorNeto", "Moneda", "AplicaIva", "FechaVigenciaDesde", "FechaVigenciaHasta" },
+            ["Courier"] = new[] { "Concepto", "Clasificacion", "Codigo", "ValorNeto", "Moneda", "AplicaIva", "FechaVigenciaDesde", "FechaVigenciaHasta" },
             ["Cliente"] = new[] { "Concepto", "PrecioPactado", "Moneda", "AplicaIva", "TipoContenedor", "FechaInicioVigencia", "FechaFinVigencia", "EsServicioGratuito", "Comentarios", "RebateUsd" },
             ["Gate"] = new[] { "ValorNeto", "Moneda", "TipoContenedor", "TipoMovimiento", "FechaInicioVigencia", "FechaFinVigencia" },
             ["Almacenamiento"] = new[] { "TarifaBase", "TarifaConexionReefer", "DiasLibres", "Moneda", "AplicaIva", "Comentarios", "FechaInicioVigencia", "FechaFinVigencia" },
@@ -660,7 +817,8 @@ namespace AtilsonCargoSpa.Pages.Comercial
             "Maritimo" => await _context.TarifasMaritimas.FindAsync(id),
             "Terrestre" => await _context.Tarifasterrestres.FindAsync(id),
             "Documental" => await _context.TarifasDocumentales.FindAsync(id),
-            "MaritimoExtra" or "Courier" => await _context.TarifasMaestras.FindAsync(id),
+            "MaritimoExtra" => await _context.TarifasMaestras.FirstOrDefaultAsync(t => t.Id == id && t.Categoria == "Marítimo"),
+            "Courier" => await _context.TarifasMaestras.FirstOrDefaultAsync(t => t.Id == id && t.Categoria == "Courier"),
             "Cliente" => await _context.TarifasClientes.FindAsync(id),
             "Gate" => await _context.TarifasGate.FindAsync(id),
             "Almacenamiento" => await _context.TarifasAlmacenamientos.FindAsync(id),
@@ -668,6 +826,205 @@ namespace AtilsonCargoSpa.Pages.Comercial
             "TarifaBl" => await _context.TarifasBl.FindAsync(id),
             "Collect" => await _context.TarifasCollect.FindAsync(id),
             _ => null
+        };
+
+        // No usar una plantilla universal de campos para ventas de categorías distintas.
+        // Dry Prepaid no debe abrir controles de rebate Collect ni de certificados.
+        private static string[] CamposDeRegistro(string tipoEntidad, object entidad)
+        {
+            if (tipoEntidad.Equals("Cliente", StringComparison.OrdinalIgnoreCase) && entidad is TarifasCliente venta)
+            {
+                string grupo = (venta.GrupoCobro ?? "").Trim().ToUpperInvariant();
+                return grupo switch
+                {
+                    "MARÍTIMO" or "MARITIMO" => new[] { "PrecioPactado", "Moneda", "Pol", "Pod",
+                        "TipoContenedor", "DiasLibresOrigen", "DiasLibresDestino", "TipoDiasLibresDestino",
+                        "ValorBL", "ProfitHandling", "FechaInicioVigencia", "FechaFinVigencia", "Comentarios" },
+                    "TERRESTRE" or "TRANSPORTE" => new[] { "PrecioPactado", "Moneda", "AplicaIva", "Pol",
+                        "ZonaPlanta", "Pod", "TipoContenedor", "FechaInicioVigencia", "FechaFinVigencia", "Comentarios" },
+                    "DOCUMENTAL" => new[] { "Concepto", "Clasificacion", "PrecioPactado", "Moneda",
+                        "AplicaIva", "EsServicioGratuito", "FechaInicioVigencia", "FechaFinVigencia", "Comentarios" },
+                    _ => new[] { "Concepto", "PrecioPactado", "Moneda", "AplicaIva", "TipoContenedor",
+                        "FechaInicioVigencia", "FechaFinVigencia", "Comentarios" }
+                };
+            }
+            if (tipoEntidad.Equals("Maritimo", StringComparison.OrdinalIgnoreCase) && entidad is TarifasMaritima mar)
+            {
+                // El rebate es específico del acuerdo Collect; no aparece en un costo
+                // Dry/Prepaid que no lo utiliza, pero sigue editable cuando existe.
+                var campos = CamposEditablesTarifa["Maritimo"];
+                return mar.RebateUsd.HasValue ? campos.Concat(new[] { "RebateUsd" }).ToArray() : campos;
+            }
+            return CamposEditablesTarifa[tipoEntidad];
+        }
+
+        /// <summary>Recargos en Marítimo > Otros, origen único para la presentación de tarifas.</summary>
+        // Para mostrar tarifas base se toma exclusivamente el catálogo de Otros.
+        // Si existen tramos o condiciones distintos no se muestra un monto único
+        // que pueda inducir a facturar el recargo equivocado.
+        private static bool RecargoMaritimoCompatible(TarifasMaestra t, bool correccionBl, bool reefer)
+        {
+            string grupo = (t.GrupoConcepto ?? "").Trim().ToUpperInvariant();
+            string concepto = (t.Concepto ?? "").Trim().ToUpperInvariant();
+            string tipo = (t.TipoContenedor ?? "").Trim().ToUpperInvariant();
+            // Recargos históricos pueden tener GrupoConcepto vacío o errado.
+            // Reconocer por nombre también; nunca mezclar servicios especiales
+            // (manifiestos, matriz o carga argentina) con la corrección B/L general.
+            bool esEspecial = concepto.Contains("MANIFIESTO")
+                || concepto.Contains("MATRIZ") || concepto.Contains("ARGENTIN");
+            bool nombreCorreccion = AtilsonCargoSpa.Helpers.CorreccionBlHelper.EsConceptoCorreccionBl(concepto);
+            bool corresponde = correccionBl
+                ? !esEspecial && (grupo == "CORRECCION_BL" || nombreCorreccion)
+                : grupo is "LATE_ARRIVAL_GENERICO"
+                  || (reefer && grupo == "LATE_ARRIVAL_REEFER")
+                  || (!reefer && grupo == "LATE_ARRIVAL_DRY")
+                  || ((grupo.Length == 0 || grupo == "OTRO") && !concepto.Contains("EXTRA") && !concepto.Contains("ELAR")
+                      && ((concepto.Contains("LATE") && concepto.Contains("ARRIVAL")) ||
+                          (concepto.Contains("PRESENTACI") && concepto.Contains("TARD"))));
+            if (!corresponde) return false;
+            // Algunos registros históricos se crearon sin GrupoConcepto y distinguen
+            // Dry/Reefer solo por el nombre. No ofrecer un precio de otro equipo.
+            if (!correccionBl && grupo.Length == 0)
+            {
+                bool nombreRf = concepto.Contains("REEFER") || concepto.Contains("REFRIG") || concepto.Contains(" RF ");
+                bool nombreDry = concepto.Contains("DRY") || concepto.Contains("SECO");
+                if (nombreRf && !reefer) return false;
+                if (nombreDry && reefer) return false;
+            }
+            return tipo.Length == 0 || tipo == "ALL" || tipo == "TODOS"
+                || (reefer ? tipo.Contains("RF") || tipo.Contains("REEFER") || tipo.Contains("REFRIG")
+                           : tipo.Contains("DRY") || tipo.Contains("SECO"));
+        }
+
+        // Fuente única: Comercial > Proveedores > Marítimo > Otros.
+        // No se usa CostoLateArrival ni CostoCorrectorBL del flete para la
+        // cotización visible: esas columnas quedan como legado histórico.
+        public List<TarifasMaestra> RecargosVigentesMaritimo(TarifasMaritima flete, bool correccionBl)
+        {
+            // El flete puede iniciar en el futuro: aplicar la tarifa de Otros
+            // correspondiente a esa fecha, no solo a la fecha del equipo.
+            var hoy = DateOnly.FromDateTime(DateTime.Today);
+            if (flete.FechaInicioVigencia > hoy) hoy = flete.FechaInicioVigencia;
+            string equipo = (flete.Equipamiento ?? "").ToUpperInvariant();
+            bool reefer = equipo.Contains("RF") || equipo.Contains("REEFER") || equipo.Contains("RH");
+            var candidatas = TarifasMaestrasMaritimo
+                .Where(t => t.EsActiva && t.Categoria == "Marítimo"
+                    && (t.IdNaviera == flete.IdNaviera || t.IdNaviera == null)
+                    && (!t.FechaVigenciaDesde.HasValue || t.FechaVigenciaDesde.Value <= hoy)
+                    && (!t.FechaVigenciaHasta.HasValue || t.FechaVigenciaHasta.Value >= hoy)
+                    && RecargoMaritimoCompatible(t, correccionBl, reefer))
+                .ToList();
+
+            // Una tarifa propia de naviera prevalece sobre la genérica.
+            if (candidatas.Any(t => t.IdNaviera == flete.IdNaviera))
+                candidatas = candidatas.Where(t => t.IdNaviera == flete.IdNaviera).ToList();
+
+            // Para Late Arrival se prefiere el equipo específico antes del general;
+            // se conservan todos los tramos de tiempo de igual prioridad.
+            if (!correccionBl)
+            {
+                string grupoEspecifico = reefer ? "LATE_ARRIVAL_REEFER" : "LATE_ARRIVAL_DRY";
+                bool EsEspecifica(TarifasMaestra t) =>
+                    t.GrupoConcepto == grupoEspecifico ||
+                    (!string.IsNullOrWhiteSpace(t.TipoContenedor) &&
+                     !t.TipoContenedor.Equals("All", StringComparison.OrdinalIgnoreCase)) ||
+                    (string.IsNullOrWhiteSpace(t.GrupoConcepto) &&
+                     (reefer ? (t.Concepto ?? "").Contains("REEFER", StringComparison.OrdinalIgnoreCase) :
+                               (t.Concepto ?? "").Contains("DRY", StringComparison.OrdinalIgnoreCase)));
+                if (candidatas.Any(EsEspecifica))
+                    candidatas = candidatas.Where(EsEspecifica).ToList();
+            }
+            return candidatas
+                .OrderBy(t => t.HorasDesdeEvento ?? int.MinValue)
+                .ThenBy(t => t.HorasHastaEvento ?? int.MaxValue)
+                .ThenByDescending(t => t.FechaVigenciaDesde)
+                .ThenByDescending(t => t.Id)
+                .ToList();
+        }
+
+        public TarifasMaestra? RecargoVisibleMaritimo(TarifasMaritima flete, bool correccionBl)
+            => RecargosVigentesMaritimo(flete, correccionBl).FirstOrDefault();
+
+        // El resumen de la tarifa presenta el tramo sin inventar su vigencia temporal.
+        public string EtiquetaTramoRecargo(TarifasMaestra recargo)
+        {
+            int? desde = recargo.HorasDesdeEvento, hasta = recargo.HorasHastaEvento;
+            if (string.Equals(recargo.EventoReferencia, "ETD", StringComparison.OrdinalIgnoreCase)
+                && (desde.HasValue || hasta.HasValue))
+            {
+                if (desde == -48 && hasta == 0) return "48 h antes del ETD (hasta el zarpe)";
+                if (!desde.HasValue && hasta == -48) return "Más de 48 h antes del ETD";
+                if (desde == 0 && hasta == 48) return "Primeras 48 h después del ETD";
+                if (desde == 48 && !hasta.HasValue) return "Desde 48 h después del ETD";
+                string origen = desde.HasValue ? (desde.Value > 0 ? "+" : "") + desde.Value : "sin límite";
+                string final = hasta.HasValue ? (hasta.Value > 0 ? "+" : "") + hasta.Value : "sin límite";
+                return $"Respecto del ETD: {origen} h a {final} h (hasta excluyente)";
+            }
+            string texto = string.IsNullOrWhiteSpace(recargo.CondicionAplicacion)
+                ? recargo.Concepto : recargo.CondicionAplicacion!;
+            // La condición histórica se conserva textual, pero no se presenta como
+            // un tramo horario numérico configurado cuando aún falta esa definición.
+            bool necesitaHorario = (texto.Contains("ETD", StringComparison.OrdinalIgnoreCase)
+                || texto.Contains("ZARPE", StringComparison.OrdinalIgnoreCase))
+                && System.Text.RegularExpressions.Regex.IsMatch(texto, @"\b\d+\s*(H|HRS|HORAS)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return necesitaHorario ? "Condición informativa (sin tramo calculable): " + texto : texto;
+        }
+
+        // Reglas por evento explícitas: −48 = 48h ANTES del ETD,
+        // +48 = 48h DESPUÉS. Sin límite = null. "Hasta" excluyente.
+        private static string? ValidarVentanaRecargo(TarifasMaestra recargo)
+        {
+            bool tieneHoras = recargo.HorasDesdeEvento.HasValue || recargo.HorasHastaEvento.HasValue;
+            if (tieneHoras && !string.Equals(recargo.EventoReferencia, "ETD", StringComparison.OrdinalIgnoreCase))
+                return "Para utilizar horas, selecciona ETD como evento de referencia.";
+            if (recargo.HorasDesdeEvento.HasValue && recargo.HorasHastaEvento.HasValue &&
+                recargo.HorasDesdeEvento.Value >= recargo.HorasHastaEvento.Value)
+                return "La hora inicial debe ser menor que la final; por ejemplo, 0 a 48 o 48 a sin límite.";
+            if (recargo.FechaVigenciaDesde.HasValue && recargo.FechaVigenciaHasta.HasValue &&
+                recargo.FechaVigenciaDesde.Value > recargo.FechaVigenciaHasta.Value)
+                return "La fecha de vigencia final debe ser igual o posterior al inicio.";
+            return null;
+        }
+
+        // Orden fijo y legible en Proveedores > Marítimo > Otros. Se respeta
+        // GrupoConcepto cuando existe, con compatibilidad por nombre histórico.
+        // Un recargo no categorizado queda en "Otros", nunca se reclasifica en BD.
+        public int OrdenRecargoMaritimo(TarifasMaestra tarifa)
+        {
+            string grupo = (tarifa.GrupoConcepto ?? "").Trim().ToUpperInvariant();
+            string concepto = (tarifa.Concepto ?? "").Trim().ToUpperInvariant()
+                .Replace("Ó", "O").Replace("Í", "I").Replace("É", "E")
+                .Replace("Á", "A").Replace("Ú", "U");
+            if (grupo == "EXTRA_LATE_ARRIVAL" || concepto.Contains("EXTRA LATE")
+                || concepto.Contains("EXTRA-LATE") || concepto.StartsWith("ELAR"))
+                return 1;
+            if (grupo.StartsWith("LATE_ARRIVAL", StringComparison.OrdinalIgnoreCase)
+                || concepto.Contains("LATE ARRIVAL") || concepto.Contains("LATE-ARRIVAL")
+                || concepto.Contains("PRESENTACION TARDIA"))
+                return 0;
+            if (grupo == "ROLEO" || concepto.Contains("ROLEO") || concepto.Contains("ROLLOVER")
+                || concepto.Contains("ROLL OVER"))
+                return 2;
+            if (grupo == "CANCELACION" || (concepto.Contains("CANCELA")
+                && (concepto.Contains("BOOKING") || concepto.Contains("RESERVA"))))
+                return 3;
+            if (grupo == "NO_SHOW" || concepto.Contains("NO SHOW") || concepto.Contains("NO-SHOW"))
+                return 4;
+            if (grupo == "CORRECCION_BL"
+                || AtilsonCargoSpa.Helpers.CorreccionBlHelper.EsConceptoCorreccionBl(tarifa.Concepto))
+                return 5;
+            return 99;
+        }
+
+        public string NombreGrupoRecargoMaritimo(int orden) => orden switch
+        {
+            0 => "Late Arrival",
+            1 => "Extra Late Arrival",
+            2 => "Roleo",
+            3 => "Cancelación",
+            4 => "No Show",
+            5 => "Corrección de B/L",
+            _ => "Otros conceptos y servicios especiales"
         };
 
         private static string FormatoTarifaFila(object? valor) => valor switch
@@ -682,9 +1039,10 @@ namespace AtilsonCargoSpa.Pages.Comercial
 
         public async Task<IActionResult> OnGetFilaTarifaAsync(string tipoEntidad, int idRegistro)
         {
-            if (idRegistro <= 0 || !CamposEditablesTarifa.TryGetValue(tipoEntidad, out var nombres)) return NotFound();
+            if (idRegistro <= 0 || !CamposEditablesTarifa.ContainsKey(tipoEntidad)) return NotFound();
             var entidad = await BuscarTarifaFilaAsync(tipoEntidad, idRegistro);
             if (entidad == null) return NotFound();
+            var nombres = CamposDeRegistro(tipoEntidad, entidad);
             var campos = nombres.Select(nombre =>
             {
                 var prop = entidad.GetType().GetProperty(nombre);
@@ -700,13 +1058,14 @@ namespace AtilsonCargoSpa.Pages.Comercial
 
         public async Task<IActionResult> OnPostGuardarFilaTarifaAsync(string tipoEntidad, int idRegistro, string? motivo)
         {
-            if (idRegistro <= 0 || !CamposEditablesTarifa.TryGetValue(tipoEntidad, out var nombres))
+            if (idRegistro <= 0 || !CamposEditablesTarifa.ContainsKey(tipoEntidad))
                 return BadRequest("Tipo de tarifa no reconocido.");
             if (string.IsNullOrWhiteSpace(motivo) || motivo.Trim().Length < 4)
                 return BadRequest("Indica el motivo del cambio (mínimo cuatro caracteres).");
 
             var entidad = await BuscarTarifaFilaAsync(tipoEntidad, idRegistro);
             if (entidad == null) return NotFound();
+            var nombres = CamposDeRegistro(tipoEntidad, entidad);
             var cambios = new List<(System.Reflection.PropertyInfo Propiedad, object? Antes, object? Despues)>();
             foreach (var nombre in nombres)
             {
@@ -761,6 +1120,8 @@ namespace AtilsonCargoSpa.Pages.Comercial
 
                 if (nombre == "Moneda" && nuevo is string moneda && moneda is not ("USD" or "CLP"))
                     return BadRequest("La moneda debe ser USD o CLP.");
+                // 18-nov: tipo de días libres en destino (Demurrage / Detention / Combinado).
+                if (nombre == "TipoDiasLibresDestino") nuevo = AtilsonCargoSpa.Helpers.DiasLibresHelper.Normalizar(raw);
 
                 var anterior = prop.GetValue(entidad);
                 // Fechas: el control <input type=date> no transmite hora; no convertir
@@ -775,7 +1136,15 @@ namespace AtilsonCargoSpa.Pages.Comercial
                 decimal neto = cambios.FirstOrDefault(x => x.Propiedad.Name == "TarifaNetaUsd").Despues is decimal n ? n : collect.TarifaNetaUsd;
                 if (neto > publico) return BadRequest("La tarifa neta no puede superar la tarifa pública.");
             }
-            if (cambios.Count == 0) return RedirectToPage("./Index");
+            if (cambios.Count == 0)
+            {
+                // Una nota sin variación monetaria también debe ser recuperable:
+                // se registra como observación, sin tocar la tarifa.
+                RegistrarHistorialComercial(tipoEntidad, idRegistro, "Observación", null, null, motivo);
+                await _context.SaveChangesAsync();
+                TempData["SuccessMsg"] = "Observación registrada en el historial de la tarifa.";
+                return RedirectToPage("./Index");
+            }
 
             // nov-2026: si se cambia el POL o el POD (marítimo o Collect), no pueden ser del mismo país.
             if ((tipoEntidad == "Maritimo" || tipoEntidad == "Collect") && cambios.Any(x => x.Propiedad.Name == "Pol" || x.Propiedad.Name == "Pod"))
@@ -799,6 +1168,12 @@ namespace AtilsonCargoSpa.Pages.Comercial
             }
             if (entidad is TarifasCliente venta && venta.EsServicioGratuito && venta.PrecioPactado != 0)
                 return BadRequest("Una tarifa gratuita debe tener precio 0.");
+
+            if (tipoEntidad == "MaritimoExtra" && entidad is TarifasMaestra recargoEditado)
+            {
+                string? errorVentana = ValidarVentanaRecargo(recargoEditado);
+                if (errorVentana != null) return BadRequest(errorVentana);
+            }
 
             if (entidad is TarifaBl bl)
             {
@@ -864,6 +1239,10 @@ namespace AtilsonCargoSpa.Pages.Comercial
             if (TryParseMonto(Request.Form["NuevaTarifaBl.ValorNeto"], out var valorInv))
                 NuevaTarifaBl.ValorNeto = valorInv;
             _context.TarifasBl.Add(NuevaTarifaBl);
+            await _context.SaveChangesAsync();
+            RegistrarHistorialComercial("TarifaBl", NuevaTarifaBl.Id, "Creación", null,
+                $"{NuevaTarifaBl.TipoEmision} · {NuevaTarifaBl.Moneda} {NuevaTarifaBl.ValorNeto:0.##}",
+                "Alta de tarifa de emisión de B/L desde Comercial");
             await _context.SaveChangesAsync();
             await ResincronizarPendientesAsync("Marítimo");
             return RedirectToPage("./Index");
@@ -1055,9 +1434,9 @@ namespace AtilsonCargoSpa.Pages.Comercial
                 tarifaExistente.UsuarioModificador = User.Identity?.Name ?? "Comercial";
 
                 if (valorAnterior != tarifaExistente.TarifaUsd)
-                    RegistrarHistorialComercial("Maritimo", tarifaExistente.Id, "Flete Base", $"USD {valorAnterior:N2}", $"USD {tarifaExistente.TarifaUsd:N2}", ComentarioAuditoria);
+                    RegistrarHistorialComercial("Maritimo", tarifaExistente.Id, "Flete Base", $"USD {AtilsonCargoSpa.FormatoMonto.N2(valorAnterior)}", $"USD {AtilsonCargoSpa.FormatoMonto.N2(tarifaExistente.TarifaUsd)}", ComentarioAuditoria);
                 if (rebateAnterior != tarifaExistente.RebateUsd)
-                    RegistrarHistorialComercial("Maritimo", tarifaExistente.Id, "Rebate", rebateAnterior.HasValue ? $"USD {rebateAnterior:N2}" : "—", tarifaExistente.RebateUsd.HasValue ? $"USD {tarifaExistente.RebateUsd:N2}" : "—", ComentarioAuditoria);
+                    RegistrarHistorialComercial("Maritimo", tarifaExistente.Id, "Rebate", rebateAnterior.HasValue ? $"USD {AtilsonCargoSpa.FormatoMonto.N2(rebateAnterior)}" : "—", tarifaExistente.RebateUsd.HasValue ? $"USD {AtilsonCargoSpa.FormatoMonto.N2(tarifaExistente.RebateUsd)}" : "—", ComentarioAuditoria);
                 if (inicioAnterior != tarifaExistente.FechaInicioVigencia)
                     RegistrarHistorialComercial("Maritimo", tarifaExistente.Id, "Vigente desde", inicioAnterior.ToString("dd/MM/yyyy"), tarifaExistente.FechaInicioVigencia.ToString("dd/MM/yyyy"), ComentarioAuditoria);
                 if (finAnterior != tarifaExistente.FechaFinVigencia)
@@ -1081,7 +1460,7 @@ namespace AtilsonCargoSpa.Pages.Comercial
                 tarifaCliente.RebateUsd = rebateUsd;
                 if (rebateAnterior != rebateUsd)
                     RegistrarHistorialComercial("Cliente", tarifaCliente.Id, "Rebate USD",
-                        rebateAnterior?.ToString("N2") ?? "—", rebateUsd?.ToString("N2") ?? "—",
+                        rebateAnterior?.MontoFmt("N2") ?? "—", rebateUsd?.MontoFmt("N2") ?? "—",
                         "Ajuste de rebate de venta Collect"); 
                 tarifaCliente.FechaModificacion = DateTime.Now;
                 tarifaCliente.UsuarioModificador = User.Identity?.Name ?? "Comercial";
@@ -1119,6 +1498,10 @@ namespace AtilsonCargoSpa.Pages.Comercial
             PrepararVentaCliente(NuevaVentaAlmacenamiento, "Almacenamiento", nameof(NuevaVentaAlmacenamiento), "SERVICIO DE ALMACENAJE");
             _context.TarifasClientes.Add(NuevaVentaAlmacenamiento);
             await _context.SaveChangesAsync();
+            RegistrarHistorialComercial("Cliente", NuevaVentaAlmacenamiento.Id, "Creación", null,
+                $"{NuevaVentaAlmacenamiento.Moneda} {NuevaVentaAlmacenamiento.PrecioPactado:0.##} · Almacenamiento",
+                "Alta de venta de almacenamiento desde Comercial");
+            await _context.SaveChangesAsync();
             await ResincronizarPendientesAsync("Almacenamiento");
             return RedirectToPage("./Index");
         }
@@ -1138,12 +1521,22 @@ namespace AtilsonCargoSpa.Pages.Comercial
             var prop = NuevaVentaMaritima.GetType().GetProperty("PlacPlug");
             if (prop != null && TryParseMonto(Request.Form["PlacPlug_Venta"], out decimal plugVal)) prop.SetValue(NuevaVentaMaritima, plugVal);
             NuevaVentaMaritima.AplicaIva = false; // flete marítimo: siempre exento (nov-2026)
+            NuevaVentaMaritima.TipoDiasLibresDestino = AtilsonCargoSpa.Helpers.DiasLibresHelper.Normalizar(NuevaVentaMaritima.TipoDiasLibresDestino);
+            if (NuevaVentaMaritima.DiasLibresDestino > 0 && NuevaVentaMaritima.TipoDiasLibresDestino == null)
+            {
+                MensajeCargaMasiva = "ERROR|Venta marítima: indica si los días libres en destino son Demurrage, Detention o Combinado.";
+                return RedirectToPage("./Index");
+            }
             if (await AtilsonCargoSpa.Helpers.PuertosHelper.MismoPaisPorNombreAsync(_context, NuevaVentaMaritima.Pol, NuevaVentaMaritima.Pod) is string paisVenta)
             {
                 MensajeCargaMasiva = "ERROR|Venta marítima: " + AtilsonCargoSpa.Helpers.PuertosHelper.MensajeMismoPais(paisVenta);
                 return RedirectToPage("./Index");
             }
             _context.TarifasClientes.Add(NuevaVentaMaritima);
+            await _context.SaveChangesAsync();
+            RegistrarHistorialComercial("Cliente", NuevaVentaMaritima.Id, "Creación", null,
+                $"{NuevaVentaMaritima.Moneda} {NuevaVentaMaritima.PrecioPactado:0.##} · {NuevaVentaMaritima.Pol} → {NuevaVentaMaritima.Pod}",
+                "Alta de venta marítima desde Comercial");
             await _context.SaveChangesAsync();
             await ResincronizarVentasClienteAsync(NuevaVentaMaritima.IdCliente, "Marítimo");
             return RedirectToPage("./Index");
@@ -1152,6 +1545,16 @@ namespace AtilsonCargoSpa.Pages.Comercial
         {
             NuevoCostoMaritimo.EsActiva = true;
             ReparsearDecimales(NuevoCostoMaritimo, nameof(NuevoCostoMaritimo));
+            // Las tarifas de recargos NO se pueden guardar en el flete marítimo
+            // aunque llegue un formulario desactualizado: fuente única = Otros.
+            NuevoCostoMaritimo.CostoLateArrival = null;
+            NuevoCostoMaritimo.CostoCorrectorBL = null;
+            NuevoCostoMaritimo.TipoDiasLibresDestino = AtilsonCargoSpa.Helpers.DiasLibresHelper.Normalizar(NuevoCostoMaritimo.TipoDiasLibresDestino);
+            if (!string.IsNullOrWhiteSpace(NuevoCostoMaritimo.DiasLibresDestino) && NuevoCostoMaritimo.DiasLibresDestino.Trim() != "0" && NuevoCostoMaritimo.TipoDiasLibresDestino == null)
+            {
+                MensajeCargaMasivaCostos = "ERROR|Costo marítimo: indica si los días libres en destino son Demurrage, Detention o Combinado.";
+                return RedirectToPage("./Index");
+            }
             var prop = NuevoCostoMaritimo.GetType().GetProperty("PlacPlug");
             if (prop != null && TryParseMonto(Request.Form["PlacPlug_Costo"], out decimal plugVal)) prop.SetValue(NuevoCostoMaritimo, plugVal);
             if (await AtilsonCargoSpa.Helpers.PuertosHelper.MismoPaisPorNombreAsync(_context, NuevoCostoMaritimo.Pol, NuevoCostoMaritimo.Pod) is string paisCosto)
@@ -1161,8 +1564,60 @@ namespace AtilsonCargoSpa.Pages.Comercial
             }
             _context.TarifasMaritimas.Add(NuevoCostoMaritimo);
             await _context.SaveChangesAsync();
+            RegistrarHistorialComercial("Maritimo", NuevoCostoMaritimo.Id, "Creación", null,
+                $"USD {NuevoCostoMaritimo.TarifaUsd:0.##} · {NuevoCostoMaritimo.Pol} → {NuevoCostoMaritimo.Pod} · {NuevoCostoMaritimo.Equipamiento}",
+                "Alta de costo marítimo desde Comercial");
+            await _context.SaveChangesAsync();
+            // Recargos centralizados en Marítimo > Otros; no duplicar desde un nuevo flete.
             await ResincronizarPendientesAsync("Marítimo");
             return RedirectToPage("./Index");
+        }
+
+        // 18-nov: el «Corrector B/L» de la tarifa marítima queda también en Marítimo › Otros como
+        // recargo «Corrección de BL» de la naviera (GrupoConcepto CORRECCION_BL), que es donde lo
+        // buscan Operaciones y Finanzas. Si ya hay uno igual activo no se duplica; uno creado antes
+        // por este mismo camino con otro valor se archiva (los cargados a mano no se tocan).
+        private const string OrigenCorreccionBlAuto = "Creada desde la tarifa marítima";
+        private async Task GuardarCorreccionBlEnOtrosAsync(TarifasMaritima tm)
+        {
+            if (!(tm.CostoCorrectorBL > 0) || tm.IdNaviera <= 0) return;
+            decimal valor = tm.CostoCorrectorBL!.Value;
+            var existentes = await _context.TarifasMaestras
+                .Where(t => t.Categoria == "Marítimo" && t.EsActiva && t.IdNaviera == tm.IdNaviera
+                         && t.GrupoConcepto == AtilsonCargoSpa.Helpers.CorreccionBlHelper.GrupoCorreccionBl)
+                .ToListAsync();
+            if (existentes.Any(t => t.ValorNeto == valor && (t.Moneda ?? "USD").ToUpper() == "USD"
+                                 && !t.HorasDesdeEvento.HasValue && !t.HorasHastaEvento.HasValue)) return;
+            string usuario = User.Identity?.Name ?? "Comercial";
+            foreach (var vieja in existentes.Where(t => (t.CondicionAplicacion ?? "").StartsWith(OrigenCorreccionBlAuto)
+                                                     && !t.HorasDesdeEvento.HasValue && !t.HorasHastaEvento.HasValue))
+            {
+                vieja.EsActiva = false; vieja.FechaModificacion = DateTime.Now; vieja.UsuarioModificador = usuario;
+                RegistrarHistorialComercial("MaritimoExtra", vieja.Id, "Estado", "Activa", "Archivada", "Reemplazada por el Corrector B/L de una nueva tarifa marítima");
+            }
+            var nueva = new TarifasMaestra
+            {
+                Categoria = "Marítimo",
+                GrupoConcepto = AtilsonCargoSpa.Helpers.CorreccionBlHelper.GrupoCorreccionBl,
+                Concepto = "CORRECCIÓN DE BL",
+                IdNaviera = tm.IdNaviera,
+                Moneda = "USD",
+                ValorNeto = valor,
+                AplicaIva = false,
+                Unidad = "Por B/L",
+                CondicionAplicacion = $"{OrigenCorreccionBlAuto} {(tm.Pol ?? "").Trim().ToUpperInvariant()} → {(tm.Pod ?? "").Trim().ToUpperInvariant()}",
+                FechaVigenciaDesde = tm.FechaInicioVigencia,
+                FechaVigenciaHasta = tm.FechaFinVigencia,
+                EsActiva = true,
+                FechaModificacion = DateTime.Now,
+                UsuarioModificador = usuario
+            };
+            if (nueva.CondicionAplicacion.Length > 250) nueva.CondicionAplicacion = nueva.CondicionAplicacion.Substring(0, 250);
+            _context.TarifasMaestras.Add(nueva);
+            await _context.SaveChangesAsync();
+            RegistrarHistorialComercial("MaritimoExtra", nueva.Id, "Creación", null, $"USD {AtilsonCargoSpa.FormatoMonto.N2(valor)}",
+                "Corrección de BL creada desde el Corrector B/L de la tarifa marítima");
+            await _context.SaveChangesAsync();
         }
         public async Task<IActionResult> OnPostCrearVentaTerrestreAsync()
         {
@@ -1170,6 +1625,10 @@ namespace AtilsonCargoSpa.Pages.Comercial
             NuevaVentaTerrestre.Concepto = null;
             PrepararVentaCliente(NuevaVentaTerrestre, "Terrestre", nameof(NuevaVentaTerrestre), "FLETE TERRESTRE");
             _context.TarifasClientes.Add(NuevaVentaTerrestre);
+            await _context.SaveChangesAsync();
+            RegistrarHistorialComercial("Cliente", NuevaVentaTerrestre.Id, "Creación", null,
+                $"{NuevaVentaTerrestre.Moneda} {NuevaVentaTerrestre.PrecioPactado:0.##} · {NuevaVentaTerrestre.Pol} → {NuevaVentaTerrestre.Pod}",
+                "Alta de venta terrestre desde Comercial");
             await _context.SaveChangesAsync();
             await ResincronizarVentasClienteAsync(NuevaVentaTerrestre.IdCliente, "Transporte");
             return RedirectToPage("./Index");
@@ -1215,7 +1674,10 @@ namespace AtilsonCargoSpa.Pages.Comercial
                 ExtraLateSinCosto = f["ExtraLateSinCosto"].Contains("true"),
                 CorreccionBlSinCosto = corr == TarifaCollect.CorreccionAntesZarpe || corr == TarifaCollect.Correccion24h || corr == TarifaCollect.Correccion48h ? corr : null,
                 DiasLibresOrigen = Txt("DiasLibresOrigen", 50)?.ToUpperInvariant(),
-                DiasLibresDestino = Txt("DiasLibresDestino", 50)?.ToUpperInvariant(),
+                // 18-nov: «15 DEMURRAGE» / «15 DETENTION» / «15 COMBINADO».
+                DiasLibresDestino = Txt("DiasLibresDestino", 30) is string dld
+                    ? (dld.ToUpperInvariant() + (AtilsonCargoSpa.Helpers.DiasLibresHelper.Normalizar(f["TipoDiasLibresDestino"]) is string tdl && !dld.ToUpperInvariant().Contains(tdl) ? " " + tdl : "")).Trim()
+                    : null,
                 Plug = Txt("Plug", 50)?.ToUpperInvariant(),
                 Comentarios = Txt("Comentarios", 500),
                 FechaInicioVigencia = DateTime.TryParse(f["FechaInicioVigencia"], out var fi) ? fi.Date : DateTime.Today,
@@ -1227,7 +1689,7 @@ namespace AtilsonCargoSpa.Pages.Comercial
             _context.TarifasCollect.Add(nueva);
             await _context.SaveChangesAsync();
             RegistrarHistorialComercial("Collect", nueva.Id, "Creación", null,
-                $"USD {nueva.TarifaPublicaUsd:N2} pública / USD {nueva.TarifaNetaUsd:N2} neta",
+                $"USD {AtilsonCargoSpa.FormatoMonto.N2(nueva.TarifaPublicaUsd)} pública / USD {AtilsonCargoSpa.FormatoMonto.N2(nueva.TarifaNetaUsd)} neta",
                 "Alta de acuerdo Collect desde Comercial");
             await _context.SaveChangesAsync();
             await ResincronizarCollectAsync(nueva.IdNaviera, nueva.IdCliente);
@@ -1277,7 +1739,7 @@ namespace AtilsonCargoSpa.Pages.Comercial
             TryParseMonto(Request.Form["VentaDocDus"], out decimal dus);
             if (honorarios <= 0 && dus <= 0)
             {
-                TempData["ErrorMsg"] = "Venta documental: ingresa el valor de Honorarios y/o del DUS.";
+                TempData["ErrorMsg"] = "Venta documental: ingresa el valor de Servicio de embarque y/o de Honorarios agente de aduana.";
                 return RedirectToPage("./Index");
             }
 
@@ -1319,6 +1781,11 @@ namespace AtilsonCargoSpa.Pages.Comercial
 
             _context.TarifasClientes.AddRange(nuevas);
             await _context.SaveChangesAsync();
+            foreach (var nueva in nuevas)
+                RegistrarHistorialComercial("Cliente", nueva.Id, "Creación", null,
+                    $"{nueva.Moneda} {nueva.PrecioPactado:0.##} · {nueva.Concepto}",
+                    "Alta de venta documental desde Comercial");
+            await _context.SaveChangesAsync();
             await ResincronizarVentasClienteAsync(b.IdCliente, "Documental");
             return RedirectToPage("./Index");
         }
@@ -1331,6 +1798,10 @@ namespace AtilsonCargoSpa.Pages.Comercial
             NuevaVentaCourier.ZonaPlanta = AtilsonCargoSpa.Helpers.CourierHelper.NormalizarContrato(Request.Form["ContratoCourierVenta"]);
             if (NuevaVentaCourier.Clasificacion == null) { TempData["ToastError"] = "No se guardó: elige la empresa de courier."; return RedirectToPage("./Index"); }
             _context.TarifasClientes.Add(NuevaVentaCourier);
+            await _context.SaveChangesAsync();
+            RegistrarHistorialComercial("Cliente", NuevaVentaCourier.Id, "Creación", null,
+                $"{NuevaVentaCourier.Moneda} {NuevaVentaCourier.PrecioPactado:0.##} · Courier",
+                "Alta de venta Courier desde Comercial");
             await _context.SaveChangesAsync();
             await ResincronizarVentasClienteAsync(NuevaVentaCourier.IdCliente, "Documental");
             return RedirectToPage("./Index");
@@ -1502,7 +1973,7 @@ namespace AtilsonCargoSpa.Pages.Comercial
             await _context.SaveChangesAsync();
 
             string origen = $"Carga masiva ({archivoCostos.FileName})";
-            foreach (var t in res.Maritimas) RegistrarHistorialComercial("Maritimo", t.Id, "Alta", null, $"USD {t.TarifaUsd:N2} · {t.Pol} → {t.Pod} · {t.Equipamiento}", origen);
+            foreach (var t in res.Maritimas) RegistrarHistorialComercial("Maritimo", t.Id, "Alta", null, $"USD {AtilsonCargoSpa.FormatoMonto.N2(t.TarifaUsd)} · {t.Pol} → {t.Pod} · {t.Equipamiento}", origen);
             foreach (var t in res.Terrestres) RegistrarHistorialComercial("Terrestre", t.Id, "Alta", null, $"CLP {t.ValorNeto:N0}", origen);
             foreach (var t in res.Gates) RegistrarHistorialComercial("Gate", t.Id, "Alta", null, $"{t.Moneda} {t.ValorNeto:N0} · {t.TipoMovimiento} {t.TipoContenedor}", origen);
             foreach (var t in res.Documentales) RegistrarHistorialComercial("Documental", t.Id, "Alta", null, $"{t.Moneda} {t.ValorNeto:N0} · {t.Concepto}", origen);
@@ -1577,7 +2048,7 @@ namespace AtilsonCargoSpa.Pages.Comercial
             _context.TarifasClientes.AddRange(res.Tarifas);
             await _context.SaveChangesAsync();
             foreach (var t in res.Tarifas)
-                RegistrarHistorialComercial("Cliente", t.Id, "Alta", null, $"{t.Moneda} {t.PrecioPactado:N2}", $"Carga masiva ({archivoVentas.FileName})");
+                RegistrarHistorialComercial("Cliente", t.Id, "Alta", null, $"{t.Moneda} {AtilsonCargoSpa.FormatoMonto.N2(t.PrecioPactado)}", $"Carga masiva ({archivoVentas.FileName})");
             await _context.SaveChangesAsync();
 
             var grupos = new Dictionary<string, string> { ["Marítimo"] = "Marítimo", ["Terrestre"] = "Transporte", ["Gate"] = "Depósito", ["Courier"] = "Documental", ["Almacenamiento"] = "Almacenamiento" };
@@ -1605,12 +2076,19 @@ namespace AtilsonCargoSpa.Pages.Comercial
             NuevaVentaGate.TipoContenedor = NormalizarContenedorGate(NuevaVentaGate.TipoContenedor);
             if (NuevaVentaGate.IdCliente is null or <= 0 || NuevaVentaGate.PrecioPactado <= 0) { TempData["ToastError"] = "No se guardó: elige el cliente e ingresa un precio mayor a cero."; return RedirectToPage("./Index"); }
 
+            var nuevasGateVenta = new List<TarifasCliente>();
             foreach (var m in movimientos)
             {
                 var fila = CopiarVentaGate(NuevaVentaGate);
                 fila.Concepto = "GATE " + m;
                 _context.TarifasClientes.Add(fila);
+                nuevasGateVenta.Add(fila);
             }
+            await _context.SaveChangesAsync();
+            foreach (var nueva in nuevasGateVenta)
+                RegistrarHistorialComercial("Cliente", nueva.Id, "Creación", null,
+                    $"{nueva.Moneda} {nueva.PrecioPactado:0.##} · {nueva.Concepto}",
+                    "Alta de venta Gate desde Comercial");
             await _context.SaveChangesAsync();
             await ResincronizarVentasClienteAsync(NuevaVentaGate.IdCliente, "Depósito");
             return RedirectToPage("./Index");
@@ -1674,24 +2152,30 @@ namespace AtilsonCargoSpa.Pages.Comercial
             if (sinCosto) { valorGate = 0m; desglosada = false; }
             if (valorGate <= 0 && !desglosada && !sinCosto) { TempData["ToastError"] = "No se guardó: ingresa el valor del Gate (o marca «Sin costo»)."; return RedirectToPage("./Index"); }
 
+            var nuevasGate = new List<TarifaGate>();
             foreach (var m in movimientos)
             {
-                void Agregar(decimal valor, string? componente) => _context.TarifasGate.Add(new TarifaGate
+                void Agregar(decimal valor, string? componente)
                 {
-                    IdNaviera = NuevaTarifaGate.IdNaviera,
-                    IdDeposito = NuevaTarifaGate.IdDeposito,
-                    IdTipoCarga = idTipoCarga,
-                    TipoContenedor = tc,
-                    TipoMovimiento = m,
-                    ValorNeto = valor,
-                    Moneda = moneda,
-                    Componente = componente,
-                    FechaInicioVigencia = inicio,
-                    FechaFinVigencia = fin,
-                    EsActiva = true,
-                    FechaCreacion = DateTime.Now,
-                    UsuarioCreador = usuario
-                });
+                    var nueva = new TarifaGate
+                    {
+                        IdNaviera = NuevaTarifaGate.IdNaviera,
+                        IdDeposito = NuevaTarifaGate.IdDeposito,
+                        IdTipoCarga = idTipoCarga,
+                        TipoContenedor = tc,
+                        TipoMovimiento = m,
+                        ValorNeto = valor,
+                        Moneda = moneda,
+                        Componente = componente,
+                        FechaInicioVigencia = inicio,
+                        FechaFinVigencia = fin,
+                        EsActiva = true,
+                        FechaCreacion = DateTime.Now,
+                        UsuarioCreador = usuario
+                    };
+                    _context.TarifasGate.Add(nueva);
+                    nuevasGate.Add(nueva);
+                }
 
                 if (desglosada)
                 {
@@ -1704,6 +2188,11 @@ namespace AtilsonCargoSpa.Pages.Comercial
                     Agregar(valorGate, null);
                 }
             }
+            await _context.SaveChangesAsync();
+            foreach (var nueva in nuevasGate)
+                RegistrarHistorialComercial("Gate", nueva.Id, "Creación", null,
+                    $"{nueva.Moneda} {nueva.ValorNeto:0.##} · {nueva.TipoMovimiento} · {nueva.TipoContenedor} · {nueva.Componente ?? "Tarifa base"}",
+                    "Alta de tarifa Gate desde Comercial");
             await _context.SaveChangesAsync();
             await ResincronizarPendientesAsync("Depósito");
             return RedirectToPage("./Index");
@@ -1727,7 +2216,20 @@ namespace AtilsonCargoSpa.Pages.Comercial
             }
             return new JsonResult(new { ok = true, activo = t.EsActiva });
         }
-        public async Task<IActionResult> OnPostCrearTarifaAlmacenamientoAsync() { ReparsearDecimales(NuevaTarifaAlmacenamiento, nameof(NuevaTarifaAlmacenamiento)); NuevaTarifaAlmacenamiento.EsActiva = true; NuevaTarifaAlmacenamiento.FechaCreacion = DateTime.Now; NuevaTarifaAlmacenamiento.UsuarioCreador = User.Identity?.Name ?? "Comercial"; _context.TarifasAlmacenamientos.Add(NuevaTarifaAlmacenamiento); await _context.SaveChangesAsync(); return RedirectToPage("./Index"); }
+        public async Task<IActionResult> OnPostCrearTarifaAlmacenamientoAsync()
+        {
+            ReparsearDecimales(NuevaTarifaAlmacenamiento, nameof(NuevaTarifaAlmacenamiento));
+            NuevaTarifaAlmacenamiento.EsActiva = true;
+            NuevaTarifaAlmacenamiento.FechaCreacion = DateTime.Now;
+            NuevaTarifaAlmacenamiento.UsuarioCreador = User.Identity?.Name ?? "Comercial";
+            _context.TarifasAlmacenamientos.Add(NuevaTarifaAlmacenamiento);
+            await _context.SaveChangesAsync();
+            RegistrarHistorialComercial("Almacenamiento", NuevaTarifaAlmacenamiento.Id, "Creación", null,
+                $"{NuevaTarifaAlmacenamiento.Moneda} {NuevaTarifaAlmacenamiento.TarifaBase:0.##}",
+                "Alta de acuerdo de almacenamiento desde Comercial");
+            await _context.SaveChangesAsync();
+            return RedirectToPage("./Index");
+        }
 
         public async Task<IActionResult> OnPostCrearDetalleAlmacenamientoAsync()
         {
@@ -1740,6 +2242,10 @@ namespace AtilsonCargoSpa.Pages.Comercial
                 .Select(t => (int?)t.Orden).MaxAsync() ?? 0;
             NuevoDetalleAlmacenamiento.Orden = maxOrden + 1;
             _context.TarifasAlmacenamientoDetalles.Add(NuevoDetalleAlmacenamiento);
+            await _context.SaveChangesAsync();
+            RegistrarHistorialComercial("DetalleAlmacenamiento", NuevoDetalleAlmacenamiento.Id, "Creación", null,
+                $"{NuevoDetalleAlmacenamiento.Moneda} {NuevoDetalleAlmacenamiento.ValorNeto:0.##} · {NuevoDetalleAlmacenamiento.Concepto}",
+                "Alta de concepto de almacenamiento desde Comercial");
             await _context.SaveChangesAsync();
             return RedirectToPage("./Index");
         }
@@ -1772,6 +2278,10 @@ namespace AtilsonCargoSpa.Pages.Comercial
                 return RedirectToPage("./Index");
             }
             _context.Tarifasterrestres.Add(NuevoCostoTerrestre);
+            await _context.SaveChangesAsync();
+            RegistrarHistorialComercial("Terrestre", NuevoCostoTerrestre.Id, "Creación", null,
+                $"CLP {NuevoCostoTerrestre.ValorNeto:0.##}",
+                "Alta de costo terrestre desde Comercial");
             await _context.SaveChangesAsync();
             await ResincronizarPendientesAsync("Transporte");
             return RedirectToPage("./Index");
@@ -1836,7 +2346,19 @@ namespace AtilsonCargoSpa.Pages.Comercial
             return $"No se guardó: {t.IdProveedorNavigation?.NombreProveedor ?? "el transportista"} ya tiene ese tramo ({tramo}, {tipo}) en $ {t.ValorNeto:N0}, vigente {vig.Trim()}. "
                 + "Cambia el valor en esa fila (lápiz) o, si la tarifa nueva parte otro día, ponle «Vigente hasta» a la anterior.";
         }
-        public async Task<IActionResult> OnPostCrearTarifaDocumentalAsync() { ReparsearDecimales(NuevaTarifaDocumental, nameof(NuevaTarifaDocumental)); NuevaTarifaDocumental.Categoria = "Documental"; NuevaTarifaDocumental.EsActiva = true; _context.TarifasMaestras.Add(NuevaTarifaDocumental); await _context.SaveChangesAsync(); return RedirectToPage("./Index"); }
+        public async Task<IActionResult> OnPostCrearTarifaDocumentalAsync()
+        {
+            ReparsearDecimales(NuevaTarifaDocumental, nameof(NuevaTarifaDocumental));
+            NuevaTarifaDocumental.Categoria = "Documental";
+            NuevaTarifaDocumental.EsActiva = true;
+            _context.TarifasMaestras.Add(NuevaTarifaDocumental);
+            await _context.SaveChangesAsync();
+            RegistrarHistorialComercial("Documental", NuevaTarifaDocumental.Id, "Creación", null,
+                $"{NuevaTarifaDocumental.Moneda} {NuevaTarifaDocumental.ValorNeto:0.##} · {NuevaTarifaDocumental.Concepto}",
+                "Alta de tarifa maestra documental desde Comercial");
+            await _context.SaveChangesAsync();
+            return RedirectToPage("./Index");
+        }
         public async Task<IActionResult> OnPostCrearTarifaCourierAsync()
         {
             NuevaTarifaCourier.Categoria = "Courier";
@@ -1849,6 +2371,10 @@ namespace AtilsonCargoSpa.Pages.Comercial
             if (NuevaTarifaCourier.Clasificacion == null) { TempData["ToastError"] = "No se guardó: elige la empresa de courier."; return RedirectToPage("./Index"); }
             _context.TarifasMaestras.Add(NuevaTarifaCourier);
             await _context.SaveChangesAsync();
+            RegistrarHistorialComercial("Courier", NuevaTarifaCourier.Id, "Creación", null,
+                $"{NuevaTarifaCourier.Moneda} {NuevaTarifaCourier.ValorNeto:0.##} · {NuevaTarifaCourier.Concepto}",
+                "Alta de tarifa Courier desde Comercial");
+            await _context.SaveChangesAsync();
             await ResincronizarPendientesAsync("Documental");
             return RedirectToPage("./Index");
         }
@@ -1857,13 +2383,96 @@ namespace AtilsonCargoSpa.Pages.Comercial
         {
             ReparsearDecimales(NuevaTarifaMaritimoExtra, nameof(NuevaTarifaMaritimoExtra));
             NuevaTarifaMaritimoExtra.Categoria = "Marítimo";
+            NuevaTarifaMaritimoExtra.Concepto = (NuevaTarifaMaritimoExtra.Concepto ?? "").Trim().ToUpperInvariant();
+            NuevaTarifaMaritimoExtra.Moneda = (NuevaTarifaMaritimoExtra.Moneda ?? "USD").Trim().ToUpperInvariant();
+            NuevaTarifaMaritimoExtra.GrupoConcepto = string.IsNullOrWhiteSpace(NuevaTarifaMaritimoExtra.GrupoConcepto)
+                ? null : NuevaTarifaMaritimoExtra.GrupoConcepto.Trim().ToUpperInvariant();
+            // Compatibilidad: si el usuario escribió un recargo conocido pero no
+            // eligió el grupo, etiquetarlo para Operaciones, Finanzas y Comercial.
+            if (NuevaTarifaMaritimoExtra.GrupoConcepto == null)
+            {
+                string concepto = NuevaTarifaMaritimoExtra.Concepto;
+                string tipoEquipo = (NuevaTarifaMaritimoExtra.TipoContenedor ?? "").ToUpperInvariant();
+                if (AtilsonCargoSpa.Helpers.CorreccionBlHelper.EsConceptoCorreccionBl(concepto))
+                    NuevaTarifaMaritimoExtra.GrupoConcepto = "CORRECCION_BL";
+                else if (!concepto.Contains("EXTRA") && !concepto.Contains("ELAR")
+                    && (concepto.Contains("LATE") && concepto.Contains("ARRIVAL")
+                        || concepto.Contains("PRESENTACI") && concepto.Contains("TARD")))
+                {
+                    NuevaTarifaMaritimoExtra.GrupoConcepto =
+                        tipoEquipo.Contains("REEFER") || tipoEquipo.Contains("RF") || concepto.Contains("REEFER")
+                            ? "LATE_ARRIVAL_REEFER"
+                            : tipoEquipo.Contains("DRY") || concepto.Contains("DRY")
+                                ? "LATE_ARRIVAL_DRY"
+                                : "LATE_ARRIVAL_GENERICO";
+                }
+            }
+            if (NuevaTarifaMaritimoExtra.Concepto.Length == 0)
+            {
+                TempData["ToastError"] = "Escribe el concepto del recargo marítimo.";
+                return RedirectToPage("./Index");
+            }
+            if (NuevaTarifaMaritimoExtra.Moneda is not ("USD" or "CLP") || NuevaTarifaMaritimoExtra.ValorNeto < 0)
+            {
+                TempData["ToastError"] = "Recargo inválido: moneda USD/CLP y monto no negativo.";
+                return RedirectToPage("./Index");
+            }
+            if (NuevaTarifaMaritimoExtra.FechaVigenciaDesde.HasValue && NuevaTarifaMaritimoExtra.FechaVigenciaHasta.HasValue
+                && NuevaTarifaMaritimoExtra.FechaVigenciaDesde > NuevaTarifaMaritimoExtra.FechaVigenciaHasta)
+            {
+                TempData["ToastError"] = "La fecha final del recargo debe ser posterior o igual al inicio.";
+                return RedirectToPage("./Index");
+            }
+            string? errorRegla = ValidarVentanaRecargo(NuevaTarifaMaritimoExtra);
+            if (errorRegla != null)
+            {
+                TempData["ToastError"] = errorRegla;
+                return RedirectToPage("./Index");
+            }
+            // La condición escrita "48 h del ETD" por sí sola no configura la
+            // selección automática del tramo: exigir números para evitar ambigüedad.
+            if (NuevaTarifaMaritimoExtra.GrupoConcepto == "CORRECCION_BL"
+                && !NuevaTarifaMaritimoExtra.HorasDesdeEvento.HasValue
+                && !NuevaTarifaMaritimoExtra.HorasHastaEvento.HasValue)
+            {
+                string cond = (NuevaTarifaMaritimoExtra.CondicionAplicacion ?? "").ToUpperInvariant();
+                if ((cond.Contains("ETD") || cond.Contains("ZARPE"))
+                    && System.Text.RegularExpressions.Regex.IsMatch(cond, @"\b\d+\s*(H|HRS|HORAS)\b"))
+                {
+                    TempData["ToastError"] = "Esta corrección B/L depende de horas del ETD. Selecciona una regla horaria para que ATILSON pueda interpretarla.";
+                    return RedirectToPage("./Index");
+                }
+            }
+            // No crear por error otra vez un Late/Corr. BL vigente de la misma
+            // naviera, tipo de equipo y misma regla/ventana. El usuario debe EDITAR.
+            var candidatas = await _context.TarifasMaestras.AsNoTracking()
+                .Where(t => t.EsActiva && t.Categoria == "Marítimo"
+                    && t.IdNaviera == NuevaTarifaMaritimoExtra.IdNaviera)
+                .ToListAsync();
+            bool hayDuplicado = candidatas.Any(t =>
+                (NuevaTarifaMaritimoExtra.GrupoConcepto != null
+                    ? t.GrupoConcepto == NuevaTarifaMaritimoExtra.GrupoConcepto
+                    : t.GrupoConcepto == null && string.Equals(t.Concepto, NuevaTarifaMaritimoExtra.Concepto, StringComparison.OrdinalIgnoreCase))
+                && string.Equals((t.TipoContenedor ?? "").Trim(), (NuevaTarifaMaritimoExtra.TipoContenedor ?? "").Trim(), StringComparison.OrdinalIgnoreCase)
+                && string.Equals((t.Unidad ?? "").Trim(), (NuevaTarifaMaritimoExtra.Unidad ?? "").Trim(), StringComparison.OrdinalIgnoreCase)
+                && string.Equals((t.EventoReferencia ?? "").Trim(), (NuevaTarifaMaritimoExtra.EventoReferencia ?? "").Trim(), StringComparison.OrdinalIgnoreCase)
+                && t.HorasDesdeEvento == NuevaTarifaMaritimoExtra.HorasDesdeEvento
+                && t.HorasHastaEvento == NuevaTarifaMaritimoExtra.HorasHastaEvento
+                && string.Equals((t.CondicionAplicacion ?? "").Trim(), (NuevaTarifaMaritimoExtra.CondicionAplicacion ?? "").Trim(), StringComparison.OrdinalIgnoreCase)
+                && (t.FechaVigenciaDesde ?? DateOnly.MinValue) <= (NuevaTarifaMaritimoExtra.FechaVigenciaHasta ?? DateOnly.MaxValue)
+                && (NuevaTarifaMaritimoExtra.FechaVigenciaDesde ?? DateOnly.MinValue) <= (t.FechaVigenciaHasta ?? DateOnly.MaxValue));
+            if (hayDuplicado)
+            {
+                TempData["ToastError"] = "Ya existe un recargo activo con la misma naviera, concepto, equipo, unidad, ventana y vigencia superpuesta. Usa el lápiz para modificar el existente.";
+                return RedirectToPage("./Index");
+            }
             NuevaTarifaMaritimoExtra.EsActiva = true;
             NuevaTarifaMaritimoExtra.FechaModificacion = DateTime.Now;
             NuevaTarifaMaritimoExtra.UsuarioModificador = User.Identity?.Name ?? "Comercial";
             _context.TarifasMaestras.Add(NuevaTarifaMaritimoExtra);
             await _context.SaveChangesAsync();
             RegistrarHistorialComercial("MaritimoExtra", NuevaTarifaMaritimoExtra.Id, "Creación", null,
-                $"{NuevaTarifaMaritimoExtra.Moneda} {NuevaTarifaMaritimoExtra.ValorNeto:N2}", "Tarifa marítima creada desde Comercial");
+                $"{NuevaTarifaMaritimoExtra.Moneda} {AtilsonCargoSpa.FormatoMonto.N2(NuevaTarifaMaritimoExtra.ValorNeto)}", "Tarifa marítima creada desde Comercial");
             await _context.SaveChangesAsync();
             await ResincronizarPendientesAsync("Marítimo");
             return RedirectToPage("./Index");
@@ -1890,6 +2499,10 @@ namespace AtilsonCargoSpa.Pages.Comercial
             NuevoCostoDocumental.EsActiva = true;
             NuevoCostoDocumental.FechaCreacion = DateTime.Now;
             _context.TarifasDocumentales.Add(NuevoCostoDocumental);
+            await _context.SaveChangesAsync();
+            RegistrarHistorialComercial("Documental", NuevoCostoDocumental.Id, "Creación", null,
+                $"{NuevoCostoDocumental.Moneda} {NuevoCostoDocumental.ValorNeto:0.##} · {NuevoCostoDocumental.Concepto}",
+                "Alta de costo documental desde Comercial");
             await _context.SaveChangesAsync();
             await ResincronizarPendientesAsync("Documental");
             return RedirectToPage("./Index");

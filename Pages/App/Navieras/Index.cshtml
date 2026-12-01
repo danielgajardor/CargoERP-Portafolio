@@ -67,7 +67,7 @@
                             @(n.PenalidadRoleoSiempreAplica ? "Siempre" : "Solo Spot") · @n.DiasPenalidadRoleo días
                             @if (n.MontoPenalidadRoleoUsd.HasValue)
                             {
-                                <span class="mx-sec">USD @n.MontoPenalidadRoleoUsd.Value.ToString("N2")</span>
+                                <span class="mx-sec">USD @n.MontoPenalidadRoleoUsd.Value.MontoFmt("N2")</span>
                             }
                         </td>
                         <td>

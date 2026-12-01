@@ -28,7 +28,7 @@
 
     @if (!Model.Disponible)
     {
-        <div class="so-aviso error"><i class="bi bi-exclamation-triangle"></i><span>El soporte en línea aún no está activo. Mientras tanto escríbenos a contacto@cargoflow-demo.cl.</span></div>
+        <div class="so-aviso error"><i class="bi bi-exclamation-triangle"></i><span>El soporte en línea aún no está activo. Mientras tanto escríbenos a contacto@atilson.com.</span></div>
     }
     @if (!string.IsNullOrEmpty(Model.Aviso)) { <div class="so-aviso ok" role="status"><i class="bi bi-check-circle"></i><span>@Model.Aviso</span></div> }
     @if (!string.IsNullOrEmpty(Model.AvisoError)) { <div class="so-aviso error" role="alert"><i class="bi bi-exclamation-circle"></i><span>@Model.AvisoError</span></div> }

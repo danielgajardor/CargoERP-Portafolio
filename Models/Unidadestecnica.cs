@@ -66,6 +66,9 @@ public partial class Unidadestecnica
     public string? FotoContenedor { get; set; }
     public string? FotoSello { get; set; }
 
+    // 18-nov-2026: respaldo de la tara (foto de la placa o documento). Ver Sql/2026-11_tara_respaldo.sql.
+    public string? FotoTara { get; set; }
+
     public string? Estado { get; set; }
     public string? EstadoLar { get; set; }
     public DateTime? LateArrival { get; set; }

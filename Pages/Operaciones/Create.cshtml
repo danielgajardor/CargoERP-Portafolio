@@ -861,7 +861,7 @@
                         <div class="col-12">
                             <div class="text-muted" style="font-size:11.5px;"><i class="bi bi-info-circle me-1"></i>Naviera, Nave / Viaje, puertos, ETD, ETA, Corte Documental y Modalidad de Tránsito se ingresan en <strong>Datos del Embarque</strong> (pestaña Base y Carga).</div>
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-6" id="wrapCondicionTarifaMaritima">
                             <label class="erp-label" for="inpTipoTarifa">Condición de Tarifa</label>
                             <select asp-for="Operacione.TipoTarifaMaritima" class="form-select erp-input" id="inpTipoTarifa">
                                 <option value="">-- Seleccionar --</option>
@@ -869,6 +869,8 @@
                                 <option value="CONTRATO">Contrato</option>
                             </select>
                             <div class="text-muted mt-1" style="font-size:11px;">Spot: roleo/cancelación/no show con 7 días o menos al zarpe genera penalidad. Contrato: sin costo.</div>
+                            <div class="text-muted mt-1" style="font-size:11px;">Solo aplica cuando el propietario del contrato es Atilson. Si falta la tarifa, se permite crear con una alerta pendiente.</div>
+                            <div id="crTarifaContratoMsg" class="mt-1" style="font-size:11px; display:none;"></div>
                         </div>
                         <div class="col-md-6" id="wrapDepositoGateMar" style="display:none;">
                             <label class="erp-label" for="inpDepositoGateMar">Depósito de Retiro Vacío</label>
@@ -952,7 +954,7 @@
                     </div>
                     <div class="row g-4 mb-4">
                         <div class="col-12">
-                            <div class="text-muted" style="font-size:11.5px;"><i class="bi bi-info-circle me-1"></i>ETD (Zarpe), ETA (Arribo), Corte Documental y Stacking vienen de la salida elegida en <strong>Datos del Embarque</strong> (stacking Dry o Reefer según la carga). Si la salida aún no tiene stacking y lo ingresas aquí, queda en la salida y se copia a los demás bookings de esa nave.</div>
+                            <div class="text-muted" style="font-size:11.5px;"><i class="bi bi-info-circle me-1"></i>ETD (Zarpe), ETA (Arribo), Corte Documental y Stacking vienen de la salida elegida en <strong>Datos del Embarque</strong> (el stacking es uno por nave, igual para todos sus bookings). Si la salida aún no tiene stacking y lo ingresas aquí, queda en la salida y se copia a los demás bookings de esa nave.</div>
                             <div class="cr-stack-aviso" id="crStackAviso"></div>
                         </div>
                         <div class="col-md-3">
@@ -1059,7 +1061,7 @@
 
                     <div class="col-md-12 mt-4 border-top pt-4">
                         <label class="erp-label"><i class="bi bi-paperclip"></i> Adjuntar Booking Cliente o Instructivo Terrestre</label>
-                        <input type="file" name="EvidenciaInstructivo" class="form-control erp-input bg-white" accept=".pdf,.doc,.docx,.jpg,.png" />
+                        <input type="file" name="EvidenciaInstructivo" class="form-control erp-input bg-white" accept="@AtilsonCargoSpa.Helpers.ArchivosDocumentales.Accept" />
                     </div>
                 </div>
 
@@ -1130,7 +1132,7 @@
                             <div class="row g-3">
                                 <div class="col-md-6">
                                     <label class="erp-label text-muted">Booking Cliente</label>
-                                    <input type="file" name="DocBookingCliente" class="form-control erp-input bg-white" accept=".pdf,.jpg,.png" />
+                                    <input type="file" name="DocBookingCliente" class="form-control erp-input bg-white" accept="@AtilsonCargoSpa.Helpers.ArchivosDocumentales.Accept" />
                                 </div>
                             </div>
                         </div>
@@ -1228,23 +1230,16 @@
                         <input id="embNvTransbordo" class="form-control erp-input text-uppercase" maxlength="150" placeholder="Vacío = directo" />
                     </div>
                     <div class="col-12">
-                        <div class="emb-modal-nota fw-bold mb-1"><i class="bi bi-box-seam me-1"></i>Stacking de la nave (opcional — si la naviera aún no lo da, se completa después)</div>
+                        @* 17-nov: un solo stacking por nave (igual para Dry y Reefer). *@
+                        <div class="emb-modal-nota fw-bold mb-1"><i class="bi bi-box-seam me-1"></i>Stacking de la nave (opcional — uno para todos los bookings de la nave; si la naviera aún no lo da, se completa después)</div>
                         <div class="row g-2">
-                            <div class="col-md-6 col-lg-3">
-                                <label class="erp-label" for="embNvStkDryIni">Dry · apertura</label>
+                            <div class="col-md-6">
+                                <label class="erp-label" for="embNvStkDryIni">Apertura</label>
                                 <input id="embNvStkDryIni" type="datetime-local" class="form-control erp-input" />
                             </div>
-                            <div class="col-md-6 col-lg-3">
-                                <label class="erp-label" for="embNvStkDryFin">Dry · cierre</label>
+                            <div class="col-md-6">
+                                <label class="erp-label" for="embNvStkDryFin">Cierre</label>
                                 <input id="embNvStkDryFin" type="datetime-local" class="form-control erp-input" />
-                            </div>
-                            <div class="col-md-6 col-lg-3">
-                                <label class="erp-label" for="embNvStkRfIni">Reefer · apertura</label>
-                                <input id="embNvStkRfIni" type="datetime-local" class="form-control erp-input" />
-                            </div>
-                            <div class="col-md-6 col-lg-3">
-                                <label class="erp-label" for="embNvStkRfFin">Reefer · cierre</label>
-                                <input id="embNvStkRfFin" type="datetime-local" class="form-control erp-input" />
                             </div>
                         </div>
                     </div>
@@ -1510,7 +1505,7 @@
         clienteEncontrado = true;
         }
         });
-        // Si no hay match exacto, busca la primera palabra (ej. MARFRIO)
+        // Si no hay match exacto, busca la primera palabra (ej. PROMAR)
         if(!clienteEncontrado) {
         let primeraPalabra = result.data.cliente.split(' ')[0];
         Array.from(selCliente.options).forEach(opt => {
@@ -2181,6 +2176,54 @@
         actualizarModulos();
         }
 
+        // Un contrato marítimo sin tarifa NO bloquea crear la operación.
+        // Informar antes de guardar; Finanzas quedará con tarifa pendiente.
+        const tarifaContratoCache = {};
+        function claveTarifaContrato() {
+            const v = id => (document.getElementById(id)?.value || '').trim();
+            return [v('inpNaviera'), v('inpPol'), v('inpPod'), v('inpTipoConte')].join('|');
+        }
+        function contratoAplica() {
+            const liMar = document.getElementById('nav-item-maritimo');
+            return liMar && liMar.style.display !== 'none'
+                && document.getElementById('inpPropietario')?.value === 'ATILSON'
+                && document.getElementById('inpTipoTarifa')?.value === 'CONTRATO';
+        }
+        function pintarMsgContrato(ok, texto) {
+            const box = document.getElementById('crTarifaContratoMsg');
+            if (!box) return;
+            box.style.display = texto ? 'block' : 'none';
+            box.className = 'mt-1 fw-bold ' + (ok ? 'text-success' : 'text-warning');
+            box.textContent = texto ? (ok ? '✓ ' : '⚠ ') + texto : '';
+        }
+        async function verificarTarifaContrato() {
+            const clave = claveTarifaContrato();
+            if (tarifaContratoCache[clave]) return tarifaContratoCache[clave];
+            const [nav, pol, pod, eq] = clave.split('|');
+            const url = `?handler=VerificarTarifaContrato&idNaviera=${encodeURIComponent(nav || 0)}`
+                + (pol ? `&idPol=${encodeURIComponent(pol)}` : '')
+                + (pod ? `&idPod=${encodeURIComponent(pod)}` : '')
+                + `&equipo=${encodeURIComponent(eq)}`;
+            const r = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
+            if (!r.ok) throw new Error('No fue posible revisar la tarifa.');
+            const j = await r.json();
+            const res = { existe: !!j.existe, message: j.message || '' };
+            if (res.existe) tarifaContratoCache[clave] = res;
+            return res;
+        }
+        function actualizarAvisoContrato() {
+            if (!contratoAplica()) { pintarMsgContrato(true, ''); return; }
+            verificarTarifaContrato().then(res => pintarMsgContrato(res.existe,
+                res.existe ? res.message : 'Contrato pendiente de tarifa. Puedes crear la operación; Comercial deberá asignar el valor posteriormente.'))
+                .catch(() => pintarMsgContrato(false, 'Tarifa no verificada. Podrás crear la operación y revisar el valor en Comercial.'));
+        }
+        ['inpTipoTarifa', 'inpNaviera', 'inpPol', 'inpPod', 'inpTipoConte', 'inpPropietario'].forEach(id => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.addEventListener('change', actualizarAvisoContrato);
+            if (window.jQuery) window.jQuery(el).on('select2:select', actualizarAvisoContrato);
+        });
+
         if(btnNext) { btnNext.addEventListener('click', () => { if (currentIndex < activeTabs.length - 1) { currentIndex++; updateWizardNav(); } }); }
         if(btnPrev) { btnPrev.addEventListener('click', () => { if (currentIndex > 0) { currentIndex--; updateWizardNav(); } }); }
 
@@ -2743,11 +2786,12 @@
                 asunto.dataset.default = json.asunto;
                 nota.dataset.previsualizado = nota.value;
                 btnEnviar.dataset.version = json.version;
+                btnEnviar.dataset.huellaVistaPrevia = json.huella;
                 const indicador = document.getElementById('indicadorEnvio');
                 indicador.textContent = json.enviadoAlgunaVez ? 'Actualización V' + json.version : 'Pendiente de primer envío V1';
                 indicador.className = 'badge bg-warning text-dark';
                 aviso.textContent = json.smtpConfigurado
-                    ? 'Correo preparado. Revisa destinatario, asunto y texto antes de enviar.'
+                    ? 'Correo preparado.' + (json.adjunto ? ' Adjunto: ' + json.adjunto + '.' : '') + ' Revisa destinatario, asunto y texto antes de enviar.'
                     : 'Falta configurar SMTP en el servidor (host, remitente o contraseña).';
                 aviso.className = json.smtpConfigurado ? 'small text-success mb-2' : 'small text-danger mb-2';
                 btnEnviar.disabled = !json.smtpConfigurado;
@@ -2789,6 +2833,7 @@
                 fd.append('id', window._operacionGuardadaId);
                 fd.append('correoDestino', destino.value.trim());
                 fd.append('nuevaVersion', btn.dataset.version);
+                fd.append('huellaVistaPrevia', btn.dataset.huellaVistaPrevia);
                 fd.append('asunto', asunto.value.trim());
                 fd.append('mensajePersonalizado', nota.value);
                 fd.append('__RequestVerificationToken', token);
@@ -3000,25 +3045,28 @@
                 etd: document.getElementById('inpEtd'),
                 eta: document.getElementById('inpEta'),
                 corte: document.getElementById('inpCorteDoc'),
-                // 13-nov: stacking de la salida según la carga (Dry / Reefer) del booking.
+                // 13-nov: stacking de la salida. 17-nov: uno por nave (esReefer ya no lo decide).
                 stackIn: document.getElementById('inpStackingIn'),
                 stackOut: document.getElementById('inpStackingOut'),
                 stackAviso: document.getElementById('crStackAviso'),
+                // Dry o Reefer lo define el contenedor; si aún no se elige, el tipo de carga.
                 esReefer: function () {
+                    const tc = (document.getElementById('inpTipoConte')?.value || '').toUpperCase();
+                    if (tc) return tc.includes('REEFER') || tc.includes('RF') || tc.includes('RH') || tc.includes('REFRIG');
                     const sel = document.getElementById('inpCarga');
                     const txt = removeAccents((sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '') || '').toUpperCase();
-                    const tc = (document.getElementById('inpTipoConte')?.value || '').toUpperCase();
-                    return txt.includes('REEFER') || txt.includes('REFRIGER') || tc.includes('RF') || tc.includes('REEFER');
+                    return txt.includes('REEFER') || txt.includes('REFRIGER');
                 },
                 modalidad: document.getElementById('selectTransbordo'),
                 puertoTransbordo: document.getElementById('divPuertoTransbordo'),
                 espejoPol: document.getElementById('inpPolEspejo'),
                 espejoPod: document.getElementById('inpPodEspejo')
             });
-            // Si cambia la carga (Dry ↔ Reefer) se toma el stacking que corresponde de la salida.
+            // Si cambia el contenedor (o la carga, que arma la lista de contenedores) se toma el stacking
+            // Dry o Reefer que corresponde de la salida. Se espera a que la lista de contenedores se rearme.
             ['inpCarga', 'inpTipoConte'].forEach(function (id) {
                 const el = document.getElementById(id);
-                if (el) el.addEventListener('change', function () { window.BuscadorSalidas?.reaplicarStacking?.(); });
+                if (el) el.addEventListener('change', function () { setTimeout(function () { window.BuscadorSalidas?.reaplicarStacking?.(); }, 0); });
             });
         });
 
@@ -3183,6 +3231,17 @@
             const esOtros = prop.value === 'OTROS';
             otro.style.display = esOtros ? '' : 'none';
             if (!esOtros) { otro.value = ''; otro.classList.remove('is-invalid'); }
+            // La condición Spot/Contrato no corresponde cuando el contrato es de un tercero.
+            const wrapTarifa = document.getElementById('wrapCondicionTarifaMaritima');
+            const tipoTarifa = document.getElementById('inpTipoTarifa');
+            const esAtilson = prop.value === 'ATILSON';
+            if (wrapTarifa) wrapTarifa.style.display = esAtilson ? '' : 'none';
+            if (tipoTarifa) {
+                tipoTarifa.disabled = !esAtilson;
+                if (!esAtilson) tipoTarifa.value = '';
+            }
+            const aviso = document.getElementById('crTarifaContratoMsg');
+            if (aviso && !esAtilson) aviso.style.display = 'none';
         }
         window.togglePropietarioOtro = togglePropietarioOtro;
 

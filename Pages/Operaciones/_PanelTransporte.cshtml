@@ -1,4 +1,5 @@
 ﻿@model AtilsonCargoSpa.Models.TransportePanelVm
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery AntiForgeryGps
 @{
     var op = Model.Op;
     var t = Model.Terr;
@@ -9,16 +10,20 @@
     string? numeroSelloActual = Model.IdUnidadTecnica.HasValue
         ? op.Unidadestecnicas.FirstOrDefault(u => u.Id == Model.IdUnidadTecnica)?.NumeroSello
         : op.NumeroSello;
+    // 18-nov: tara del contenedor (kg).
+    decimal? taraActual = Model.IdUnidadTecnica.HasValue
+        ? op.Unidadestecnicas.FirstOrDefault(u => u.Id == Model.IdUnidadTecnica)?.Tara
+        : op.Tara;
+    string taraActualTxt = taraActual.HasValue ? taraActual.Value.MontoFmt("N2", System.Globalization.CultureInfo.GetCultureInfo("es-CL")) : "";
+    string? fotoTaraActual = Model.IdUnidadTecnica.HasValue
+        ? op.Unidadestecnicas.FirstOrDefault(u => u.Id == Model.IdUnidadTecnica)?.FotoTara
+        : op.FotoTara;
     string? fotoContenedorActual = Model.IdUnidadTecnica.HasValue
         ? op.Unidadestecnicas.FirstOrDefault(u => u.Id == Model.IdUnidadTecnica)?.FotoContenedor
         : op.FotoContenedor;
     string? fotoSelloActual = Model.IdUnidadTecnica.HasValue
         ? op.Unidadestecnicas.FirstOrDefault(u => u.Id == Model.IdUnidadTecnica)?.FotoSello
         : op.FotoSello;
-
-    // "Solicitud y Asignación de Transporte" arranca siempre colapsada; el estado
-    // "Completa/Pendiente" se ve en la cabecera del toggle sin necesidad de desplegarla.
-    bool asignacionCompleta = !string.IsNullOrWhiteSpace(numeroContenedorActual) && !string.IsNullOrWhiteSpace(numeroSelloActual);
 
     var estRespTer = Model.PageModel.ObtenerEstadoConcepto(op, "Flete Terrestre");
 
@@ -29,6 +34,11 @@
     bool puedeSeguirCamionTer = !string.IsNullOrWhiteSpace(t?.DepositoRetiro)
         && !string.IsNullOrWhiteSpace(t?.PlantaCarga)
         && !string.IsNullOrWhiteSpace(t?.PuertoEntrega);
+
+    // 30-nov: misma navegación que el Centro documental.
+    var centroTer = AtilsonCargoSpa.Helpers.CentrosDetalle.Transporte(op, t, Model.IdUnidadTecnica, Model.IdSuffix, Model.Label,
+        estRespTer.PendienteTarifa, estRespTer.PagadoPor, estRespTer.Responsable,
+        Model.DepositoDesdeMaritimo ? Model.DepositoRetiroBooking ?? "" : null);
 }
 <form method="post" action="/Operaciones/Index?handler=QuickEditTransporte" enctype="multipart/form-data">
     <input type="hidden" name="__RequestVerificationToken" value="" class="anti-forgery-token-input" />
@@ -38,11 +48,14 @@
         <input type="hidden" name="IdUnidadTecnica" value="@Model.IdUnidadTecnica" />
     }
 
-    <div class="form-section shadow-sm" id="ter-form-@Model.IdSuffix"
+    <div class="dt-hub" data-hub="@centroTer.Id">
+    <partial name="_CentroMenu" model="centroTer" />
+    <div class="dt-hub__contenido">
+    <div class="form-section" id="ter-form-@Model.IdSuffix"
          data-resumen-panel="ter-resumen-@Model.IdSuffix" data-core-panel="ter-form-core-@Model.IdSuffix" data-resumen-completo="@(puedeSeguirCamionTer ? "true" : "false")">
-        <div class="section-title-sm">
+        <div class="section-title-sm" data-hub-sec="ruta solicitud preliminar final">
             <span>
-                <i class="bi bi-truck me-1"></i> Servicio Terrestre@(Model.Label != null ? $" — {Model.Label}" : "")
+                <i class="bi bi-truck me-1" data-hub-titulo-icono></i> <span data-hub-titulo>Servicio Terrestre</span>
                 @if (estRespTer.PendienteTarifa)
                 {
                     <i class="bi bi-exclamation-octagon dt-tarifa-ico" data-tarifa-detalle="Flete Terrestre" title="Pendiente de asignación de tarifa. Falta que Comercial agregue el valor de Flete Terrestre de este tramo en Acuerdos Operativos. Puedes seguir editando esta pestaña mientras tanto."></i>
@@ -55,7 +68,7 @@
             </div>
         </div>
 
-        <div class="op-resumen @(puedeSeguirCamionTer ? "" : "d-none") mb-4" id="ter-resumen-@Model.IdSuffix">
+        <div class="op-resumen @(puedeSeguirCamionTer ? "" : "d-none")" data-hub-sec="ruta" id="ter-resumen-@Model.IdSuffix">
             @if (!string.IsNullOrWhiteSpace(t?.EmpresaTransporte) || !string.IsNullOrWhiteSpace(t?.NombreConductor))
             {
                 string? nombreConductorRaw = t?.NombreConductor;
@@ -65,7 +78,7 @@
                         <span class="op-hero-icon"><i class="bi bi-person-badge"></i></span>
                         <div>
                             <div class="op-hero-eyebrow">@(t?.EmpresaTransporte ?? "Empresa por confirmar")</div>
-                            <div class="op-hero-title">@conductorResumenStr</div>
+                            <div class="op-hero-title op-conductor-nombre">@conductorResumenStr</div>
                         </div>
                     </div>
                     <div class="op-chips">
@@ -76,53 +89,74 @@
                 </div>
             }
 
-            <div class="op-route">
-                <div class="op-route-port">
-                    <span class="op-route-eyebrow">Depósito</span>
-                    <div class="op-route-nombre" id="resumen-deposito-nombre-@Model.IdSuffix">@(t?.DepositoRetiro ?? "-")</div>
-                    @{
-                        string? folioRetiroRaw = t?.FolioRetiro;
-                        string folioRetiroStr = string.IsNullOrWhiteSpace(folioRetiroRaw) ? "Sin folio" : $"Folio {folioRetiroRaw}";
-                        string? fechaRetiroVaciaStr = t?.FechaRetiroVacio?.ToString("dd/MM HH:mm");
-                    }
-                    <div class="op-route-sub">@folioRetiroStr</div>
-                    @if (!string.IsNullOrEmpty(fechaRetiroVaciaStr))
-                    {
-                        <div class="op-route-date">
-                            <span class="op-route-date-label"><i class="bi bi-calendar-event"></i> Retiro</span>
-                            <span class="op-route-date-val">@fechaRetiroVaciaStr</span>
+            @{
+                // 30-nov: el trazo se marca cumplido con las horas reales registradas.
+                bool llegoPlantaTer = t?.LlegadaPlanta != null || t?.SalidaPlanta != null || t?.LlegadaPuerto != null;
+                bool llegoPuertoTer = t?.LlegadaPuerto != null;
+                string? fechaCargaStr = t?.FechaCarga?.ToString("dd/MM HH:mm");
+                string? folioRetiroRaw = t?.FolioRetiro;
+                string folioRetiroStr = string.IsNullOrWhiteSpace(folioRetiroRaw) ? "Sin folio" : $"Folio {folioRetiroRaw}";
+                string? fechaRetiroVaciaStr = t?.FechaRetiroVacio?.ToString("dd/MM HH:mm");
+            }
+            <div class="dt-ruta-caja">
+                <div class="dt-ruta dt-ruta--tres">
+                    <div class="dt-ruta__parada">
+                        <span class="dt-ruta__cab"><i class="bi bi-box-seam" aria-hidden="true"></i> Depósito</span>
+                        <strong class="dt-ruta__nombre" id="resumen-deposito-nombre-@Model.IdSuffix">@(t?.DepositoRetiro ?? "-")</strong>
+                        <span class="dt-ruta__sub">@folioRetiroStr</span>
+                        <div class="dt-ruta__fechas">
+                            @if (!string.IsNullOrEmpty(fechaRetiroVaciaStr))
+                            {
+                                <span class="dt-ruta__fecha"><i class="bi bi-calendar-event" aria-hidden="true"></i> Retiro <b>@fechaRetiroVaciaStr</b></span>
+                            }
+                            else
+                            {
+                                <span class="dt-ruta__fecha is-vacia"><i class="bi bi-calendar-event" aria-hidden="true"></i> Retiro sin fecha</span>
+                            }
                         </div>
-                    }
-                </div>
+                    </div>
 
-                <div class="op-route-connector">
-                    <span class="op-route-connector-line"></span>
-                    <span class="op-route-marker"><i class="bi bi-truck"></i></span>
-                </div>
+                    <div class="dt-ruta__tramo @(llegoPlantaTer ? "is-hecho" : "")">
+                        <span class="dt-ruta__linea" aria-hidden="true"></span>
+                        <span class="dt-ruta__icono" aria-hidden="true"><i class="bi bi-truck"></i></span>
+                    </div>
 
-                <div class="op-route-port">
-                    <span class="op-route-eyebrow">Planta</span>
-                    <div class="op-route-nombre" id="resumen-planta-nombre-@Model.IdSuffix">@(t?.PlantaCarga ?? "-")</div>
-                    @{ string? fechaCargaStr = t?.FechaCarga?.ToString("dd/MM HH:mm"); }
-                    <div class="op-route-sub">@(t?.ZonaCarga ?? "")</div>
-                    @if (!string.IsNullOrEmpty(fechaCargaStr))
-                    {
-                        <div class="op-route-date">
-                            <span class="op-route-date-label"><i class="bi bi-calendar-event"></i> Presentación</span>
-                            <span class="op-route-date-val">@fechaCargaStr</span>
+                    <div class="dt-ruta__parada">
+                        <span class="dt-ruta__cab"><i class="bi bi-building" aria-hidden="true"></i> Planta</span>
+                        <strong class="dt-ruta__nombre" id="resumen-planta-nombre-@Model.IdSuffix">@(t?.PlantaCarga ?? "-")</strong>
+                        <span class="dt-ruta__sub">@(string.IsNullOrWhiteSpace(t?.ZonaCarga) ? "Zona sin indicar" : t.ZonaCarga)</span>
+                        <div class="dt-ruta__fechas">
+                            @if (!string.IsNullOrEmpty(fechaCargaStr))
+                            {
+                                <span class="dt-ruta__fecha"><i class="bi bi-calendar-event" aria-hidden="true"></i> Presentación <b>@fechaCargaStr</b></span>
+                            }
+                            else
+                            {
+                                <span class="dt-ruta__fecha is-vacia"><i class="bi bi-calendar-event" aria-hidden="true"></i> Presentación sin fecha</span>
+                            }
                         </div>
-                    }
-                </div>
+                    </div>
 
-                <div class="op-route-connector">
-                    <span class="op-route-connector-line"></span>
-                    <span class="op-route-marker"><i class="bi bi-truck"></i></span>
-                </div>
+                    <div class="dt-ruta__tramo @(llegoPuertoTer ? "is-hecho" : "")">
+                        <span class="dt-ruta__linea" aria-hidden="true"></span>
+                        <span class="dt-ruta__icono" aria-hidden="true"><i class="bi bi-truck"></i></span>
+                    </div>
 
-                <div class="op-route-port op-route-port--end">
-                    <span class="op-route-eyebrow">Puerto (POL)</span>
-                    <div class="op-route-nombre" id="resumen-puerto-nombre-@Model.IdSuffix">@(t?.PuertoEntrega ?? "-")</div>
-                    <div class="op-route-sub">@(t?.TerminalTerrestreStr ?? "")</div>
+                    <div class="dt-ruta__parada dt-ruta__parada--fin">
+                        <span class="dt-ruta__cab"><i class="bi bi-flag" aria-hidden="true"></i> Puerto (POL)</span>
+                        <strong class="dt-ruta__nombre" id="resumen-puerto-nombre-@Model.IdSuffix">@(t?.PuertoEntrega ?? "-")</strong>
+                        <span class="dt-ruta__sub">@(string.IsNullOrWhiteSpace(t?.TerminalTerrestreStr) ? "Terminal sin indicar" : t.TerminalTerrestreStr)</span>
+                        <div class="dt-ruta__fechas">
+                            @if (llegoPuertoTer)
+                            {
+                                <span class="dt-ruta__fecha is-real"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> Ingresó <b>@t!.LlegadaPuerto!.Value.ToString("dd/MM HH:mm")</b></span>
+                            }
+                            else
+                            {
+                                <span class="dt-ruta__fecha is-vacia"><i class="bi bi-clock" aria-hidden="true"></i> Ingreso pendiente</span>
+                            }
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -135,7 +169,7 @@
             }
         </div>
 
-        <div class="op-form-core @(puedeSeguirCamionTer ? "d-none" : "")" id="ter-form-core-@Model.IdSuffix">
+        <div class="op-form-core @(puedeSeguirCamionTer ? "d-none" : "")" data-hub-sec="ruta" id="ter-form-core-@Model.IdSuffix">
         <div class="op-route-edit">
             <div class="op-route-edit-stop">
                 <div class="op-route-edit-eyebrow"><i class="bi bi-dropbox"></i> Depósito</div>
@@ -199,7 +233,7 @@
                     {
                         foreach (var planta in (IEnumerable<AtilsonCargoSpa.Models.Planta>)ViewData["PlantasList"])
                         {
-                            <option value="@planta.Nombre" data-ciudad="@planta.Ciudad?.Nombre" selected="@(t?.PlantaCarga == planta.Nombre ? "selected" : null)">@planta.Nombre</option>
+                            <option value="@planta.Nombre" data-ciudad="@planta.Ciudad?.Nombre" data-url="@planta.UrlGoogleMaps" selected="@(t?.PlantaCarga == planta.Nombre ? "selected" : null)">@planta.Nombre</option>
                         }
                     }
                 </select>
@@ -263,7 +297,7 @@
         </div>
         </div>
 
-        <div class="col-12 mt-2 pt-2 border-top">
+        <div class="col-12 mt-2 pt-2 border-top @(t?.AplicaInterplanta == true ? "" : "ter-interplanta--vacia")" data-hub-sec="ruta">
             <div class="form-check form-switch edit-only-block" style="display:none;">
                 <input class="form-check-input inline-field" type="checkbox" id="chkInterplanta-@Model.IdSuffix" name="AplicaInterplanta" value="true" @(t?.AplicaInterplanta == true ? "checked" : "") disabled onchange="document.getElementById('interplanta-box-@Model.IdSuffix').style.display = this.checked ? 'block' : 'none';">
                 <label class="form-check-label mod-label text-warning fw-bold ms-2" for="chkInterplanta-@Model.IdSuffix" style="color: #d97706 !important;">
@@ -327,43 +361,55 @@
             </div>
         </div>
 
-        <div class="ter-ruta-wrap @(puedeSeguirCamionTer ? "" : "d-none") mt-3 mb-3" id="seguimiento-wrap-@Model.IdSuffix">
+        <div class="ter-gps-aviso @(puedeSeguirCamionTer ? "d-none" : "")" data-hub-sec="gps" id="seguimiento-aviso-@Model.IdSuffix">
+            <i class="bi bi-geo-alt" aria-hidden="true"></i>
+            <span><strong>Seguimiento GPS del camión:</strong> se habilita al guardar Depósito de retiro, Planta de carga y Puerto de entrega.</span>
+        </div>
+        <div class="ter-ruta-wrap @(puedeSeguirCamionTer ? "" : "d-none")" data-hub-sec="gps" id="seguimiento-wrap-@Model.IdSuffix">
             <button type="button" class="ter-ruta-toggle" data-bs-toggle="collapse" data-bs-target="#seguimiento-collapse-@Model.IdSuffix" aria-expanded="false" aria-controls="seguimiento-collapse-@Model.IdSuffix" onclick="toggleSeguimientoTransporte(event, '@Model.IdSuffix')">
                 <span class="ter-ruta-toggle__icon"><i class="bi bi-signpost-split"></i></span>
                 <span class="ter-ruta-toggle__label">
-                    <strong>Seguir Camión — Ruta Estimada</strong>
+                    <strong>Seguir camión · GPS en vivo y ruta</strong>
                     <span class="ter-ruta-toggle__resumen" id="seguimiento-resumen-@Model.IdSuffix">Depósito → Planta → Puerto, según lo configurado</span>
                 </span>
                 <i class="bi bi-chevron-down ter-ruta-toggle__chevron"></i>
             </button>
             <div class="collapse" id="seguimiento-collapse-@Model.IdSuffix">
                 <div class="ter-ruta-body">
+                    @* GPS en vivo: enlace temporal para el conductor (sin cuenta ni tablas). *@
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3 mb-3 border rounded-3 bg-light"
+                         id="gps-controles-@Model.IdSuffix"
+                         data-gps-operacion="@op.Id"
+                         data-gps-unidad="@(Model.IdUnidadTecnica?.ToString() ?? "")"
+                         data-gps-csrf="@AntiForgeryGps.GetAndStoreTokens(Context).RequestToken">
+                        <div>
+                            <div class="fw-bold small"><i class="bi bi-truck me-1"></i> Ubicación GPS del camión</div>
+                            <div class="text-muted" style="font-size:12px;" id="gps-estado-@Model.IdSuffix">Sin seguimiento activo</div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="generarEnlaceGps('@Model.IdSuffix')">
+                                <i class="bi bi-link-45deg me-1"></i> Generar enlace GPS
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" onclick="configurarUrlPublicaGps()" title="Cambiar la dirección HTTPS del túnel o dominio público">
+                                <i class="bi bi-gear me-1"></i> URL pública
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-danger fw-bold d-none" id="gps-revocar-@Model.IdSuffix" onclick="revocarEnlaceGps('@Model.IdSuffix')">
+                                <i class="bi bi-stop-circle me-1"></i> Detener
+                            </button>
+                        </div>
+                        <div class="w-100 text-muted" style="font-size:11px;" data-gps-origen-info>Configura la URL pública para generar enlaces listos para enviar. El camión se mostrará cuando el conductor autorice su ubicación. Vigencia: 8 horas.</div>
+                    </div>
+                    @* 18-nov: tramos de la ruta con km y tiempo (Planta → Puerto destacado). *@
+                    <div class="ter-ruta-tramos d-none" id="seguimiento-tramos-@Model.IdSuffix"></div>
                     <div id="seguimiento-mapa-@Model.IdSuffix" class="ter-ruta-mapa"></div>
                     <ol class="ter-ruta-paradas" id="seguimiento-paradas-@Model.IdSuffix" aria-label="Paradas de la ruta"></ol>
-                    <div class="ter-ruta-nota"><i class="bi bi-info-circle me-1"></i>Ruta estimada por carretera según Depósito, Planta y Puerto — no es la posición en vivo del camión.</div>
+                    <div class="ter-ruta-nota"><i class="bi bi-info-circle me-1"></i>La línea muestra la ruta estimada. El camión marca la última ubicación GPS recibida; deja de actualizarse si el conductor bloquea su teléfono.</div>
                 </div>
             </div>
         </div>
 
-        <div class="op-toggle-wrap mb-3">
-            <button type="button" class="op-toggle" data-bs-toggle="collapse" data-bs-target="#ter-asig-collapse-@Model.IdSuffix" aria-expanded="false" aria-controls="ter-asig-collapse-@Model.IdSuffix">
-                <span class="op-toggle__icon"><i class="bi bi-send"></i></span>
-                <span class="op-toggle__label">
-                    <strong>Solicitud y Asignación de Transporte</strong>
-                    <span class="op-toggle__estado @(asignacionCompleta ? "op-toggle__estado--ok" : "op-toggle__estado--pend")">@(asignacionCompleta ? "Completa — contenedor y sello registrados" : "Pendiente: conductor, contenedor y sello")</span>
-                </span>
-                <i class="bi bi-chevron-down op-toggle__chevron"></i>
-            </button>
-            <div class="collapse" id="ter-asig-collapse-@Model.IdSuffix">
-            <div class="op-toggle-body">
-        <ul class="nav nav-pills ter-sub-pills mb-3" role="tablist">
-            <li class="nav-item"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#sol-serv-@Model.IdSuffix" type="button"><i class="bi bi-send me-1"></i> Solicitud Servicio</button></li>
-            <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#asig-pre-@Model.IdSuffix" type="button"><i class="bi bi-person-check me-1"></i> Asig. Preliminar</button></li>
-            <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#asig-fin-@Model.IdSuffix" type="button"><i class="bi bi-check2-all me-1"></i> Asig. Final</button></li>
-        </ul>
-
-        <div class="tab-content p-0" style="min-height: auto;">
-            <div class="tab-pane fade show active" id="sol-serv-@Model.IdSuffix">
+        <div class="ter-asig" data-hub-sec="solicitud preliminar final">
+            <div class="ter-asig__paso" data-hub-sec="solicitud" id="sol-serv-@Model.IdSuffix">
                 <div class="p-3 bg-white rounded border">
                     <div class="section-title-sm mb-3" style="font-size:10px;"><span><i class="bi bi-send me-1 text-dark"></i> Datos del Proveedor de Transporte</span></div>
                     <div class="row g-3 mb-3">
@@ -414,7 +460,7 @@
                     </div>
                 </div>
             </div>
-            <div class="tab-pane fade" id="asig-pre-@Model.IdSuffix">
+            <div class="ter-asig__paso" data-hub-sec="preliminar" id="asig-pre-@Model.IdSuffix">
                 <div class="p-3 bg-white rounded border">
                     <div class="section-title-sm mb-3" style="font-size:10px;"><span><i class="bi bi-person-check me-1 text-primary"></i> Datos del Conductor Asignado</span></div>
                     <div class="row g-3 mb-3">
@@ -435,40 +481,59 @@
                     </div>
                 </div>
             </div>
-            <div class="tab-pane fade" id="asig-fin-@Model.IdSuffix">
+            <div class="ter-asig__paso" data-hub-sec="final" id="asig-fin-@Model.IdSuffix">
                 <div class="p-3 bg-white rounded border">
                     <div class="section-title-sm mb-3" style="font-size:10px;">
                         <span><i class="bi bi-box-seam me-1 text-success"></i> Contenedor y Sello Final</span>
                     </div>
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-6">
+                    @* 18-nov: contenedor, tara y sello alineados, cada uno con su respaldo. La tara va en
+                       el correo de asignación final. *@
+                    <div class="row g-3 mb-3 align-items-start asig-fin-fila">
+                        <div class="col-md-4">
                             <label class="mod-label">N° Contenedor <span class="text-danger fw-bold">*</span></label>
-                            <div class="d-flex gap-2 align-items-stretch">
-                                <input type="text" name="NumeroContenedor" class="form-control inline-field text-uppercase fw-bold" value="@numeroContenedorActual" placeholder="N° CONTENEDOR" readonly style="flex: 1;" />
-                                <label class="mb-0 d-flex align-items-center justify-content-center gap-2 fw-bold" style="flex: 1; cursor:pointer; background:#f8fafc; border: 1px solid #e2e8f0; border-radius:6px; font-size:11px; color:#475569; padding: 8px 12px;" title="Adjuntar respaldo">
-                                    <i class="bi bi-paperclip" style="font-size:15px;"></i><span>Adjuntar respaldo</span>
+                            <div class="asig-fin-campo">
+                                <input type="text" name="NumeroContenedor" class="form-control inline-field fw-bold text-uppercase" value="@numeroContenedorActual" placeholder="N° CONTENEDOR" readonly />
+                                <label class="asig-fin-adjuntar" title="Adjuntar respaldo de n° contenedor">
+                                    <i class="bi bi-paperclip"></i><span>Respaldo</span>
                                     <input type="file" name="FotoContenedor" accept="image/*,.pdf" class="edit-only-file" style="display:none;" onchange="mostrarNombreArchivo(this, 'nombre-cont-@Model.IdSuffix')" disabled />
                                 </label>
                             </div>
-                            <div class="d-flex align-items-center gap-2 mt-1">
-                                <span id="nombre-cont-@Model.IdSuffix" class="text-muted text-truncate file-status-txt" style="font-size:10px; max-width:180px;">@(!string.IsNullOrEmpty(fotoContenedorActual) ? "Archivo guardado" : "Sin archivo")</span>
+                            <div class="asig-fin-estado">
+                                <span id="nombre-cont-@Model.IdSuffix" class="text-muted text-truncate file-status-txt">@(!string.IsNullOrEmpty(fotoContenedorActual) ? "Archivo guardado" : "Sin archivo")</span>
                                 @if (!string.IsNullOrEmpty(fotoContenedorActual))
                                 {
                                     <a href="@fotoContenedorActual" target="_blank" class="btn btn-sm btn-outline-info py-0 px-2 view-only-foto" style="font-size:10px;"><i class="bi bi-eye me-1"></i>Ver</a>
                                 }
                             </div>
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
+                            <label class="mod-label">Tara (kg)</label>
+                            <div class="asig-fin-campo">
+                                <input type="text" name="Tara" class="form-control inline-field fw-bold" inputmode="decimal" value="@taraActualTxt" placeholder="EJ: 3.750" readonly />
+                                <label class="asig-fin-adjuntar" title="Adjuntar respaldo de tara (kg)">
+                                    <i class="bi bi-paperclip"></i><span>Respaldo</span>
+                                    <input type="file" name="FotoTara" accept="image/*,.pdf" class="edit-only-file" style="display:none;" onchange="mostrarNombreArchivo(this, 'nombre-tara-@Model.IdSuffix')" disabled />
+                                </label>
+                            </div>
+                            <div class="asig-fin-estado">
+                                <span id="nombre-tara-@Model.IdSuffix" class="text-muted text-truncate file-status-txt">@(!string.IsNullOrEmpty(fotoTaraActual) ? "Archivo guardado" : "Sin archivo")</span>
+                                @if (!string.IsNullOrEmpty(fotoTaraActual))
+                                {
+                                    <a href="@fotoTaraActual" target="_blank" class="btn btn-sm btn-outline-info py-0 px-2 view-only-foto" style="font-size:10px;"><i class="bi bi-eye me-1"></i>Ver</a>
+                                }
+                            </div>
+                        </div>
+                        <div class="col-md-4">
                             <label class="mod-label">N° Sello <span class="text-danger fw-bold">*</span></label>
-                            <div class="d-flex gap-2 align-items-stretch">
-                                <input type="text" name="NumeroSello" class="form-control inline-field text-uppercase fw-bold" value="@numeroSelloActual" placeholder="N° SELLO" readonly style="flex: 1;" />
-                                <label class="mb-0 d-flex align-items-center justify-content-center gap-2 fw-bold" style="flex: 1; cursor:pointer; background:#f8fafc; border: 1px solid #e2e8f0; border-radius:6px; font-size:11px; color:#475569; padding: 8px 12px;" title="Adjuntar respaldo">
-                                    <i class="bi bi-paperclip" style="font-size:15px;"></i><span>Adjuntar respaldo</span>
+                            <div class="asig-fin-campo">
+                                <input type="text" name="NumeroSello" class="form-control inline-field fw-bold text-uppercase" value="@numeroSelloActual" placeholder="N° SELLO" readonly />
+                                <label class="asig-fin-adjuntar" title="Adjuntar respaldo de n° sello">
+                                    <i class="bi bi-paperclip"></i><span>Respaldo</span>
                                     <input type="file" name="FotoSello" accept="image/*,.pdf" class="edit-only-file" style="display:none;" onchange="mostrarNombreArchivo(this, 'nombre-sello-@Model.IdSuffix')" disabled />
                                 </label>
                             </div>
-                            <div class="d-flex align-items-center gap-2 mt-1">
-                                <span id="nombre-sello-@Model.IdSuffix" class="text-muted text-truncate file-status-txt" style="font-size:10px; max-width:180px;">@(!string.IsNullOrEmpty(fotoSelloActual) ? "Archivo guardado" : "Sin archivo")</span>
+                            <div class="asig-fin-estado">
+                                <span id="nombre-sello-@Model.IdSuffix" class="text-muted text-truncate file-status-txt">@(!string.IsNullOrEmpty(fotoSelloActual) ? "Archivo guardado" : "Sin archivo")</span>
                                 @if (!string.IsNullOrEmpty(fotoSelloActual))
                                 {
                                     <a href="@fotoSelloActual" target="_blank" class="btn btn-sm btn-outline-info py-0 px-2 view-only-foto" style="font-size:10px;"><i class="bi bi-eye me-1"></i>Ver</a>
@@ -476,7 +541,7 @@
                             </div>
                         </div>
                     </div>
-                    <div class="p-2 rounded bg-success bg-opacity-10 border border-success border-opacity-25 mb-3"><p class="text-success mb-0" style="font-size:10px;"><i class="bi bi-check-circle me-1"></i> Esta notificación enviará la asignación completa con N° de contenedor y sello al cliente. Requiere que ambos campos estén ingresados en Asignación Final.</p></div>
+                    <div class="p-2 rounded bg-success bg-opacity-10 border border-success border-opacity-25 mb-3"><p class="text-success mb-0" style="font-size:10px;"><i class="bi bi-check-circle me-1"></i> Esta notificación enviará la asignación completa con N° de contenedor, tara y sello al cliente, con sus respaldos adjuntos. Requiere el N° de contenedor y el sello.</p></div>
                     <div class="d-flex justify-content-end gap-2">
                         <button type="button" class="btn btn-sm btn-outline-success fw-bold px-4" onclick="guardarTransporteYEnviar(event, '@Model.IdSuffix', 'completa')" style="font-size:11px;"><i class="bi bi-envelope me-1"></i> Previsualizar Borrador</button>
                         <button type="button" class="btn btn-sm btn-success fw-bold px-4" onclick="guardarTransporteYEnviar(event, '@Model.IdSuffix', 'completa')" style="font-size:11px;"><i class="bi bi-check2-all me-1"></i> Generar Asignación Completa</button>
@@ -484,35 +549,41 @@
                 </div>
             </div>
         </div>
-            </div>
-            </div>
-        </div>
 
         @if (!Model.IdUnidadTecnica.HasValue)
         {
-            <div class="d-flex align-items-center gap-1 mt-2 pt-2 border-top" style="font-size:10px;">
-                <span class="text-muted fw-bold"><i class="bi bi-cash-coin"></i></span>
-                <select class="form-select form-select-sm resp-pagado border-0 bg-light" style="width:auto; font-size:10px; font-weight:700; padding:2px 6px; color:#475569;" data-concepto="Flete Terrestre" onchange="guardarResponsabilidad(@op.Id, this.getAttribute('data-concepto'), this, this.closest('.d-flex').querySelector('.resp-responsable'))">
-                    <option value="ATILSON" selected="@(estRespTer.PagadoPor == "ATILSON" || estRespTer.PagadoPor == null ? "selected" : null)">Paga: Atilson</option>
-                    <option value="AGENCIA" selected="@(estRespTer.PagadoPor == "AGENCIA" ? "selected" : null)">Paga: Agencia</option>
-                    <option value="PROVEEDOR" selected="@(estRespTer.PagadoPor == "PROVEEDOR" ? "selected" : null)">Paga: Proveedor</option>
+            <div class="ter-cobro" data-hub-sec="cobro">
+                <h3 class="ter-cobro__titulo"><i class="bi bi-cash-coin" aria-hidden="true"></i> Cobro del flete terrestre</h3>
+                <p class="ter-cobro__ayuda">Define quién paga y quién responde. Aplica al booking completo.@(estRespTer.PendienteTarifa ? " La tarifa del flete está pendiente de Comercial." : "")</p>
+                <div class="ter-cobro__fila">
+                <label class="ter-cobro__campo"><span>Pagado por</span>
+                <select class="form-select resp-pagado" data-concepto="Flete Terrestre" onchange="guardarResponsabilidad(@op.Id, this.getAttribute('data-concepto'), this, this.closest('.ter-cobro').querySelector('.resp-responsable'))">
+                    <option value="ATILSON" selected="@(estRespTer.PagadoPor == "ATILSON" || estRespTer.PagadoPor == null ? "selected" : null)">Atilson</option>
+                    <option value="AGENCIA" selected="@(estRespTer.PagadoPor == "AGENCIA" ? "selected" : null)">Agencia</option>
+                    <option value="PROVEEDOR" selected="@(estRespTer.PagadoPor == "PROVEEDOR" ? "selected" : null)">Proveedor</option>
                 </select>
-                <span class="text-muted">→</span>
-                <select class="form-select form-select-sm resp-responsable border-0 bg-light" style="width:auto; font-size:10px; font-weight:700; color:#b91c1c;" data-concepto="Flete Terrestre" onchange="guardarResponsabilidad(@op.Id, this.getAttribute('data-concepto'), this.closest('.d-flex').querySelector('.resp-pagado'), this)">
-                    <option value="CLIENTE" selected="@(estRespTer.Responsable == "CLIENTE" || estRespTer.Responsable == null ? "selected" : null)">Resp: Cliente</option>
-                    <option value="ATILSON" selected="@(estRespTer.Responsable == "ATILSON" ? "selected" : null)">Resp: Atilson</option>
-                    <option value="PROVEEDOR" selected="@(estRespTer.Responsable == "PROVEEDOR" ? "selected" : null)">Resp: Proveedor (Transportista)</option>
-                    <option value="AGENCIA" selected="@(estRespTer.Responsable == "AGENCIA" ? "selected" : null)">Resp: Agencia</option>
+                </label>
+                <i class="bi bi-arrow-right ter-cobro__flecha" aria-hidden="true"></i>
+                <label class="ter-cobro__campo"><span>Responsable</span>
+                <select class="form-select resp-responsable" data-concepto="Flete Terrestre" onchange="guardarResponsabilidad(@op.Id, this.getAttribute('data-concepto'), this.closest('.ter-cobro').querySelector('.resp-pagado'), this)">
+                    <option value="CLIENTE" selected="@(estRespTer.Responsable == "CLIENTE" || estRespTer.Responsable == null ? "selected" : null)">Cliente</option>
+                    <option value="ATILSON" selected="@(estRespTer.Responsable == "ATILSON" ? "selected" : null)">Atilson</option>
+                    <option value="PROVEEDOR" selected="@(estRespTer.Responsable == "PROVEEDOR" ? "selected" : null)">Proveedor (Transportista)</option>
+                    <option value="AGENCIA" selected="@(estRespTer.Responsable == "AGENCIA" ? "selected" : null)">Agencia</option>
                 </select>
-                <span class="text-muted ms-1" style="font-size:9px;">(Aplica al Booking completo)</span>
+                </label>
+                </div>
             </div>
         }
         else
         {
-            <div class="mt-2 pt-2 border-top text-muted" style="font-size:9px;">
+            <div class="mt-2 pt-2 border-top text-muted" data-hub-sec="ruta" style="font-size:10px;">
                 <i class="bi bi-info-circle me-1"></i>El costo de Flete Terrestre y su responsable de pago se gestionan a nivel de Booking, en la pestaña del 1° contenedor.
             </div>
         }
 
+    </div>
+    </div>
+    <partial name="_CentroResumen" model="centroTer" />
     </div>
 </form>

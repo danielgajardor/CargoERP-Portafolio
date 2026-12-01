@@ -33,6 +33,15 @@ namespace AtilsonCargoSpa.Models
         // panel completo. Aduana, Documentos Base y Subcerts ignoran esta lista y
         // siguen usando Doc/IdUnidadTecnica de arriba (siempre únicos por booking).
         public List<ContenedorDocVm> Contenedores { get; set; } = new();
+
+        // Catálogo explícito: la vista no depende de ViewBag al refrescar por AJAX.
+        public List<AgenciasAduana> AgenciasDisponibles { get; set; } = new();
+
+        public List<DocumentoAdicionalOperacion> DocumentosAdicionales { get; set; } = new();
+
+        // Post-its independientes de las bitácoras de certificados.
+        public List<NotaInternaOperacion> NotasInternas { get; set; } = new();
+        public bool NotasHabilitadas { get; set; } = true;
     }
 
     public class ContenedorDocVm

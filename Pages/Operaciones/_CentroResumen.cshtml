@@ -1,0 +1,31 @@
+﻿@model AtilsonCargoSpa.Helpers.CentrosDetalle.Centro
+@* Resumen al final del centro: qué falta, qué está por confirmar y qué está listo. *@
+@{
+    var grupos = new[]
+    {
+        (Clase: "falta", Titulo: "Faltan", Vacio: "No falta ningún dato", Items: Model.Faltan),
+        (Clase: "pendiente", Titulo: "Por confirmar o enviar", Vacio: "Nada pendiente", Items: Model.PorConfirmar),
+        (Clase: "ok", Titulo: "Listos", Vacio: "Aún no hay datos listos", Items: Model.Listos),
+    };
+}
+<section class="dt-hub__resumen" aria-label="Resumen de @Model.Titulo">
+    @foreach (var grupo in grupos)
+    {
+        <div class="dt-hub__col is-@grupo.Clase">
+            <div class="dt-hub__colTit"><span></span>@grupo.Titulo<b>@grupo.Items.Count</b></div>
+            @if (grupo.Items.Count == 0)
+            {
+                <p>@grupo.Vacio</p>
+            }
+            else
+            {
+                <div class="dt-hub__chips">
+                    @foreach (var item in grupo.Items)
+                    {
+                        <button type="button" data-hub-ir="@item.Seccion" data-hub-saltar title="Ir a @item.Nombre">@item.Nombre</button>
+                    }
+                </div>
+            }
+        </div>
+    }
+</section>

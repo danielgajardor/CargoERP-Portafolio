@@ -147,6 +147,14 @@ namespace AtilsonCargoSpa.Helpers
             if (candidatos.Count == 0) return null;
 
             bool TieneVentana(TarifasMaestra t) => t.HorasDesdeEvento.HasValue || t.HorasHastaEvento.HasValue;
+            bool HorarioSoloTexto(TarifasMaestra t)
+            {
+                string texto = (t.Concepto ?? "") + " " + (t.CondicionAplicacion ?? "");
+                bool mencionaEtd = texto.Contains("ETD", StringComparison.OrdinalIgnoreCase)
+                    || texto.Contains("ZARPE", StringComparison.OrdinalIgnoreCase);
+                return mencionaEtd && System.Text.RegularExpressions.Regex.IsMatch(texto,
+                    @"\b\d+\s*(H|HRS|HORAS)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            }
 
             if (horasDesdeEtd.HasValue)
             {
@@ -169,21 +177,36 @@ namespace AtilsonCargoSpa.Helpers
 
                 // 2) Sin ventana de horas: por el texto del concepto (ej. MSC "antes de
                 //    48h" / "posterior a 48h"), con el mismo umbral de 48h desde el ETD.
-                var sinVentana = candidatos.Where(t => !TieneVentana(t)).ToList();
+                // Una condición antigua "hasta 48h ETD" escrita solo en texto
+                // no basta para aplicar valores: el operador debe completar la
+                // ventana numérica en Otros. Evita inferir 48h para reglas 24h/72h.
+                var sinVentana = candidatos.Where(t => !TieneVentana(t) && !HorarioSoloTexto(t)).ToList();
                 if (sinVentana.Count == 1) return sinVentana[0];
                 if (sinVentana.Count > 1)
                 {
                     bool tarde = h >= 48;
-                    return sinVentana.FirstOrDefault(t => tarde ? EsTramoTardio(t.Concepto) : EsTramoTemprano(t.Concepto))
-                        ?? sinVentana.OrderBy(t => t.ValorNeto).First();
+                    // Sin tramo numérico solo se sugiere si la condición identifica
+                    // inequívocamente el período. Nunca tomar la tarifa más barata
+                    // como último recurso: podría generar un costo erróneo.
+                    string Texto(TarifasMaestra t) => t.Concepto + " " + (t.CondicionAplicacion ?? "");
+                    var posibles = sinVentana.Where(t =>
+                        h < 0 ? Texto(t).Contains("ANTES", StringComparison.OrdinalIgnoreCase)
+                        : tarde ? EsTramoTardio(Texto(t)) && !Texto(t).Contains("ANTES", StringComparison.OrdinalIgnoreCase)
+                        : EsTramoTemprano(Texto(t)) && !Texto(t).Contains("ANTES", StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    return posibles.Count == 1 ? posibles[0] : null;
                 }
                 return null;
             }
 
-            // Sin ETD: si hay un solo concepto se usa; con varios, el tramo temprano.
-            if (candidatos.Count == 1) return candidatos[0];
-            return candidatos.FirstOrDefault(t => EsTramoTemprano(t.Concepto))
-                ?? candidatos.OrderBy(t => t.HorasDesdeEvento ?? int.MinValue).ThenBy(t => t.ValorNeto).First();
+            // Sin ETD no se conoce qué ventana aplica. Una tarifa general sin
+            // tramo puede sugerirse; con varias condiciones no se inventa importe.
+            if (candidatos.Count == 1
+                && !candidatos[0].HorasDesdeEvento.HasValue
+                && !candidatos[0].HorasHastaEvento.HasValue
+                && !HorarioSoloTexto(candidatos[0]))
+                return candidatos[0];
+            return null;
         }
 
         public static async Task<RecargoNavieraHelper.SugerenciaRecargo?> SugerirCostoAsync(AtilsonContext context, Operacione op, DateTime momento)
@@ -204,8 +227,17 @@ namespace AtilsonCargoSpa.Helpers
             List<TarifasMaestra> Candidatos(bool deLaNaviera)
             {
                 var propias = vigentes.Where(t => deLaNaviera ? t.IdNaviera == op.IdNaviera : t.IdNaviera == null).ToList();
-                var marcadas = propias.Where(t => t.GrupoConcepto == GrupoCorreccionBl).ToList();
-                return marcadas.Any() ? marcadas : propias.Where(t => t.GrupoConcepto == null && EsConceptoCorreccionBl(t.Concepto)).ToList();
+                // Igual que Comercial: reconocer las antiguas por nombre aunque
+                // GrupoConcepto se haya dejado vacío o diferente. Las marcadas
+                // explícitamente también entran, excepto correcciones especiales.
+                return propias.Where(t =>
+                    !((t.Concepto ?? "").Contains("MANIFIESTO", StringComparison.OrdinalIgnoreCase)
+                        || (t.Concepto ?? "").Contains("MATRIZ", StringComparison.OrdinalIgnoreCase)
+                        || (t.Concepto ?? "").Contains("ARGENTIN", StringComparison.OrdinalIgnoreCase))
+                    && (t.GrupoConcepto == GrupoCorreccionBl || EsConceptoCorreccionBl(t.Concepto)))
+                    .OrderBy(t => t.HorasDesdeEvento ?? int.MinValue)
+                    .ThenBy(t => t.HorasHastaEvento ?? int.MaxValue)
+                    .ToList();
             }
             var candidatos = Candidatos(true);
             if (candidatos.Count == 0) candidatos = Candidatos(false);
@@ -218,7 +250,7 @@ namespace AtilsonCargoSpa.Helpers
             string moneda = string.IsNullOrWhiteSpace(match.Moneda) ? "USD" : match.Moneda.Trim().ToUpperInvariant();
             string monto = moneda == "CLP"
                 ? match.ValorNeto.ToString("N0", CultureInfo.GetCultureInfo("es-CL"))
-                : match.ValorNeto.ToString("N2", CultureInfo.GetCultureInfo("es-CL"));
+                : match.ValorNeto.MontoFmt("N2", CultureInfo.GetCultureInfo("es-CL"));
             return new RecargoNavieraHelper.SugerenciaRecargo(match.ValorNeto, moneda, $"Catálogo naviera: {match.Concepto} ({moneda} {monto})", match.AplicaIva);
         }
 
@@ -226,7 +258,7 @@ namespace AtilsonCargoSpa.Helpers
         {
             string m = string.IsNullOrWhiteSpace(moneda) ? "USD" : moneda.Trim().ToUpperInvariant();
             var cl = CultureInfo.GetCultureInfo("es-CL");
-            return m == "CLP" ? $"$ {monto.ToString("N0", cl)} CLP" : $"{m} {monto.ToString("N2", cl)}";
+            return m == "CLP" ? $"$ {monto.ToString("N0", cl)} CLP" : $"{m} {monto.MontoFmt("N2", cl)}";
         }
     }
 }

@@ -1,1182 +1,131 @@
 ﻿@page
 @model AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel
 @{
-    ViewData["Title"] = "Bookings - Acuerdos Operativos";
+    ViewData["Title"] = "Acuerdos por booking";
+    var bookings = Model.Bookings;
+    var tipos = bookings.GroupBy(b => b.TipoServicio).OrderBy(g => g.Key).ToList();
 }
 
 @functions {
-    // Mismos conceptos "por contenedor" que en Control Financiero: Gate OUT/IN,
-    // Seguridad ISPS y Honorarios Agencia se generan uno por unidad técnica.
-    // Se agrupan en una sola fila editable SOLO si los N montos actuales son
-    // idénticos — si alguno ya fue calibrado distinto a mano, se dejan sueltos
-    // para no arriesgar sobreescribir un ajuste manual legítimo.
-    static readonly string[] PrefijosAgrupablesAcu = {
-        "Honorarios Agencia de Aduanas",
-        "Legalización / Emisión DUS",
-        "Gate OUT Contenedor",
-        "Gate IN Contenedor",
-        "Seguridad de la Carga ISPS"
-    };
-
-    string ObtenerConceptoBaseAcu(string? concepto)
+    // "EXP MAR + DOC" → "Exportación · Marítimo + Documental" (ayuda al pasar el mouse).
+    static string DescripcionServicio(string tipo)
     {
-        if (string.IsNullOrWhiteSpace(concepto)) return concepto ?? "";
-        return System.Text.RegularExpressions.Regex.Replace(concepto, @"\s*\(U\d+\)", "").Trim();
-    }
-
-    bool EsConceptoAgrupableAcu(string? concepto)
-    {
-        string baseC = ObtenerConceptoBaseAcu(concepto);
-        return PrefijosAgrupablesAcu.Any(p => baseC.StartsWith(p, StringComparison.OrdinalIgnoreCase));
-    }
-    bool EsExentoIvaAcu(AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel.TxDTO tx)
-{
-    string c = tx.Concepto ?? "";
-    // Marítimo: el IVA que define la tarifa de Comercial (igual que en Control Financiero).
-    if (tx.GrupoCobro == "Marítimo")
-        return AtilsonCargoSpa.Pages.Finanzas.ControlFinancieroModel.EsMaritimoExento(c, tx.IvaExento);
-    return tx.Moneda == "USD" || c.ToUpper().Contains("ISPS") || tx.IvaExento == true;
-}
-
-    // ---- Moneda y contenedor de los cobros marítimos (nov-2026) ----
-    static string NumAcu(decimal v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-
-    static bool ConvertidoDesdeUsd(AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel.TxDTO tx)
-        => tx.Moneda == "CLP" && tx.MontoOriginalUsd.HasValue && tx.MontoOriginalUsd.Value > 0;
-
-    // Moneda y monto que se muestran para editar: si el cobro vino en USD y Finanzas lo pasó a
-    // CLP, se edita en USD (el valor que cobra la naviera); al guardar se vuelve a convertir.
-    static string MonedaEditAcu(AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel.TxDTO tx)
-        => AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel.MonedaElegible(tx) && ConvertidoDesdeUsd(tx) ? "USD" : (string.IsNullOrWhiteSpace(tx.Moneda) ? "CLP" : tx.Moneda);
-
-    static decimal ValorEditAcu(AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel.TxDTO tx)
-        => AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel.MonedaElegible(tx) && ConvertidoDesdeUsd(tx) ? tx.MontoOriginalUsd!.Value : tx.MontoNeto;
-
-    // Selector USD / CLP para los conceptos marítimos elegibles; el resto muestra su moneda fija.
-    Microsoft.AspNetCore.Html.IHtmlContent AddonMonedaAcu(AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel.TxDTO tx, string clasesSpan)
-    {
-        string m = MonedaEditAcu(tx);
-        if (!AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel.MonedaElegible(tx))
-            return new Microsoft.AspNetCore.Html.HtmlString($"<span class=\"input-group-text {clasesSpan} fw-bold border-0\">{System.Net.WebUtility.HtmlEncode(tx.Moneda)}</span>");
-        string titulo = AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel.SeReflejaEnClp(tx.GrupoCobro, tx.Concepto, ConvertidoDesdeUsd(tx))
-            ? "Moneda acordada para este booking. Finanzas lo refleja en CLP al dólar del día (el USD queda como referencia)."
-            : "Moneda acordada para este booking. Finanzas lo muestra en esta moneda.";
-        string opt(string v) => $"<option value=\"{v}\"{(v == m ? " selected" : "")}>{v}</option>";
-        return new Microsoft.AspNetCore.Html.HtmlString($"<select class=\"form-select form-select-sm border-0 fw-bold tx-moneda {clasesSpan}\" style=\"min-width:76px; max-width:86px;\" data-base=\"{m}\" title=\"{titulo}\" onchange=\"checkAgreement(this)\">{opt("USD")}{opt("CLP")}</select>");
-    }
-
-    int PosicionAcu(AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel.BookingPricingDTO b, string? concepto)
-    {
-        var m = System.Text.RegularExpressions.Regex.Match(concepto ?? "", @"\(U(\d+)\)");
-        if (!m.Success) return 1;
-        int idx = b.Unidades.FindIndex(u => u.Id == int.Parse(m.Groups[1].Value));
-        return idx < 0 ? 999 : idx + 2;
-    }
-
-    // Contenedor de un cobro por contenedor: "(Uxx)" en el concepto, o el Late Arrival /
-    // Extra Late Arrival del contenedor principal cuando el booking tiene más de uno.
-    string? EtiquetaContenedorAcu(AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel.BookingPricingDTO b, string? concepto)
-    {
-        string c = concepto ?? "";
-        var m = System.Text.RegularExpressions.Regex.Match(c, @"\(U(\d+)\)");
-        if (m.Success)
-        {
-            int idx = b.Unidades.FindIndex(u => u.Id == int.Parse(m.Groups[1].Value));
-            return idx < 0 ? $"Contenedor U{m.Groups[1].Value}" : AtilsonCargoSpa.Helpers.ContenedorEtiquetaHelper.EtiquetaCompleta(b.Unidades[idx].Nro, idx + 2);
-        }
-        if (b.Unidades.Any() && System.Text.RegularExpressions.Regex.IsMatch(c, @"^((Extra )?Late Arrival.*\(EXT-\d+\)|Flete Marítimo)"))
-            return AtilsonCargoSpa.Helpers.ContenedorEtiquetaHelper.EtiquetaCompleta(b.NumeroContenedor, 1);
-        return null;
+        if (!(tipo.StartsWith("EXP") || tipo.StartsWith("IMP"))) return "El booking no tiene un tipo de servicio definido";
+        string flujo = tipo.StartsWith("EXP") ? "Exportación" : "Importación";
+        bool integral = tipo.Contains("INTEGRAL");
+        var partes = new List<string>();
+        if (integral || tipo.Contains("MAR")) partes.Add("Marítimo");
+        if (integral || tipo.Contains("TER")) partes.Add("Terrestre");
+        if (integral || tipo.Contains("DOC")) partes.Add("Documental");
+        return flujo + " · " + string.Join(" + ", partes);
     }
 }
 
 <link rel="stylesheet" href="~/css/acuerdos-operativos-premium.css" asp-append-version="true" />
 
-<style>
-    /* Tokens locales delegados al sistema de diseño compartido
-       (wwwroot/css/design-system.css, cargado globalmente desde _Layout) —
-       mismo truco que en ControlFinanciero.cshtml: alias en un solo lugar
-       en vez de reescribir cada var(--atilson-dark) de este archivo. */
-    :root {
-        --atilson-dark: var(--ink-900);
-        --txt-main: var(--ink-700);
-        --border-soft: var(--border);
-        --bg-light: var(--surface-sunken);
-    }
+<div class="ao" id="aoVista">
+    @Html.AntiForgeryToken()
 
-    body {
-        background-color: var(--bg-light);
-        font-family: var(--font-sans);
-        color: var(--txt-main);
-    }
-
-    /* BARRA SUPERIOR */
-    .workspace-nav {
-        background: #ffffff;
-        padding: 6px;
-        border-radius: 8px;
-        border: 1px solid var(--border-soft);
-        display: inline-flex;
-        gap: 4px;
-        box-shadow: 0 1px 2px rgba(0,0,0,0.02);
-    }
-
-    .ws-btn {
-        font-size: 11px;
-        font-weight: 800;
-        text-transform: uppercase;
-        padding: 8px 18px;
-        border-radius: 6px;
-        color: #64748b;
-        text-decoration: none;
-        transition: all 0.2s;
-    }
-
-        .ws-btn:hover {
-            background: #f1f5f9;
-            color: var(--atilson-dark);
-        }
-
-        .ws-btn.active {
-            background: var(--atilson-dark);
-            color: #ffffff;
-        }
-
-    /* BUSCADOR */
-    .search-wrapper {
-        position: relative;
-        width: 400px;
-    }
-
-        .search-wrapper i {
-            position: absolute;
-            left: 14px;
-            top: 50%;
-            transform: translateY(-50%);
-            color: #94a3b8;
-            font-size: 13px;
-        }
-
-    .search-input {
-        width: 100%;
-        padding: 10px 16px 10px 38px;
-        font-size: 12px;
-        font-weight: 600;
-        border: 1px solid var(--border-soft);
-        border-radius: 6px;
-        outline: none;
-        transition: all 0.2s;
-    }
-
-        .search-input:focus {
-            border-color: var(--atilson-dark);
-            box-shadow: 0 0 0 3px rgba(15,23,42,0.05);
-        }
-
-    /* GRILLA PRINCIPAL EJECUTIVA */
-    .table-container {
-        background: #ffffff;
-        border: 1px solid var(--border-soft);
-        border-radius: 8px;
-        overflow: hidden;
-    }
-
-    .table-minimal {
-        width: 100%;
-        border-collapse: collapse;
-        margin: 0;
-    }
-
-        .table-minimal th {
-            background-color: #ffffff;
-            color: #64748b;
-            font-size: 11px;
-            font-weight: 800;
-            text-transform: uppercase;
-            padding: 16px 20px;
-            border-bottom: 2px solid var(--border-soft);
-            text-align: left;
-        }
-
-        .table-minimal td {
-            padding: 16px 20px;
-            vertical-align: middle;
-            border-bottom: 1px solid #f1f5f9;
-            font-size: 13px;
-            font-weight: 700;
-            color: var(--atilson-dark);
-        }
-
-        /* Columna "Detalles": badges apiladas en vertical para que no se
-           desordenen al achicar el ancho disponible (ej. al expandir el
-           menú lateral). El td conserva su display:table-cell normal; es
-           el div interno el que arma la columna de badges. */
-        .cell-detalles .detalles-stack {
-            display: flex;
-            flex-direction: column;
-            align-items: flex-start;
-            gap: 4px;
-        }
-
-    /* FILA DESPLEGABLE */
-    .row-master {
-        cursor: pointer;
-        transition: background-color 0.2s;
-    }
-
-        .row-master:hover {
-            background-color: #f8fafc;
-        }
-
-    .icon-chevron {
-        transition: transform 0.3s;
-        font-size: 13px;
-        color: #94a3b8;
-        display: inline-block;
-        margin-right: 12px;
-    }
-
-    .row-master[aria-expanded="true"] .icon-chevron {
-        transform: rotate(180deg);
-        color: var(--atilson-dark);
-    }
-
-    .row-master[aria-expanded="true"] {
-        background-color: #f8fafc;
-    }
-
-    /* LABORATORIO INTERNO */
-    .row-detail td {
-        padding: 0 !important;
-        border-bottom: 1px solid var(--border-soft) !important;
-        background-color: #fafbfd;
-    }
-
-    .lab-workspace {
-        padding: 30px;
-        border-left: 4px solid var(--atilson-dark);
-    }
-
-    /* PESTAÑAS DEL LABORATORIO */
-    .lab-tabs {
-        border-bottom: 2px solid var(--border-soft);
-        gap: 10px;
-        margin-bottom: 24px;
-        display: flex;
-        list-style: none;
-        padding: 0;
-    }
-
-        .lab-tabs .nav-link {
-            font-size: 11px;
-            font-weight: 800;
-            text-transform: uppercase;
-            color: #94a3b8;
-            padding: 10px 16px;
-            border: none;
-            background: transparent;
-            border-bottom: 3px solid transparent;
-            transition: all 0.2s;
-            border-radius: 0;
-            cursor: pointer;
-        }
-
-            .lab-tabs .nav-link:hover {
-                color: var(--txt-main);
-            }
-
-            .lab-tabs .nav-link.active {
-                color: var(--atilson-dark);
-                border-bottom-color: var(--atilson-dark);
-                background: transparent;
-            }
-
-    /* TABLAS DE TARIFAS INTERNAS MEJORADAS */
-    /* Envoltorio con scroll horizontal: cuando el ancho disponible se
-       achica (ej. al expandir el menú lateral), la tabla no comprime ni
-       apila sus columnas/subcolumnas — en su lugar aparece un scroll
-       horizontal y las columnas mantienen su ancho mínimo legible. */
-    .pricing-grid-wrap {
-        width: 100%;
-        overflow-x: auto;
-        margin-bottom: 30px;
-        border: 1px solid var(--border-soft);
-        border-radius: 8px;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.02);
-    }
-
-    .pricing-grid {
-        width: 100%;
-        min-width: 640px;
-        border-collapse: collapse;
-        margin-bottom: 0;
-        background: #ffffff;
-        border: none;
-        border-radius: 0;
-    }
-
-        .pricing-grid th {
-            background: #f8fafc;
-            font-size: 10px;
-            font-weight: 800;
-            color: #64748b;
-            text-transform: uppercase;
-            padding: 14px 20px;
-            border-bottom: 1px solid var(--border-soft);
-            letter-spacing: 0.3px;
-            white-space: nowrap;
-        }
-
-        .pricing-grid td {
-            font-size: 12px;
-            padding: 14px 20px;
-            border-bottom: 1px solid #f1f5f9;
-            vertical-align: middle;
-            transition: background-color 0.2s;
-        }
-
-        .pricing-grid tbody tr:hover td {
-            background-color: #f8fafc;
-        }
-
-        .pricing-grid tr:last-child td {
-            border-bottom: none;
-        }
-
-    /* INPUTS DE ACUERDOS / DESCUENTOS */
-    .input-calibrar {
-        width: 100%;
-        text-align: right;
-        border: 1px solid #cbd5e1;
-        background: #ffffff;
-        padding: 8px 12px;
-        font-weight: 800;
-        font-family: monospace;
-        font-size: 14px;
-        color: var(--atilson-dark);
-        transition: all 0.2s;
-    }
-
-        .input-calibrar:focus {
-            border-color: #0ea5e9;
-            outline: none;
-            box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.1);
-        }
-
-        .input-calibrar.is-modified {
-            border-color: #f59e0b;
-            background: #fffbeb;
-            color: #d97706;
-        }
-
-    /* CAJA DE AUDITORÍA ROJA */
-    .audit-box {
-        display: none;
-        margin-top: 8px;
-        animation: slideDown 0.3s ease-out;
-    }
-
-    .input-auditoria {
-        width: 100%;
-        font-size: 11px;
-        font-weight: 600;
-        padding: 8px 12px;
-        border: 1px solid #fca5a5;
-        border-radius: 6px;
-        color: #991b1b;
-        background: #fef2f2;
-    }
-
-        .input-auditoria:focus {
-            outline: none;
-            border-color: #ef4444;
-            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.1);
-        }
-
-    .service-title {
-        font-size: 13px;
-        font-weight: 900;
-        text-transform: uppercase;
-        color: var(--atilson-dark);
-        margin-bottom: 14px;
-        display: flex;
-        align-items: center;
-        letter-spacing: 0.5px;
-    }
-
-    @@keyframes slideDown {
-        from {
-            opacity: 0;
-            transform: translateY(-5px);
-        }
-
-        to {
-            opacity: 1;
-            transform: translateY(0);
-        }
-    }
-
-    .badge-contador-acu {
-        font-size: 9px;
-        font-weight: 800;
-        background: var(--border-soft);
-        color: var(--ink-600);
-        border-radius: var(--radius-sm);
-        padding: 2px 6px;
-        margin-left: 6px;
-    }
-</style>
-
-<div class="container-fluid py-4 ao-premium" style="padding-left: 30px; padding-right: 30px; max-width: 1600px;">
-    <!-- HEADER EJECUTIVO -->
-    <div class="page-header">
-        <div class="page-header__title-row">
-            <div class="page-header__icon"><i class="bi bi-handshake"></i></div>
+    <header class="ao-cab">
+        <div class="ao-cab__titulo">
+            <span class="ao-cab__icono" aria-hidden="true"><i class="bi bi-journal-check"></i></span>
             <div>
-                <h1>Acuerdos Comerciales</h1>
-                <p class="page-header__subtitle">Calibración y negociación de tarifas por Booking (Cierre Comercial).</p>
+                <h1>Acuerdos por booking</h1>
+                <p>Ajusta el costo del proveedor y la venta al cliente de un booking, sin cambiar las tarifas maestras.</p>
             </div>
         </div>
-    </div>
+    </header>
 
-    <!-- NAVEGACIÓN Y BUSCADOR -->
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <div class="search-wrapper">
-            <i class="bi bi-search"></i>
-            <input type="text" id="liveSearchInput" class="search-input" placeholder="Buscar Booking o Cliente..." onkeyup="filterBookings()">
+    <div class="ao-barra">
+        <label class="ao-buscar">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <span class="visually-hidden">Buscar bookings</span>
+            <input type="search" id="aoBuscar" placeholder="Buscar booking, cliente, puerto, naviera o contenedor" autocomplete="off" />
+        </label>
+        <select id="aoTipo" class="ao-select" data-buscador="no" aria-label="Tipo de servicio">
+            <option value="">Todos los tipos de servicio</option>
+            @foreach (var g in tipos)
+            {
+                <option value="@g.Key">@g.Key (@g.Count())</option>
+            }
+        </select>
+        <div class="ao-filtros" role="group" aria-label="Filtrar bookings">
+            <button type="button" class="ao-filtro is-activo" data-ao-filtro="todos" aria-pressed="true">Todos <b data-ao-cuenta="todos">@bookings.Count</b></button>
+            <button type="button" class="ao-filtro ao-filtro--falta" data-ao-filtro="falta" aria-pressed="false">Falta tarifa <b data-ao-cuenta="falta">@bookings.Count(b => b.TieneConceptoPendiente)</b></button>
+            <button type="button" class="ao-filtro" data-ao-filtro="interplanta" aria-pressed="false">Interplanta <b data-ao-cuenta="interplanta">@bookings.Count(b => b.TieneInterplanta)</b></button>
+            <button type="button" class="ao-filtro" data-ao-filtro="plana" aria-pressed="false">Tarifa plana <b data-ao-cuenta="plana">@bookings.Count(b => b.EsClienteEspecial)</b></button>
         </div>
     </div>
 
-    <!-- GRILLA PRINCIPAL DE BOOKINGS -->
-    <div class="table-container shadow-sm">
-        <table class="table-minimal" id="bookingsTable">
-            <thead>
-                <tr>
-                    <th style="width: 25%; padding-left: 24px;">N° Booking</th>
-                    <th style="width: 35%;">Cliente Mandante</th>
-                    <th style="width: 15%;">Servicio Contratado</th>
-                    <th style="width: 25%;">Detalles</th>
-                </tr>
-            </thead>
-            <tbody>
-                @if (Model.Bookings != null && Model.Bookings.Any())
-                {
-                    @foreach (var b in Model.Bookings)
-                    {
-                        <!-- FILA RESUMEN -->
-                        <tr class="row-master collapsed" data-bs-toggle="collapse" data-bs-target="#bkg-@b.IdOperacion" aria-expanded="false">
-                            <td style="padding-left: 24px;" class="font-monospace"><i class="bi bi-chevron-down icon-chevron"></i> @b.NumeroBooking</td>
-                            <td class="text-uppercase text-primary text-truncate" style="max-width: 400px;">@b.Cliente</td>
-                            <td>
-                                <span class="badge bg-light text-dark border px-2 py-1 fw-bold" style="font-size: 10px; letter-spacing: 0.5px;">@b.ServicioContratado</span>
-                            </td>
-                            <td class="cell-detalles">
-                                <div class="detalles-stack">
-                                    @if (b.TieneInterplanta)
-                                    {
-                                        <span class="badge-status badge-status--warning" title="Operación con Múltiples Plantas">
-                                            <i class="bi bi-signpost-split-fill"></i> Interplanta
-                                        </span>
-                                    }
-                                    @if (b.EsClienteEspecial)
-                                    {
-                                        <span class="badge-status badge-status--success" title="Cliente con Tarifa Plana Paquetizada">
-                                            <i class="bi bi-box-seam-fill"></i> Tarifa Plana
-                                        </span>
-                                    }
-                                    @if (b.TieneConceptoPendiente)
-                                    {
-                                        <span class="badge-status badge-status--danger is-pulsing" title="Faltan tarifas por asignar: @string.Join(", ", b.ConceptosPendientes)">
-                                            <i class="bi bi-exclamation-triangle-fill"></i> Falta Tarifa
-                                        </span>
-                                    }
-                                    @if (!b.TieneInterplanta && !b.EsClienteEspecial && !b.TieneConceptoPendiente)
-                                    {
-                                        <span class="text-muted" style="font-size: 10px;">—</span>
-                                    }
-                                </div>
-                            </td>
-                        </tr>
+    <section class="ao-lista" aria-label="Bookings">
+        <div class="ao-cols" aria-hidden="true">
+            <span></span>
+            <span>N° booking</span>
+            <span>Cliente</span>
+            <span>Ruta · naviera</span>
+            <span>Tipo de servicio</span>
+            <span>Estado</span>
+        </div>
 
-                        <!-- LABORATORIO DESPLEGABLE -->
-                        <tr class="collapse row-detail" id="bkg-@b.IdOperacion">
-                            <td colspan="4">
-                                <div class="lab-workspace">
-                                    <div class="d-flex justify-content-between align-items-center mb-4">
-                                        <div>
-                                            <h6 class="m-0 fw-bold" style="font-size: 15px; color: var(--atilson-dark);"><i class="bi bi-sliders text-primary me-2"></i>Centro de Negociación</h6>
-                                            <span class="text-muted fw-bold font-monospace" style="font-size: 11px;">BKG: @b.NumeroBooking | @b.Cliente</span>
-                                        </div>
-                                        <button class="btn btn-dark btn-sm fw-bold px-4 shadow-sm" style="border-radius: 4px;" onclick="guardarAcuerdos(@b.IdOperacion, this)"><i class="bi bi-save me-2"></i> GUARDAR ACUERDOS</button>
-                                    </div>
+        @foreach (var b in bookings)
+        {
+            string contenedores = string.Join(" ", new[] { b.NumeroContenedor }.Concat(b.Unidades.Select(u => u.Nro)).Where(n => !string.IsNullOrWhiteSpace(n)));
+            <article class="ao-item" data-ao-item data-op="@b.IdOperacion" data-tipo="@b.TipoServicio"
+                     data-buscar="@($"{b.NumeroBooking} {b.Cliente} {b.Pol} {b.Pod} {b.Naviera} {contenedores}")"
+                     data-falta="@(b.TieneConceptoPendiente ? "1" : "0")" data-interplanta="@(b.TieneInterplanta ? "1" : "0")" data-plana="@(b.EsClienteEspecial ? "1" : "0")">
+                <button type="button" class="ao-fila" aria-expanded="false" aria-controls="ao-det-@b.IdOperacion">
+                    <i class="bi bi-chevron-right ao-fila__flecha" aria-hidden="true"></i>
+                    <span class="ao-fila__booking">
+                        <strong>@b.NumeroBooking</strong>
+                        <small>@(b.Contenedores > 1 ? $"{b.Contenedores} × {b.TipoContenedor}" : b.TipoContenedor)</small>
+                    </span>
+                    <span class="ao-fila__cliente" title="@b.Cliente">@b.Cliente</span>
+                    <span class="ao-fila__ruta">
+                        <span>@b.Pol <i class="bi bi-arrow-right" aria-hidden="true"></i> @b.Pod</span>
+                        <small>@b.Naviera</small>
+                    </span>
+                    <span class="ao-fila__tipo">
+                        <span class="ao-tipo @(b.TipoServicio == "POR DEFINIR" ? "ao-tipo--vacio" : "")" title="@DescripcionServicio(b.TipoServicio)">@b.TipoServicio</span>
+                    </span>
+                    <span class="ao-fila__estado">
+                        <span class="ao-estados" data-ao-estados><partial name="_AcuerdoEstado" model="b" /></span>
+                        <span class="ao-estado ao-estado--cambios" data-ao-sin-guardar hidden>Sin guardar</span>
+                    </span>
+                </button>
+                <div class="ao-detalle" id="ao-det-@b.IdOperacion" hidden></div>
+            </article>
+        }
 
-                                    @if (b.TieneInterplanta)
-                                    {
-                                        <div class="d-flex align-items-center justify-content-between bg-warning bg-opacity-10 border border-warning border-opacity-50 rounded px-3 py-2 mb-4 shadow-sm">
-                                            <div class="d-flex align-items-center gap-3">
-                                                <i class="bi bi-signpost-split-fill text-warning fs-4"></i>
-                                                <div style="line-height: 1.2;">
-                                                    <span class="fw-bold" style="font-size: 11px; color: #b45309; text-transform: uppercase;">Servicio Interplanta Detectado</span><br>
-                                                    <span class="text-muted" style="font-size: 10px;">Ruta Logística: <strong>@b.RutaInterplanta</strong></span>
-                                                </div>
-                                            </div>
-                                            <button type="button" class="btn btn-sm fw-bold shadow-sm" style="background-color: #fefce8; color: #b45309; border: 1px solid #fde68a; font-size: 10px;" onclick="agregarTramoInterplanta(@b.IdOperacion, this)">
-                                                <i class="bi bi-plus-circle-fill me-1"></i> Añadir Tarifa Interplanta (Costo y Venta)
-                                            </button>
-                                        </div>
-                                    }
+        <p class="ao-vacio" id="aoSinResultados" hidden>Ningún booking coincide con la búsqueda o el filtro.</p>
+        @if (!bookings.Any())
+        {
+            <p class="ao-vacio">No hay bookings en la base de datos.</p>
+        }
+    </section>
 
-                                    @if (b.TieneConceptoPendiente)
-                                    {
-                                        <div class="d-flex align-items-center gap-3 bg-danger bg-opacity-10 border border-danger border-opacity-50 rounded px-3 py-2 mb-4 shadow-sm">
-                                            <i class="bi bi-exclamation-triangle-fill text-danger fs-4"></i>
-                                            <div style="line-height: 1.4;">
-                                                <span class="fw-bold" style="font-size: 11px; color: #b91c1c; text-transform: uppercase;">Faltan Tarifas por Asignar</span><br>
-                                                <span class="text-muted" style="font-size: 11px;">Operaciones no puede continuar editando estos conceptos hasta que agregues el valor abajo: <strong style="color:#b91c1c;">@string.Join(", ", b.ConceptosPendientes)</strong></span>
-                                            </div>
-                                        </div>
-                                    }
-
-                                    <!-- PESTAÑAS (PROVEEDOR / CLIENTE) -->
-                                                                        <ul class="nav lab-tabs" role="tablist">
-                                        <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#prov-@b.IdOperacion" type="button" role="tab">1. LÍNEA PROVEEDOR</button></li>
-                                        <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#cli-@b.IdOperacion" type="button" role="tab">2. LÍNEA CLIENTE</button></li>
-                                        @if (b.EsClienteEspecial)
-                                        {
-                                            <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pack-@b.IdOperacion" type="button" role="tab"><i class="bi bi-box-seam me-1"></i>3. TARIFA PLANA</button></li>
-                                        }
-                                    </ul>
-
-                                    <div class="tab-content">
-                                        <!-- ============================================== -->
-                                        <!-- MUNDO PROVEEDORES (COSTOS / EGRESOS)           -->
-                                        <!-- ============================================== -->
-                                        <div class="tab-pane fade show active" id="prov-@b.IdOperacion" role="tabpanel">
-                                            @{
-                                                string[] matrizOrden = { "Marítimo", "Transporte", "Documental", "Gate-Out/In", "Almacenamiento", "Otros" };
-                                                var egresosTotales = b.Transacciones.Where(t => t.TipoMovimiento == "EGRESO").ToList();
-                                            }
-
-                                            @if (!egresosTotales.Any())
-                                            {
-                                                <div class="alert alert-light border text-center text-muted" style="font-size: 11px;">Aún no hay costos operativos generados para este Booking.</div>
-                                            }
-                                            @foreach (var categoria in matrizOrden)
-                                            {
-                                                var grupo = egresosTotales.Where(t => t.GrupoCobro == categoria).ToList();
-                                                
-                                                if (categoria == "Documental") {
-                                                    var dic = new Dictionary<string, int> { {"HONORARIOS",1}, {"LEGAL",2}, {"EMISIÓN",2}, {"ACLARACIÓN",3}, {"ROLEO",4}, {"CANCELACIÓN",5}, {"ORIGEN",6}, {"FITOSANITARIO",7}, {"SANITARIO",7}, {"CAPTURA",8}, {"ISPS",9}, {"SEGURIDAD",9}, {"GATE",10}, {"COURRIER NACIONAL",11}, {"COURRIER INTERNACIONAL",12}, {"CORRECCIÓN",13} };
-                                                    grupo = grupo.OrderBy(t => {
-                                                        var c = (t.Concepto ?? "").ToUpper();
-                                                        if (c.Contains("REEMISIÓN") || c.Contains(" R1") || c.Contains(" R2") || c.Contains(" R3")) {
-                                                            if (c.Contains("ORIGEN")) return 14;
-                                                            if (c.Contains("FITO") || c.Contains("SANI")) return 15;
-                                                            if (c.Contains("CAPTU")) return 16;
-                                                        }
-                                                        foreach (var kv in dic) if (c.Contains(kv.Key)) return kv.Value;
-                                                        return 99;
-                                                    }).ToList();
-                                                }
-                                                if (categoria == "Marítimo")
-                                                    grupo = grupo.OrderBy(t => AtilsonCargoSpa.Pages.Finanzas.ControlFinancieroModel.OrdenMaritimo(t.Concepto)).ThenBy(t => PosicionAcu(b, t.Concepto)).ThenBy(t => t.Id).ToList();
-                                                if (!grupo.Any()) continue;
-
-                                                var agrupablesProv = grupo.Where(t => EsConceptoAgrupableAcu(t.Concepto))
-                                                    .GroupBy(t => ObtenerConceptoBaseAcu(t.Concepto))
-                                                    .Where(g => g.Count() > 1 && g.Select(t => t.MontoNeto).Distinct().Count() == 1)
-                                                    .ToList();
-                                                var idsAgrupadosProv = agrupablesProv.SelectMany(g => g).Select(t => t.Id).ToHashSet();
-                                                var individualesProv = grupo.Where(t => !idsAgrupadosProv.Contains(t.Id)).ToList();
-
-                                                string iconCls = categoria == "Marítimo" ? "bi-water text-primary" : (categoria == "Transporte" ? "bi-truck text-success" : (categoria == "Documental" ? "bi-file-earmark-check text-purple" : (categoria == "Gate-Out/In" ? "bi-box-arrow-right text-danger" : (categoria == "Almacenamiento" ? "bi-boxes text-warning" : "bi-box text-secondary"))));
-
-                                                <div class="service-title mt-4 d-flex justify-content-between align-items-center">
-                                                    <div>
-                                                        <i class="bi @iconCls me-2 fs-5"></i>
-                                                        SERVICIO @categoria.ToUpper()
-                                                    </div>
-                                                </div>
-<div class="pricing-grid-wrap">
-                                                <table class="pricing-grid">
-                                                    <thead>
-                                                        <tr>
-                                                            <th style="width: 40%;">Concepto / Detalle Operativo</th>
-                                                            <th class="text-end" style="width: 15%;">Tarifa Base Automática</th>
-                                                            <th class="text-center" style="width: 15%;">+ IVA</th>
-                                                            <th class="text-end" style="width: 30%; padding-right: 20px;">Acuerdo Excepcional (Costo Real)</th>
-                                                        </tr>
-                                                    </thead>
-                                                                                                        <tbody>
-                                                        <tbody>
-                                                            @foreach (var tx in individualesProv)
-                                                            {
-                                                                <tr>
-                                                                    <td style="padding-left: 20px;">
-                                                                        @{ string? contAcu = EtiquetaContenedorAcu(b, tx.Concepto); }
-                                                                        <span class="fw-bold text-dark d-block text-uppercase" style="font-size: 12px; letter-spacing: 0.3px;">@(contAcu != null ? ObtenerConceptoBaseAcu(tx.Concepto) : tx.Concepto)@if (contAcu != null) {<span class="badge-contenedor-acu" title="Contenedor de este cobro">@contAcu</span>}</span>
-                                                                        @if (categoria == "Gate-Out/In" && b.AplicaTarifaGatePlana)
-                                                                        {
-                                                                            string movGateAcu = tx.Concepto.ToUpper().Contains("GATE IN") ? "IN" : "OUT"; //
-                                                                            var compsGateAcu = Model.ComponentesGate
-                                                                                .Where(c => c.IdNaviera == b.IdNaviera && c.TipoMovimiento == movGateAcu && c.TipoContenedor == b.TipoGate)
-                                                                                .OrderBy(c => c.Componente).ToList();
-                                                                            if (compsGateAcu.Any())
-                                                                            {
-                                                                                <div class="mt-1 p-2 rounded" style="background:#f8fafc; border:1px dashed #cbd5e1;">
-                                                                                    <span class="d-block mb-1" style="font-size:9px; font-weight:800; color:#94a3b8; text-transform:uppercase;"><i class="bi bi-diagram-3 me-1"></i>Desglose Naviera (tarifa plana)</span>
-                                                                                    @foreach (var cGateAcu in compsGateAcu)
-                                                                                    {
-                                                                                        <div class="d-flex justify-content-between" style="font-size:10.5px;">
-                                                                                            <span class="text-muted text-uppercase">@cGateAcu.Componente</span>
-                                                                                            <span class="fw-bold text-dark">@cGateAcu.Moneda @cGateAcu.ValorNeto?.ToString("N0")</span>
-                                                                                        </div>
-                                                                                    }
-                                                                                </div>
-                                                                            }
-                                                                        }
-                                                                    </td>
-                                                                    <td class="text-end align-middle">
-                                                                        @if (tx.MontoNeto == 0m && !tx.TarifaManual)
-                                                                        {
-                                                                            <span class="text-danger fw-bold" style="font-size: 11px; font-style: italic;">Por asignar</span>
-                                                                        }
-                                                                        else
-                                                                        {
-                                                                            <span class="font-monospace text-muted fw-bold" style="font-size: 13px;">@tx.Moneda @tx.MontoNeto.ToString("N0")</span>
-                                                                            @if (tx.MontoOriginalUsd.HasValue && tx.MontoOriginalUsd.Value > 0)
-                                                                            {
-                                                                                <span class="d-block" style="font-size:9.5px; color:#94a3b8; font-weight:600;">(USD @tx.MontoOriginalUsd.Value.ToString("N2"))</span>
-                                                                            }
-                                                                        }
-                                                                    </td>
-                                                                    <td class="text-center align-middle">
-                                                                        @if (EsExentoIvaAcu(tx))
-                                                                        {
-                                                                            <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25" style="font-size:9px;">EXENTO</span>
-                                                                        }
-                                                                        else
-                                                                        {
-                                                                            <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25" style="font-size:9px;">SÍ (+19%)</span>
-                                                                        }
-                                                                    </td>
-                                                                                                                                        <td style="padding-right: 20px;">
-                                                                        <div class="d-flex justify-content-end mb-1">
-                                                                            <i class="bi bi-clock-history text-muted" style="font-size:11px; cursor:pointer;" title="Ver historial" onclick="abrirModalHistorial('TransaccionFinanciera', @tx.Id)"></i>
-                                                                        </div>
-                                                                        <div class="input-group input-group-sm shadow-sm" style="border-radius: 6px; overflow: hidden;">
-                                                                            @AddonMonedaAcu(tx, "bg-success bg-opacity-10 text-success")
-                                                                            <input type="number" class="form-control input-calibrar border-0 text-success bg-success bg-opacity-10 tx-input"
-                                                                                   data-txid="@tx.Id" step="any"
-                                                                                   data-base="@NumAcu(ValorEditAcu(tx))"
-                                                                                   value="@NumAcu(ValorEditAcu(tx))"
-                                                                                   onkeyup="checkAgreement(this)">
-                                                                        </div>
-                                                                        <input type="hidden" class="tx-justificacion" value="@tx.Justificacion">
-                                                                    </td>
-                                                                </tr>
-                                                            }
-                                                            @foreach (var grpProv in agrupablesProv)
-                                                            {
-                                                                var txsGrpProv = grpProv.ToList();
-                                                                var reprProv = txsGrpProv.First();
-                                                                <tr>
-                                                                    <td style="padding-left: 20px;">
-                                                                        <span class="fw-bold text-dark d-block text-uppercase" style="font-size: 12px; letter-spacing: 0.3px;">@grpProv.Key <span class="badge-contador-acu">x @txsGrpProv.Count</span></span>
-                                                                        <span class="text-muted" style="font-size:9.5px;">Tarifa unitaria — se aplica a los @txsGrpProv.Count contenedores</span>
-                                                                    </td>
-                                                                    <td class="text-end align-middle">
-                                                                        @if (reprProv.MontoNeto == 0m && !reprProv.TarifaManual)
-                                                                        {
-                                                                            <span class="text-danger fw-bold" style="font-size: 11px; font-style: italic;">Por asignar</span>
-                                                                        }
-                                                                        else
-                                                                        {
-                                                                            <span class="font-monospace text-muted fw-bold" style="font-size: 13px;">@reprProv.Moneda @reprProv.MontoNeto.ToString("N0")</span>
-                                                                        }
-                                                                    </td>
-                                                                    <td class="text-center align-middle">
-                                                                        @if (EsExentoIvaAcu(reprProv))
-                                                                        {
-                                                                            <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25" style="font-size:9px;">EXENTO</span>
-                                                                        }
-                                                                        else
-                                                                        {
-                                                                            <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25" style="font-size:9px;">SÍ (+19%)</span>
-                                                                        }
-                                                                    </td>
-                                                                    <td style="padding-right: 20px;">
-                                                                        <div class="input-group input-group-sm shadow-sm" style="border-radius: 6px; overflow: hidden;">
-                                                                            @AddonMonedaAcu(reprProv, "bg-light text-dark")
-                                                                            <input type="number" class="form-control input-calibrar border-0 tx-input"
-                                                                                   data-txids="@string.Join(",", txsGrpProv.Select(t => t.Id))" step="any"
-                                                                                   data-base="@NumAcu(ValorEditAcu(reprProv))"
-                                                                                   value="@NumAcu(ValorEditAcu(reprProv))"
-                                                                                   onkeyup="checkAgreement(this)">
-                                                                        </div>
-                                                                    </td>
-                                                                </tr>
-                                                            }
-                                                        </tbody>
-                                                    </table>
-</div>
-                                                }
-                                            </div>
-
-                                            <!-- ============================================== -->
-                                            <!-- MUNDO CLIENTES (VENTAS / INGRESOS)             -->
-                                        <!-- ============================================== -->
-                                        <div class="tab-pane fade" id="cli-@b.IdOperacion" role="tabpanel">
-                                            @{
-                                                var ingresosPorGrupo = b.Transacciones.Where(t => t.TipoMovimiento == "INGRESO").GroupBy(t => t.GrupoCobro);
-                                            }
-                                            @if (!ingresosPorGrupo.Any())
-                                            {
-                                                <div class="alert alert-light border text-center text-muted" style="font-size: 11px;">Aún no hay ventas generadas para este Booking.</div>
-                                                }
-                                                @foreach (var grupoRaw in ingresosPorGrupo)
-                                                {
-                                                    var grupo = grupoRaw.ToList();
-                                                    if (grupoRaw.Key == "Marítimo")
-                                                        grupo = grupo.OrderBy(t => AtilsonCargoSpa.Pages.Finanzas.ControlFinancieroModel.OrdenMaritimo(t.Concepto)).ThenBy(t => PosicionAcu(b, t.Concepto)).ThenBy(t => t.Id).ToList();
-
-                                                    var agrupablesCli = grupo.Where(t => EsConceptoAgrupableAcu(t.Concepto))
-                                                        .GroupBy(t => ObtenerConceptoBaseAcu(t.Concepto))
-                                                        .Where(g => g.Count() > 1 && g.Select(t => t.MontoNeto).Distinct().Count() == 1)
-                                                        .ToList();
-                                                    var idsAgrupadosCli = agrupablesCli.SelectMany(g => g).Select(t => t.Id).ToHashSet();
-                                                    var individualesCli = grupo.Where(t => !idsAgrupadosCli.Contains(t.Id)).ToList();
-
-                                                    if (grupoRaw.Key == "Documental")
-                                                    {
-                                                    var dic = new Dictionary<string, int> { {"HONORARIOS",1}, {"LEGAL",2}, {"EMISIÓN",2}, {"ACLARACIÓN",3}, {"ROLEO",4}, {"CANCELACIÓN",5}, {"ORIGEN",6}, {"FITOSANITARIO",7}, {"SANITARIO",7}, {"CAPTURA",8}, {"ISPS",9}, {"SEGURIDAD",9}, {"GATE",10}, {"COURRIER NACIONAL",11}, {"COURRIER INTERNACIONAL",12}, {"CORRECCIÓN",13} };
-                                                    grupo = grupo.OrderBy(t => {
-                                                        var c = (t.Concepto ?? "").ToUpper();
-                                                        if (c.Contains("REEMISIÓN") || c.Contains(" R1") || c.Contains(" R2") || c.Contains(" R3")) {
-                                                            if (c.Contains("ORIGEN")) return 14;
-                                                            if (c.Contains("FITO") || c.Contains("SANI")) return 15;
-                                                            if (c.Contains("CAPTU")) return 16;
-                                                        }
-                                                        foreach (var kv in dic) if (c.Contains(kv.Key)) return kv.Value;
-                                                        return 99;
-                                                    }).ToList();
-                                                    individualesCli = grupo.Where(t => !idsAgrupadosCli.Contains(t.Id)).ToList();
-                                                }
-                                                <div class="service-title mt-4 d-flex justify-content-between align-items-center">
-                                                    <div>
-                                                        <i class="bi @(grupoRaw.Key == "Marítimo" ? "bi-water text-primary" : (grupoRaw.Key == "Transporte" ? "bi-truck text-success" : (grupoRaw.Key == "Documental" ? "bi-file-earmark-check text-purple" : (grupoRaw.Key == "Almacenamiento" || grupoRaw.Key == "Depósito" ? "bi-boxes text-warning" : "bi-box text-secondary")))) me-2 fs-5"></i>
-                                                        SERVICIO @grupoRaw.Key
-                                                    </div>
-                                                </div>
-<div class="pricing-grid-wrap">
-                                                <table class="pricing-grid">
-                                                    <thead>
-                                                        <tr>
-                                                            <th style="width: 40%;">Concepto a Facturar</th>
-                                                            <th class="text-end" style="width: 15%;">Tarifa Comercial (Base)</th>
-                                                            <th class="text-center" style="width: 15%;">+ IVA</th>
-                                                            <th class="text-end" style="width: 30%; padding-right: 20px;">Acuerdo Comercial (Venta Real)</th>
-                                                        </tr>
-                                                    </thead>
-                                                        <tbody>
-                                                            @foreach (var tx in individualesCli)
-                                                            {
-                                                                <tr>
-                                                                    <td style="padding-left: 20px;">
-                                                                        @{ string? contAcu = EtiquetaContenedorAcu(b, tx.Concepto); }
-                                                                        <span class="fw-bold text-dark d-block text-uppercase" style="font-size: 12px; letter-spacing: 0.3px;">@(contAcu != null ? ObtenerConceptoBaseAcu(tx.Concepto) : tx.Concepto)@if (contAcu != null) {<span class="badge-contenedor-acu" title="Contenedor de este cobro">@contAcu</span>}</span>
-                                                                    </td>
-                                                                    <td class="text-end align-middle">
-                                                                        @if (tx.MontoNeto == 0m && !tx.TarifaManual)
-                                                                        {
-                                                                            <span class="text-danger fw-bold" style="font-size: 11px; font-style: italic;">Por asignar</span>
-                                                                        }
-                                                                        else
-                                                                        {
-                                                                            <span class="font-monospace text-muted fw-bold" style="font-size: 13px;">@tx.Moneda @tx.MontoNeto.ToString("N0")</span>
-                                                                            @if (tx.MontoOriginalUsd.HasValue && tx.MontoOriginalUsd.Value > 0)
-                                                                            {
-                                                                                <span class="d-block" style="font-size:9.5px; color:#94a3b8; font-weight:600;">(USD @tx.MontoOriginalUsd.Value.ToString("N2"))</span>
-                                                                            }
-                                                                        }
-                                                                    </td>
-                                                                    <td class="text-center align-middle">
-                                                                                                                                                @if (EsExentoIvaAcu(tx))
-                                                                        {
-                                                                            <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25" style="font-size:9px;">EXENTO</span>
-                                                                        }
-                                                                        else
-                                                                        {
-                                                                            <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25" style="font-size:9px;">SÍ (+19%)</span>
-                                                                        }
-                                                                    </td>
-                                                                                                                                        <td style="padding-right: 20px;">
-                                                                        <div class="d-flex justify-content-end mb-1">
-                                                                            <i class="bi bi-clock-history text-muted" style="font-size:11px; cursor:pointer;" title="Ver historial" onclick="abrirModalHistorial('TransaccionFinanciera', @tx.Id)"></i>
-                                                                        </div>
-                                                                        @if (tx.GrupoCobro == "Marítimo" && tx.Concepto.StartsWith("Flete Marítimo"))
-                                                                        {
-                                                                            <div class="d-flex align-items-center justify-content-end gap-1">
-                                                                                <div class="input-group input-group-sm shadow-sm" style="border-radius: 6px; overflow: hidden; max-width:190px;" title="Flete Venta Real">
-                                                                                    @AddonMonedaAcu(tx, "bg-success bg-opacity-10 text-success")
-                                                                                    <input type="number" class="form-control input-calibrar border-0 text-success bg-success bg-opacity-10 tx-input"
-                                                                                           data-txid="@tx.Id" step="any"
-                                                                                           data-base="@NumAcu(ValorEditAcu(tx))"
-                                                                                           value="@NumAcu(ValorEditAcu(tx))"
-                                                                                           onkeyup="checkAgreement(this)">
-                                                                                </div>
-                                                                                <span class="fw-bold text-muted">+</span>
-                                                                                <div class="input-group input-group-sm shadow-sm" style="border-radius: 6px; overflow: hidden; max-width:150px;" title="Handling">
-                                                                                    <span class="input-group-text bg-info bg-opacity-10 text-info fw-bold border-0" style="font-size:10px;">Handling</span>
-                                                                                    <input type="number" class="form-control input-calibrar border-0 text-info bg-info bg-opacity-10 tx-input-profit"
-                                                                                           data-txid-profit="@tx.Id"
-                                                                                           data-base-profit="@tx.ProfitHandling.ToString("0", System.Globalization.CultureInfo.InvariantCulture)"
-                                                                                           value="@tx.ProfitHandling.ToString("0", System.Globalization.CultureInfo.InvariantCulture)"
-                                                                                           onkeyup="checkAgreement(this)">
-                                                                                </div>
-                                                                            </div>
-                                                                        }
-                                                                        else
-                                                                        {
-                                                                            <div class="input-group input-group-sm shadow-sm" style="border-radius: 6px; overflow: hidden;">
-                                                                                @AddonMonedaAcu(tx, "bg-success bg-opacity-10 text-success")
-                                                                                <input type="number" class="form-control input-calibrar border-0 text-success bg-success bg-opacity-10 tx-input"
-                                                                                       data-txid="@tx.Id" step="any"
-                                                                                       data-base="@NumAcu(ValorEditAcu(tx))"
-                                                                                       value="@NumAcu(ValorEditAcu(tx))"
-                                                                                       onkeyup="checkAgreement(this)">
-                                                                            </div>
-                                                                        }
-                                                                        <input type="hidden" class="tx-justificacion" value="@tx.Justificacion">
-                                                                    </td>
-                                                                </tr>
-                                                            }
-                                                            @foreach (var grpCli in agrupablesCli)
-                                                            {
-                                                                var txsGrpCli = grpCli.ToList();
-                                                                var reprCli = txsGrpCli.First();
-                                                                <tr>
-                                                                    <td style="padding-left: 20px;">
-                                                                        <span class="fw-bold text-dark d-block text-uppercase" style="font-size: 12px; letter-spacing: 0.3px;">@grpCli.Key <span class="badge-contador-acu">x @txsGrpCli.Count</span></span>
-                                                                        <span class="text-muted" style="font-size:9.5px;">Tarifa unitaria — se aplica a los @txsGrpCli.Count contenedores</span>
-                                                                    </td>
-                                                                    <td class="text-end align-middle">
-                                                                        @if (reprCli.MontoNeto == 0m && !reprCli.TarifaManual)
-                                                                        {
-                                                                            <span class="text-danger fw-bold" style="font-size: 11px; font-style: italic;">Por asignar</span>
-                                                                        }
-                                                                        else
-                                                                        {
-                                                                            <span class="font-monospace text-muted fw-bold" style="font-size: 13px;">@reprCli.Moneda @reprCli.MontoNeto.ToString("N0")</span>
-                                                                        }
-                                                                    </td>
-                                                                    <td class="text-center align-middle">
-                                                                        @if (EsExentoIvaAcu(reprCli))
-                                                                        {
-                                                                            <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25" style="font-size:9px;">EXENTO</span>
-                                                                        }
-                                                                        else
-                                                                        {
-                                                                            <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25" style="font-size:9px;">SÍ (+19%)</span>
-                                                                        }
-                                                                    </td>
-                                                                    <td style="padding-right: 20px;">
-                                                                        <div class="input-group input-group-sm shadow-sm" style="border-radius: 6px; overflow: hidden;">
-                                                                            @AddonMonedaAcu(reprCli, "bg-success bg-opacity-10 text-success")
-                                                                            <input type="number" class="form-control input-calibrar border-0 text-success bg-success bg-opacity-10 tx-input"
-                                                                                   data-txids="@string.Join(",", txsGrpCli.Select(t => t.Id))" step="any"
-                                                                                   data-base="@NumAcu(ValorEditAcu(reprCli))"
-                                                                                   value="@NumAcu(ValorEditAcu(reprCli))"
-                                                                                   onkeyup="checkAgreement(this)">
-                                                                        </div>
-                                                                    </td>
-                                                                </tr>
-                                                            }
-                                                        </tbody>
-                                                    </table>
-</div>
-                                                }
-                                                                                        </div>
-
-                                            @if (b.EsClienteEspecial)
-                                            {
-                                                <div class="tab-pane fade" id="pack-@b.IdOperacion" role="tabpanel">
-                                                    <div class="d-flex align-items-center gap-3 mb-4 p-3 rounded" style="background:#f0fdf4; border:1px solid #bbf7d0;">
-                                                        <i class="bi bi-patch-check-fill text-success fs-4"></i>
-                                                        <div style="line-height:1.3;">
-                                                            <span class="fw-bold text-success" style="font-size:12px; text-transform:uppercase;">Cliente con Tarifa Plana Paquetizada</span><br>
-                                                            <span class="text-muted" style="font-size:10.5px;">Esta matriz es solo informativa — refleja lo que Comercial configuró en el acuerdo del cliente. Para cambiar qué conceptos están incluidos, edita la tarifa del cliente en <strong>/Comercial</strong>, no aquí.</span>
-                                                        </div>
-                                                    </div>
-<div class="pricing-grid-wrap">
-                                                    <table class="pricing-grid">
-                                                        <thead>
-                                                            <tr>
-                                                                <th style="width: 60%;">Concepto Documental</th>
-                                                                <th class="text-center" style="width: 40%;">Cobertura</th>
-                                                            </tr>
-                                                        </thead>
-                                                        <tbody>
-                                                            @foreach (var kv in b.MatrizTarifaPlana)
-                                                            {
-                                                                <tr>
-                                                                    <td style="padding-left: 20px;">
-                                                                        <span class="fw-bold text-dark d-block text-uppercase" style="font-size: 12px; letter-spacing: 0.3px;">@kv.Key</span>
-                                                                    </td>
-                                                                    <td class="text-center align-middle">
-                                                                        <div class="d-inline-flex align-items-center gap-2 px-3 py-2 rounded" style="background: @(kv.Value ? "#f0fdf4" : "#f8fafc"); border: 1px solid @(kv.Value ? "#86efac" : "#e2e8f0"); opacity: 0.9; cursor: not-allowed;" title="Definido en el acuerdo comercial del cliente — no editable aquí">
-                                                                            <input type="checkbox" class="pro-check" checked="@(kv.Value ? "checked" : null)" disabled style="pointer-events:none;">
-                                                                            <span class="fw-bold" style="font-size: 10px; letter-spacing:0.3px; color: @(kv.Value ? "#16a34a" : "#94a3b8");">
-                                                                                @(kv.Value ? "NO APLICA (Incluido en Paquete)" : "APLICA (Se cobra aparte)")
-                                                                            </span>
-                                                                            <i class="bi bi-lock-fill" style="font-size: 9px; color:#94a3b8;"></i>
-                                                                        </div>
-                                                                    </td>
-                                                                </tr>
-                                                            }
-                                                        </tbody>
-                                                    </table>
-</div>
-                                                </div>
-                                            }
-                                        </div>
-                                    </div>
-                                </td>
-                            </tr>
-                        }
-                    }
-                else
-                {
-                    <tr>
-                        <td colspan="4" class="text-center py-5 text-muted">
-                            <i class="bi bi-inbox fs-1 d-block mb-3 opacity-25"></i>
-                            <span class="fw-bold" style="font-size: 13px;">No hay Bookings en la base de datos.</span>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-    </div>
+    <nav class="ao-paginas" aria-label="Páginas de bookings">
+        <span id="aoResumen" role="status"></span>
+        <div>
+            <button type="button" class="ao-btn ao-btn--mini" id="aoAnterior"><i class="bi bi-chevron-left" aria-hidden="true"></i> Anterior</button>
+            <span id="aoPagina"></span>
+            <button type="button" class="ao-btn ao-btn--mini" id="aoSiguiente">Siguiente <i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+        </div>
+    </nav>
 </div>
 
-<div class="modal fade" id="modalHistorialComercial" tabindex="-1">
-    <div class="modal-dialog modal-dialog-centered modal-lg">
+<div class="modal fade ao-modal" id="modalHistorialComercial" tabindex="-1" aria-labelledby="aoHistorialTitulo" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
         <div class="modal-content">
-            <div class="modal-header" style="background: var(--atilson-dark);">
-                <h5 class="modal-title text-white fw-bold" style="font-size:14px;"><i class="bi bi-clock-history me-2"></i>Historial de Cambios</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            <div class="modal-header">
+                <h2 class="modal-title" id="aoHistorialTitulo"><i class="bi bi-clock-history" aria-hidden="true"></i> Historial de cambios</h2>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
-            <div class="modal-body" id="historialComercialBody" style="max-height: 60vh; overflow-y:auto; background:#f8fafc;">
-                <div class="text-center text-muted py-4">Cargando...</div>
-            </div>
+            <div class="modal-body" id="historialComercialBody"></div>
         </div>
     </div>
 </div>
-
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
 @section Scripts {
-    <script>
-        function checkAgreement(input) {
-            if (input.tagName === 'SELECT') {
-                input.classList.toggle('is-modified', input.value !== input.getAttribute('data-base'));
-                return;
-            }
-            const baseValue = parseFloat(input.getAttribute('data-base'));
-            const currentValue = parseFloat(input.value);
-            if (!isNaN(currentValue) && currentValue !== baseValue) {
-                input.classList.add('is-modified');
-            } else {
-                input.classList.remove('is-modified');
-            }
-        }
-
-        function guardarAcuerdos(idOperacion, btn) {
-            const detailRow = document.getElementById('bkg-' + idOperacion);
-            if (!detailRow) return;
-
-            const payload = [];
-            const inputs = detailRow.querySelectorAll('.tx-input');
-
-                                                        inputs.forEach(input => {
-                    const idTxsRaw = input.getAttribute('data-txids'); // fila agrupada (x N contenedores)
-                    const idTx = input.getAttribute('data-txid');      // fila individual
-                    const baseVal = parseFloat(input.getAttribute('data-base'));
-                    const currentVal = parseFloat(input.value);
-                    const montoChanged = !isNaN(currentVal) && currentVal !== baseVal;
-
-                    // Flete Marítimo trae un segundo input (Profit/Handling) asociado al mismo data-txid.
-                    let profitVal = null, profitBaseVal = null, profitChanged = false;
-                    if (idTx) {
-                        const profitInput = detailRow.querySelector(`.tx-input-profit[data-txid-profit="${idTx}"]`);
-                        if (profitInput) {
-                            profitBaseVal = parseFloat(profitInput.getAttribute('data-base-profit'));
-                            profitVal = parseFloat(profitInput.value);
-                            profitChanged = !isNaN(profitVal) && profitVal !== profitBaseVal;
-                        }
-                    }
-
-                    // Moneda del acuerdo (conceptos marítimos, nov-2026).
-                    const monedaSel = input.closest('.input-group')?.querySelector('.tx-moneda');
-                    const moneda = monedaSel ? monedaSel.value : null;
-                    const monedaChanged = !!monedaSel && monedaSel.value !== monedaSel.getAttribute('data-base');
-
-                    if (!montoChanged && !profitChanged && !monedaChanged) return;
-
-                    const montoFinal = montoChanged ? currentVal : baseVal;
-                    const profitFinal = (profitVal !== null && !isNaN(profitVal)) ? profitVal : (profitBaseVal || 0);
-
-                    if (idTxsRaw) {
-                        idTxsRaw.split(',').forEach(id => {
-                            payload.push({ IdTx: parseInt(id), NuevoMonto: montoFinal, ProfitHandling: profitFinal, Justificacion: '', Moneda: moneda });
-                        });
-                    } else {
-                        payload.push({ IdTx: parseInt(idTx), NuevoMonto: montoFinal, ProfitHandling: profitFinal, Justificacion: '', Moneda: moneda });
-                    }
-                });
-
-            if (payload.length === 0) { Swal.fire('Información', 'No has modificado ninguna tarifa.', 'info'); return; }
-
-            Swal.fire({
-                title: 'Motivo del Cambio',
-                input: 'textarea',
-                inputPlaceholder: 'Explique el motivo de este ajuste de tarifa...',
-                inputValidator: (value) => { if (!value || !value.trim()) return 'El motivo es obligatorio.'; },
-                showCancelButton: true,
-                confirmButtonText: 'Guardar Acuerdos',
-                confirmButtonColor: '#0f172a',
-                cancelButtonText: 'Cancelar'
-            }).then((result) => {
-                if (!result.isConfirmed) return;
-                const motivo = result.value.trim();
-                payload.forEach(p => p.Justificacion = motivo);
-
-                const originalBtnText = btn.innerHTML;
-                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> GUARDANDO...';
-                btn.disabled = true;
-                const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
-
-                fetch(`?handler=GuardarAcuerdos&idOperacion=${idOperacion}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': token },
-                    body: JSON.stringify(payload)
-                })
-                .then(res => res.json())
-                .then(data => {
-                    btn.innerHTML = originalBtnText; btn.disabled = false;
-                    if (data.success) { Swal.fire('¡Acuerdos Cerrados!', 'Las calibraciones fueron sobreescritas en Finanzas.', 'success').then(() => window.location.reload()); }
-                    else { Swal.fire('Error', data.message || 'No se pudo guardar', 'error'); }
-                    }).catch(err => {
-                        Swal.fire('Error de conexión', 'No se pudo contactar con el servidor.', 'error');
-                        btn.innerHTML = originalBtnText; btn.disabled = false;
-                    });
-            });
-        }
-
-        function agregarTramoInterplanta(idOperacion, btnElement) {
-            Swal.fire({
-                title: '<i class="bi bi-signpost-split-fill text-warning"></i> Añadir Tarifa Interplanta',
-                html: `
-                            <p style="font-size:13px;" class="text-muted">Se agregará la línea de <strong>Costo (Proveedor)</strong> y <strong>Venta (Cliente)</strong> bajo la categoría Transporte Terrestre.</p>
-                            <select id="swalTipoTramo" class="form-select mb-3 fw-bold">
-                                <option value="TARIFA PLANA INTERPLANTA (<20 KM)">Tarifa Plana Corta (Porteo < 20 KM)</option>
-                                <option value="FLETE TERRESTRE (TRAMO INTERPLANTA ADICIONAL)">Tramo Largo Independiente (> 20 KM)</option>
-                            </select>
-                            <div class="input-group mb-2">
-                                <select id="swalMonedaTramo" class="form-select" style="max-width: 100px;"><option value="CLP">CLP</option><option value="USD">USD</option></select>
-                                <input type="number" id="swalMontoTramo" class="form-control fw-bold" placeholder="Monto Base Proveedor..." />
-                            </div>
-                            <small class="text-muted" style="font-size: 10px;">Podrás calibrar el margen de venta en la tabla del cliente.</small>`,
-                showCancelButton: true, confirmButtonText: 'Añadir a Finanzas', cancelButtonText: 'Cancelar', confirmButtonColor: '#0f172a',
-                preConfirm: () => {
-                    const concepto = document.getElementById('swalTipoTramo').value;
-                    const monto = parseFloat(document.getElementById('swalMontoTramo').value);
-                    const moneda = document.getElementById('swalMonedaTramo').value;
-                    if (!monto || isNaN(monto)) { Swal.showValidationMessage('Ingresa un monto válido'); return false; }
-                    return { concepto, monto, moneda };
-                }
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
-                    const originalHtml = btnElement.innerHTML;
-                    btnElement.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Procesando...'; btnElement.disabled = true;
-
-                    fetch(`?handler=AñadirTramoInterplanta`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': token },
-                        body: JSON.stringify({ IdOperacion: idOperacion, Concepto: result.value.concepto, MontoNeto: result.value.monto, Moneda: result.value.moneda })
-                    }).then(res => res.json()).then(data => {
-                        if (data.success) {
-                            btnElement.outerHTML = `<span class="badge bg-success bg-opacity-10 text-success border border-success px-2 py-2" style="font-size: 10px;"><i class="bi bi-check-circle-fill me-1"></i> Costo y Venta añadidos</span>`;
-                            setTimeout(() => { window.location.reload(); }, 1500);
-                        } else {
-                            btnElement.innerHTML = originalHtml; btnElement.disabled = false; Swal.fire('Error', data.message, 'error');
-                        }
-                    }).catch(() => {
-                        btnElement.innerHTML = originalHtml; btnElement.disabled = false; Swal.fire('Error', 'Fallo de conexión', 'error');
-                    });
-                }
-            });
-        }
-
-        function abrirModalHistorial(tipoEntidad, idRegistro) {
-            const body = document.getElementById('historialComercialBody');
-            body.innerHTML = '<div class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Cargando historial...</div>';
-            new bootstrap.Modal(document.getElementById('modalHistorialComercial')).show();
-
-            fetch(`?handler=Historial&tipoEntidad=${encodeURIComponent(tipoEntidad)}&idRegistro=${idRegistro}`)
-                .then(res => res.json())
-                .then(data => {
-                    if (!data || data.length === 0) {
-                        body.innerHTML = '<div class="text-center text-muted py-4"><i class="bi bi-inbox fs-2 d-block mb-2 opacity-25"></i>Sin cambios registrados aún.</div>';
-                        return;
-                    }
-                    let html = '<div class="d-flex flex-column gap-2">';
-                    data.forEach(h => {
-                        html += `<div class="border rounded p-3 bg-white shadow-sm">
-                                    <div class="d-flex justify-content-between align-items-center mb-2">
-                                        <span class="fw-bold text-dark" style="font-size:11px; text-transform:uppercase;"><i class="bi bi-person-fill me-1 text-primary"></i>${h.usuario}</span>
-                                        <span class="text-muted" style="font-size:10px;"><i class="bi bi-calendar3 me-1"></i>${h.fecha}</span>
-                                    </div>
-                                    <div class="mb-2" style="font-size:11px; color:#64748b; font-weight:700; text-transform:uppercase;">${h.campo}</div>
-                                    <div class="d-flex align-items-center gap-2 mb-2">
-                                        <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25" style="font-size:11px;">${h.valorAnterior ?? '-'}</span>
-                                        <i class="bi bi-arrow-right text-muted"></i>
-                                        <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25" style="font-size:11px;">${h.valorNuevo ?? '-'}</span>
-                                    </div>
-                                    <div class="text-dark" style="font-size:12px; font-style:italic; border-left:3px solid #cbd5e1; padding-left:10px;">${h.comentario}</div>
-                                </div>`;
-                    });
-                    html += '</div>';
-                    body.innerHTML = html;
-                })
-                .catch(() => { body.innerHTML = '<div class="text-center text-danger py-4">No se pudo cargar el historial.</div>'; });
-        }
-
-        function filterBookings() {
-            const input = document.getElementById('liveSearchInput');
-            const filter = input.value.toUpperCase();
-            const table = document.getElementById('bookingsTable');
-            const mainRows = table.getElementsByClassName('row-master');
-
-            for (let i = 0; i < mainRows.length; i++) {
-                const bkgCol = mainRows[i].getElementsByTagName("td")[0];
-                const cliCol = mainRows[i].getElementsByTagName("td")[1];
-                if (bkgCol || cliCol) {
-                    const bkgText = bkgCol.textContent || bkgCol.innerText;
-                    const cliText = cliCol.textContent || cliCol.innerText;
-                    if (bkgText.toUpperCase().indexOf(filter) > -1 || cliText.toUpperCase().indexOf(filter) > -1) {
-                        mainRows[i].style.display = "";
-                    } else {
-                        mainRows[i].style.display = "none";
-                        const targetId = mainRows[i].getAttribute('data-bs-target').substring(1);
-                        const detailRow = document.getElementById(targetId);
-                        if (detailRow && detailRow.classList.contains('show')) {
-                            new bootstrap.Collapse(detailRow, { toggle: false }).hide();
-                        }
-                    }
-                }
-            }
-        }
-    </script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="~/js/acuerdos-operativos.js" asp-append-version="true"></script>
 }

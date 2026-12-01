@@ -219,7 +219,7 @@ namespace AtilsonCargoSpa.Services
         public string? CorreoAvisoInterno => !string.IsNullOrWhiteSpace(_config["PortalRegistro:CorreoAviso"]) ? _config["PortalRegistro:CorreoAviso"] : _config["Smtp:Sender"];
 
         /// <summary>true si el SMTP tiene remitente y contraseña (sin eso ningún correo sale).</summary>
-        public bool CorreoConfigurado => !string.IsNullOrWhiteSpace(_config["Smtp:Sender"]) && !string.IsNullOrWhiteSpace(_config["Smtp:Password"]);
+        public bool CorreoConfigurado => _email.DiagnosticarConfiguracion().Valido; // 17-nov: SMTP, Microsoft Graph o modo demo
 
         /// <summary>
         /// Internos que reciben el aviso de un registro nuevo (nov-2026): los correos de
@@ -295,8 +295,9 @@ namespace AtilsonCargoSpa.Services
         {
             if (string.IsNullOrWhiteSpace(_config["Smtp:Sender"]))
                 return (false, "Falta configurar Smtp:Sender (el correo que envía).");
-            if (string.IsNullOrWhiteSpace(_config["Smtp:Password"]))
-                return (false, "Falta configurar Smtp:Password (contraseña de aplicación de Gmail). En el servidor: variable de entorno Smtp__Password; en desarrollo: dotnet user-secrets set \"Smtp:Password\" \"...\".");
+            var estadoCorreo = _email.DiagnosticarConfiguracion(); // 17-nov: SMTP o Microsoft Graph
+            if (!estadoCorreo.Valido)
+                return (false, estadoCorreo.Mensaje);
             try
             {
                 await _email.EnviarCorreoAsync(destino, "Prueba de correo del ERP Atilson", Plantilla("Prueba de correo",
@@ -306,7 +307,7 @@ namespace AtilsonCargoSpa.Services
             catch (Exception ex)
             {
                 string detalle = (ex.InnerException ?? ex).Message;
-                if (detalle.Contains("5.7.0") || detalle.Contains("5.7.8") || detalle.Contains("Authentication", StringComparison.OrdinalIgnoreCase))
+                if (!detalle.Contains("Microsoft") && (detalle.Contains("5.7.0") || detalle.Contains("5.7.8") || detalle.Contains("Authentication", StringComparison.OrdinalIgnoreCase)))
                     detalle += " — Gmail rechazó la contraseña: usa una «contraseña de aplicación» de la cuenta remitente (requiere verificación en dos pasos).";
                 _logger.LogWarning(ex, "Prueba de correo fallida a {Destino}", destino);
                 return (false, "No se pudo enviar: " + detalle);

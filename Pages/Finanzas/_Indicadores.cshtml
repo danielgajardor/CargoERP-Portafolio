@@ -11,7 +11,7 @@
         v.Fecha!.Value.Date >= DateTime.Today.AddDays(-7));
     bool todosBc = actualizados && datos.All(v => v.Fuente == AtilsonCargoSpa.Services.IndicadoresEconomicosService.FuenteBancoCentral);
     string Monto(AtilsonCargoSpa.Services.IndicadorValor v) =>
-        v.Valor > 0 && v.Fecha.HasValue ? "$" + v.Valor.ToString("N2", es) : "Sin dato";
+        v.Valor > 0 && v.Fecha.HasValue ? "$" + v.Valor.MontoFmt("N2", es) : "Sin dato";
     string Ayuda(string nombre, AtilsonCargoSpa.Services.IndicadorValor v) =>
         nombre + (v.Fecha.HasValue ? " del " + v.Fecha.Value.ToString("dd-MM-yyyy") : " sin fecha") + " · " + v.Fuente;
 }

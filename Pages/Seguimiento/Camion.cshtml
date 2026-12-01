@@ -1,0 +1,183 @@
+@page
+@model AtilsonCargoSpa.Pages.Seguimiento.CamionModel
+@{
+    Layout = null;
+    ViewData["Title"] = "Compartir ubicación · ATILSON";
+}
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Compartir ubicación · ATILSON</title>
+    <style>
+        :root { color-scheme: light; }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background: #f5f3fa; color: #241739; }
+        .top { background: linear-gradient(125deg, #261540, #563087); padding: 28px 22px 47px; color: white; }
+        .top-inner { max-width: 480px; margin: 0 auto; }
+        .brand { font-weight: 900; letter-spacing: .12em; font-size: 18px; }
+        .brand small { display: block; font-size: 10px; font-weight: 600; letter-spacing: .19em; opacity: .7; margin-top: 3px; }
+        h1 { margin: 22px 0 6px; font-size: 25px; line-height: 1.15; }
+        .top p { font-size: 13px; opacity: .8; margin: 0; line-height: 1.6; }
+        main { max-width: 480px; margin: -23px auto 20px; padding: 0 15px; position: relative; }
+        .card { background: #fff; border: 1px solid #e7e1ee; border-radius: 16px; box-shadow: 0 12px 36px rgba(33, 19, 56, .07); padding: 22px; }
+        .label { color: #81728e; text-transform: uppercase; letter-spacing: .06em; font-size: 10px; font-weight: 800; }
+        .booking { font-size: 23px; font-weight: 850; color: #32194d; margin: 5px 0 16px; overflow-wrap: anywhere; }
+        .estado { background: #f8f6fb; border: 1px solid #eee9f5; border-radius: 11px; padding: 14px; margin: 15px 0; font-size: 13px; line-height: 1.5; }
+        .estado.ok { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+        .estado.error { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+        button { font: inherit; width: 100%; min-height: 48px; border: 0; border-radius: 10px; cursor: pointer; font-size: 15px; font-weight: 750; }
+        .start { background: #6d2d9e; color: white; }
+        .stop { background: #fff; color: #b91c1c; border: 1px solid #fecaca; margin-top: 10px; }
+        button:disabled { opacity: .6; cursor: not-allowed; }
+        .nota { font-size: 12px; color: #6c607a; line-height: 1.7; margin: 14px 0 0; }
+        .nota strong { color: #4d3b63; }
+        .sub { font-size: 12px; color: #867c91; text-align: center; padding: 18px; }
+        @@media (max-width: 360px) { h1 { font-size: 22px; } .card { padding: 16px; } }
+    </style>
+</head>
+<body>
+    <header class="top">
+        <div class="top-inner">
+            <div class="brand">ATILSON<small>CARGO SPA · LOGÍSTICA</small></div>
+            <h1>Compartir ubicación</h1>
+            <p>Seguimiento voluntario del traslado de carga.</p>
+        </div>
+    </header>
+    <main>
+        <section class="card">
+            @if (!Model.EnlaceValido)
+            {
+                <h2 style="font-size:18px;">Enlace no disponible</h2>
+                <p class="nota">El enlace GPS ha vencido, fue detenido o ya no está activo. Solicita uno nuevo al equipo de ATILSON.</p>
+            }
+            else
+            {
+                <div class="label">Booking asignado</div>
+                <div class="booking">@Model.Booking</div>
+                <div class="label">Caducidad del enlace</div>
+                <p class="nota" style="margin:4px 0 15px;">@Model.Expira.ToLocalTime().ToString("dd/MM/yyyy HH:mm") (hora de este servidor)</p>
+                <div class="estado" id="gps-estado" role="status" aria-live="polite">Ubicación desactivada. Para comenzar, autoriza el GPS cuando te lo solicite el teléfono.</div>
+                <form id="gps-form" method="post">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="token" value="@Model.Token" />
+                </form>
+                <button class="start" type="button" id="gps-iniciar">Compartir mi ubicación</button>
+                <button class="stop" type="button" id="gps-detener" hidden>Detener seguimiento</button>
+                <p class="nota"><strong>Privacidad:</strong> compartir tu ubicación es opcional. ATILSON recibe solo la última posición mientras la página esté activa. Puedes detenerlo aquí. El enlace vence automáticamente después de 8 horas.</p>
+                <p class="nota">Para que las posiciones se actualicen, <strong>mantén esta página abierta y el teléfono activo</strong>. El GPS del navegador puede suspenderse al bloquear la pantalla o cambiar de aplicación.</p>
+            }
+        </section>
+        <div class="sub">ATILSON · Información de transporte</div>
+    </main>
+    @if (Model.EnlaceValido)
+    {
+        <script>
+        (function () {
+            'use strict';
+            const form = document.getElementById('gps-form');
+            const iniciar = document.getElementById('gps-iniciar');
+            const detener = document.getElementById('gps-detener');
+            const estado = document.getElementById('gps-estado');
+            const csrf = form.querySelector('input[name="__RequestVerificationToken"]').value;
+            const token = form.querySelector('input[name="token"]').value;
+            let intervalo = null;
+            let enviando = false;
+            let compartiendo = false;
+
+            function mensaje(texto, tipo) {
+                estado.textContent = texto;
+                estado.className = 'estado' + (tipo ? ' ' + tipo : '');
+            }
+            async function enviar(handler, campos) {
+                const data = new FormData();
+                data.append('token', token);
+                if (campos) Object.entries(campos).forEach(([k, v]) => {
+                    if (v !== null && v !== undefined && Number.isFinite(v)) data.append(k, String(v));
+                });
+                const r = await fetch(window.location.pathname + '?handler=' + handler, {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: { 'RequestVerificationToken': csrf },
+                    body: data, cache: 'no-store'
+                });
+                const tipo = r.headers.get('content-type') || '';
+                const respuesta = tipo.includes('application/json') ? await r.json() : null;
+                if (!r.ok) {
+                    const detalle = respuesta?.mensaje ||
+                        (r.status === 400 ? 'El servidor rechazó las coordenadas o la validación de seguridad.' :
+                        r.status === 403 ? 'La sesión de seguridad venció: abre de nuevo el enlace GPS.' :
+                        'No se pudo contactar al servidor (HTTP ' + r.status + ').');
+                    throw new Error(detalle);
+                }
+                return respuesta;
+            }
+            function detenerLocal() {
+                compartiendo = false;
+                if (intervalo !== null) clearInterval(intervalo);
+                intervalo = null;
+                iniciar.hidden = false;
+                detener.hidden = true;
+                iniciar.disabled = false;
+                enviando = false;
+            }
+            function leerPosicion() {
+                if (!compartiendo || enviando) return;
+                enviando = true;
+                navigator.geolocation.getCurrentPosition(async p => {
+                    if (!compartiendo) { enviando = false; return; }
+                    try {
+                        await enviar('Actualizar', {
+                            lat: p.coords.latitude, lon: p.coords.longitude,
+                            precisionMetros: p.coords.accuracy,
+                            velocidadMetrosPorSegundo: p.coords.speed
+                        });
+                        mensaje('Compartiendo ubicación · Último envío ' +
+                            new Date().toLocaleTimeString('es-CL') +
+                            ' · Precisión aproximada ' + Math.round(p.coords.accuracy) + ' m', 'ok');
+                    } catch (e) {
+                        mensaje(e.message || 'No se pudo enviar la ubicación.', 'error');
+                        detenerLocal();
+                    } finally { enviando = false; }
+                }, error => {
+                    enviando = false;
+                    const detalle = error.code === 1
+                        ? 'Debes permitir la ubicación en tu navegador para iniciar el seguimiento.'
+                        : 'No se pudo obtener GPS. Comprueba la señal e intenta mantener la página abierta.';
+                    mensaje(detalle, 'error');
+                    if (error.code === 1) detenerLocal();
+                }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 12000 });
+            }
+
+            iniciar.addEventListener('click', () => {
+                if (!window.isSecureContext || !navigator.geolocation) {
+                    mensaje('Para activar el GPS debes abrir este enlace mediante HTTPS en un navegador compatible.', 'error');
+                    return;
+                }
+                compartiendo = true;
+                iniciar.hidden = true;
+                detener.hidden = false;
+                mensaje('Solicitando permiso de ubicación…');
+                leerPosicion();
+                intervalo = setInterval(leerPosicion, 5000);
+            });
+            detener.addEventListener('click', async () => {
+                detenerLocal();
+                mensaje('Deteniendo seguimiento…');
+                try {
+                    await enviar('Detener');
+                    mensaje('Seguimiento detenido. Este enlace ya no puede transmitir.', 'ok');
+                    iniciar.hidden = true;
+                } catch (e) {
+                    mensaje('Se detuvo el envío desde este teléfono, pero no se pudo revocar el enlace. Contacta a ATILSON.', 'error');
+                }
+            });
+            document.addEventListener('visibilitychange', () => {
+                if (compartiendo && !document.hidden) leerPosicion();
+            });
+        }());
+        </script>
+    }
+</body>
+</html>

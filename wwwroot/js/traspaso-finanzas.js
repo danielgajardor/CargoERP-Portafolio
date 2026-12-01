@@ -34,6 +34,12 @@
         return Promise.resolve();
     }
 
+    // En Detalle la vista se actualiza sin recargar; en el Main Board se recarga como antes.
+    function refrescarVista() {
+        if (window.refrescarDetalle) window.refrescarDetalle();
+        else location.reload();
+    }
+
     function post(handler, datos) {
         var fd = new FormData();
         Object.keys(datos).forEach(function (k) { fd.append(k, datos[k] == null ? '' : datos[k]); });
@@ -66,7 +72,7 @@
         confirmar.then(function (ok) {
             if (!ok) return;
             post('FinalizarTarea', { id: id }).then(function (d) {
-                if (d.success) aviso('success', 'Tarea finalizada', d.message).then(function () { location.reload(); });
+                if (d.success) { aviso('success', 'Tarea finalizada', d.message); refrescarVista(); }
                 else aviso('warning', 'No se pudo finalizar', d.message || 'Revisa los requisitos.');
             }).catch(function () { aviso('error', 'Error', 'No se pudo conectar con el servidor.'); });
         });
@@ -78,7 +84,7 @@
             var m = prompt('Motivo de la reapertura (' + MOTIVOS.join(', ') + '):', MOTIVOS[0]);
             if (!m) return;
             post('ReabrirTarea', { id: id, motivo: m, comentario: '' }).then(function (d) {
-                alert(d.message); if (d.success) location.reload();
+                alert(d.message); if (d.success) refrescarVista();
             });
             return;
         }
@@ -158,7 +164,7 @@
             if (r.value.archivo) datos.respaldo = r.value.archivo;
             Swal.fire({ title: 'Reabriendo…', allowOutsideClick: false, showConfirmButton: false, didOpen: function () { Swal.showLoading(); } });
             post('ReabrirTarea', datos).then(function (d) {
-                if (d.success) aviso('success', 'Operación reabierta', d.message).then(function () { location.reload(); });
+                if (d.success) { aviso('success', 'Operación reabierta', d.message); refrescarVista(); }
                 else aviso('warning', 'No se pudo reabrir', d.message);
             }).catch(function () { aviso('error', 'Error', 'No se pudo conectar con el servidor.'); });
         });

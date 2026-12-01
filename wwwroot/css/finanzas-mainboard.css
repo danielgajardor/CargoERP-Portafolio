@@ -183,3 +183,35 @@ body:has(.fmb) { background: #f5f6fa; }
 .fin-ind-punto { width: 7px; height: 7px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 3px rgba(52,211,153,.18); }
 .fin-ind-fuente { font-size: 11px; color: #7a7396; padding-left: 12px; border-left: 1px solid #e0dbee; }
 .fin-ind--viejo .fin-ind-punto { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.18); }
+
+/* ---- 17-nov: estados y conteos en texto (sin tarjetas), columnas de ancho fijo y alineadas ---- */
+.fmb-table--fija { table-layout: fixed; }
+.fmb-table--fija td, .fmb-table--fija th { overflow: hidden; text-overflow: ellipsis; }
+.fmb-table--fija .fmb-cliente { white-space: nowrap; }
+.fmb-c-booking { width: 170px; }
+.fmb-c-cliente { width: 26%; }
+.fmb-c-estado { width: 150px; }
+.fmb-c-conceptos { width: 130px; }
+.fmb-c-accion { width: 140px; }
+.fmb-c-cont { width: 150px; }
+.fmb-estado { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; line-height: 18px; white-space: nowrap; color: var(--fmb-ink-2); }
+.fmb-estado::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.fmb-estado i { font-size: 11px; }
+.fmb-estado--bad { color: var(--fmb-bad); }
+.fmb-estado--warn { color: var(--fmb-warn); }
+.fmb-estado--reab { color: #c2410c; }
+.fmb-estado--nuevo { color: #2563eb; }
+.fmb-estado--ok { color: #15803d; }
+.fmb-estado--muted { color: var(--fmb-faint); }
+.fmb-sub { display: block; margin-top: 2px; font-size: 11px; font-weight: 500; line-height: 15px; color: var(--fmb-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fmb-sub--warn { color: var(--fmb-warn); font-size: 12px; margin-top: 0; }
+.fmb-sub--bad { color: var(--fmb-bad); font-weight: 700; }
+.fmb-sub-fuerte { font-weight: 700; color: var(--fmb-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fmb-sin { color: var(--fmb-faint); }
+.fmb-detalle-txt { font-size: 12px; line-height: 1.45; }
+.fmb-table .fmb-fila-detalle > td { background: #f8fafc; padding: 4px 14px 8px 28px; }
+.fmb-table .fmb-fila-detalle:hover > td { background: #f8fafc; }
+.fmb-subtabla { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; }
+.fmb-subtabla td { padding: 7px 10px; border-bottom: 1px dashed #e2e8f0; vertical-align: middle; }
+.fmb-subtabla tr:last-child td { border-bottom: 0; }
+.fmb-subtabla .num { text-align: right; }

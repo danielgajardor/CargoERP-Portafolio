@@ -1,0 +1,271 @@
+﻿@model AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel.BookingDetalleVista
+@using AtilsonCargoSpa.Helpers
+@using AtilsonCargoSpa.Pages.Comercial
+@{
+    var b = Model.Booking;
+    var proveedor = AcuerdoVista.Armar(b, "EGRESO");
+    var cliente = AcuerdoVista.Armar(b, "INGRESO");
+    int lineasProveedor = proveedor.Sum(g => g.Lineas.Count);
+    int lineasCliente = cliente.Sum(g => g.Lineas.Count);
+    // Qué falta y en cuál línea (costo, venta o ambas).
+    var faltan = b.Transacciones.Where(t => t.EstadoFila == "PENDIENTE VALORIZAR")
+        .GroupBy(t => AcuerdoVista.ConceptoBase(t.Concepto))
+        .Select(g => new
+        {
+            Concepto = g.Key,
+            Linea = g.All(t => t.TipoMovimiento == "EGRESO") ? "costo" : g.All(t => t.TipoMovimiento == "INGRESO") ? "venta" : "costo y venta"
+        }).ToList();
+    int porAsignarProveedor = proveedor.Sum(g => g.Lineas.Count(l => AcuerdoVista.PorAsignar(l.Cobro)));
+    int porAsignarCliente = cliente.Sum(g => g.Lineas.Count(l => AcuerdoVista.PorAsignar(l.Cobro)));
+}
+<div class="ao-panel" data-ao-panel data-op="@b.IdOperacion" data-booking="@b.NumeroBooking"
+     data-falta="@(b.TieneConceptoPendiente ? "1" : "0")">
+    <template data-ao-estado-nuevo><partial name="_AcuerdoEstado" model="b" /></template>
+
+    <div class="ao-panel__barra">
+        <div class="ao-tabs" role="tablist" aria-label="Líneas del booking @b.NumeroBooking">
+            <button type="button" role="tab" class="ao-tab is-activo" aria-selected="true" data-ao-tab="proveedor">
+                <i class="bi bi-truck" aria-hidden="true"></i> Línea proveedor <small>costo</small> <b>@lineasProveedor</b>
+                @if (porAsignarProveedor > 0)
+                {
+                    <em class="ao-tab__faltan" title="Valores por asignar">@porAsignarProveedor por asignar</em>
+                }
+            </button>
+            <button type="button" role="tab" class="ao-tab" aria-selected="false" data-ao-tab="cliente">
+                <i class="bi bi-person-check" aria-hidden="true"></i> Línea cliente <small>venta</small> <b>@lineasCliente</b>
+                @if (porAsignarCliente > 0)
+                {
+                    <em class="ao-tab__faltan" title="Valores por asignar">@porAsignarCliente por asignar</em>
+                }
+            </button>
+            @if (b.EsClienteEspecial)
+            {
+                <button type="button" role="tab" class="ao-tab" aria-selected="false" data-ao-tab="plana">
+                    <i class="bi bi-box-seam" aria-hidden="true"></i> Tarifa plana
+                </button>
+            }
+        </div>
+        <div class="ao-acciones">
+            <span class="ao-cambios" data-ao-cambios role="status" hidden></span>
+            <button type="button" class="ao-btn" data-ao-descartar hidden>Descartar</button>
+            <button type="button" class="ao-btn ao-btn--primario" data-ao-guardar disabled>
+                <i class="bi bi-check2-circle" aria-hidden="true"></i> Guardar acuerdos
+            </button>
+        </div>
+    </div>
+
+    @if (b.OperacionBloqueada)
+    {
+        <div class="ao-alerta ao-alerta--neutra">
+            <i class="bi bi-lock-fill" aria-hidden="true"></i>
+            <span><strong>Operación liquidada y bloqueada en Finanzas.</strong> Los valores son solo de consulta.</span>
+        </div>
+    }
+    @if (b.TieneConceptoPendiente)
+    {
+        <div class="ao-alerta ao-alerta--falta">
+            <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+            <span><strong>Faltan tarifas:</strong> @string.Join(" · ", faltan.Select(f => $"{f.Concepto} ({f.Linea})")). Operaciones no puede continuar con estos conceptos hasta que tengan valor.</span>
+            @if (!b.OperacionBloqueada)
+            {
+                <button type="button" class="ao-btn ao-btn--mini" data-ao-ir-pendiente>Completar</button>
+            }
+        </div>
+    }
+    @if (b.TieneInterplanta)
+    {
+        <div class="ao-alerta ao-alerta--ruta">
+            <i class="bi bi-signpost-split-fill" aria-hidden="true"></i>
+            <span><strong>Interplanta:</strong> @b.RutaInterplanta</span>
+            @if (!b.OperacionBloqueada)
+            {
+                <button type="button" class="ao-btn ao-btn--mini" data-ao-interplanta><i class="bi bi-plus-lg" aria-hidden="true"></i> Añadir tarifa interplanta</button>
+            }
+        </div>
+    }
+
+    @{
+        void Tabla(List<AcuerdoVista.Grupo> grupos, bool esCliente)
+        {
+            if (!grupos.Any())
+            {
+                <p class="ao-vacio">@(esCliente ? "Aún no hay ventas generadas para este booking." : "Aún no hay costos operativos generados para este booking.")</p>
+                return;
+            }
+            <div class="ao-tabla-wrap">
+                <table class="ao-tabla">
+                    <thead>
+                        <tr>
+                            <th scope="col" class="ao-col-concepto">Concepto</th>
+                            <th scope="col" class="ao-col-tags">Contenedor / detalle</th>
+                            <th scope="col" class="ao-col-valor">@(esCliente ? "Venta actual" : "Costo actual")</th>
+                            <th scope="col" class="ao-col-iva">IVA</th>
+                            <th scope="col" class="ao-col-acuerdo">@(esCliente ? "Acuerdo de venta" : "Acuerdo de costo")</th>
+                            <th scope="col" class="ao-col-hist"><span class="visually-hidden">Historial</span></th>
+                        </tr>
+                    </thead>
+                    @foreach (var g in grupos)
+                    {
+                        <tbody>
+                            <tr class="ao-grupo">
+                                <th scope="rowgroup" colspan="6">
+                                    <span class="ao-grupo__nombre"><i class="bi @AcuerdoVista.Icono(g.Nombre)" aria-hidden="true"></i> @(g.Nombre == "Gate-Out/In" ? "Gate Out / In" : g.Nombre)</span>
+                                    <span class="ao-grupo__total">Neto @AcuerdoVista.TextoTotales(g.Totales)</span>
+                                </th>
+                            </tr>
+                            @foreach (var l in g.Lineas)
+                            {
+                                var t = l.Cobro;
+                                bool porAsignar = AcuerdoVista.PorAsignar(t);
+                                bool convertido = AcuerdoVista.ConvertidoDesdeUsd(t);
+                                string moneda = AcuerdoVista.MonedaEditable(t);
+                                bool conHandling = esCliente && !l.Agrupada && AcuerdoVista.EsFleteConHandling(t);
+                                bool reflejaClp = AcuerdosOperativosModel.SeReflejaEnClp(t.GrupoCobro, t.Concepto, convertido);
+                                string ids = string.Join(",", l.Cobros.Select(x => x.Id));
+                                bool exento = AcuerdoVista.ExentoIva(t.TipoMovimiento, g.Nombre, t.Concepto, t.IvaExento);
+                                <tr class="ao-linea @(porAsignar ? "is-pendiente" : "") @(l.Bloqueo != null ? "is-bloqueada" : "")" data-ao-linea
+                                    data-ids="@ids" data-concepto="@l.Titulo"
+                                    data-base="@(porAsignar ? "" : AcuerdoVista.Numero(AcuerdoVista.ValorEditable(t)))"
+                                    data-moneda="@moneda"
+                                    data-usd="@(convertido ? AcuerdoVista.Numero(t.MontoOriginalUsd!.Value) : "")"
+                                    data-clp="@(convertido ? AcuerdoVista.Numero(t.MontoNeto) : "")"
+                                    data-refleja="@(reflejaClp ? "1" : "0")"
+                                    data-handling="@(conHandling ? AcuerdoVista.Numero(t.ProfitHandling) : "")">
+                                    <td class="ao-col-concepto">
+                                        <span class="ao-concepto">@l.Titulo</span>
+                                        @if (!esCliente && g.Nombre == "Gate-Out/In" && b.AplicaTarifaGatePlana)
+                                        {
+                                            string movimiento = (t.Concepto ?? "").ToUpper().Contains("GATE IN") ? "IN" : "OUT";
+                                            var componentes = Model.ComponentesGate
+                                                .Where(c => c.IdNaviera == b.IdNaviera && c.TipoMovimiento == movimiento && c.TipoContenedor == b.TipoGate)
+                                                .OrderBy(c => c.Componente).ToList();
+                                            if (componentes.Any())
+                                            {
+                                                <details class="ao-desglose">
+                                                    <summary>Desglose naviera (@componentes.Count)</summary>
+                                                    <ul>
+                                                        @foreach (var c in componentes)
+                                                        {
+                                                            <li><span>@c.Componente</span><b>@(c.ValorNeto.HasValue ? AcuerdoVista.Monto(c.Moneda, c.ValorNeto.Value) : "—")</b></li>
+                                                        }
+                                                    </ul>
+                                                </details>
+                                            }
+                                        }
+                                    </td>
+                                    <td class="ao-col-tags">
+                                        <div class="ao-tags">
+                                            @if (l.Contenedor != null)
+                                            {
+                                                <span class="ao-chip ao-chip--cont" title="Contenedor de este cobro">@l.Contenedor</span>
+                                            }
+                                            @if (l.Agrupada)
+                                            {
+                                                <span class="ao-chip" title="Valor unitario: se aplica a cada contenedor">× @l.Cobros.Count contenedores</span>
+                                            }
+                                            @if (l.Cobros.Any(x => x.TarifaManual))
+                                            {
+                                                <span class="ao-chip ao-chip--manual" title="@(string.IsNullOrWhiteSpace(t.Justificacion) ? "Valor ajustado a mano" : "Ajustado a mano: " + t.Justificacion)"><i class="bi bi-pencil" aria-hidden="true"></i> Ajustado</span>
+                                            }
+                                            @if (!esCliente && !l.Agrupada && !string.IsNullOrWhiteSpace(t.NumeroDocumento))
+                                            {
+                                                <span class="ao-chip" title="Factura del proveedor ya registrada en Finanzas">Fact. @t.NumeroDocumento</span>
+                                            }
+                                            @if (l.Bloqueo != null && !b.OperacionBloqueada)
+                                            {
+                                                string bloqueoCorto = t.EstadoFila == "CONCILIADO" ? "Conciliado" : t.EstadoFila == "PAGADO" ? "Pagado"
+                                                    : esCliente && !string.IsNullOrWhiteSpace(t.NumeroDocumento) ? "Facturado N° " + t.NumeroDocumento.Trim() : "Facturado";
+                                                <span class="ao-chip ao-chip--bloqueo" title="@l.Bloqueo"><i class="bi bi-lock-fill" aria-hidden="true"></i> @bloqueoCorto</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td class="ao-col-valor" data-etiqueta="@(esCliente ? "Venta actual" : "Costo actual")">
+                                        @if (porAsignar)
+                                        {
+                                            <span class="ao-porasignar">Por asignar</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="ao-valor">@AcuerdoVista.Monto(t.Moneda, t.MontoNeto)</span>
+                                            @if (t.MontoOriginalUsd is > 0)
+                                            {
+                                                <small>@AcuerdoVista.Monto("USD", t.MontoOriginalUsd.Value)</small>
+                                            }
+                                            @if (conHandling && t.ProfitHandling != 0m)
+                                            {
+                                                <small>+ @AcuerdoVista.Monto(t.Moneda, t.ProfitHandling) handling</small>
+                                            }
+                                        }
+                                    </td>
+                                    <td class="ao-col-iva" data-etiqueta="IVA">
+                                        <span class="ao-iva @(exento ? "" : "ao-iva--afecto")">@(exento ? "Exento" : "+19%")</span>
+                                    </td>
+                                    <td class="ao-col-acuerdo">
+                                        <div class="ao-campos">
+                                            <div class="ao-campo">
+                                                <select data-ao-moneda aria-label="Moneda de @l.Titulo" disabled="@(l.Bloqueo != null)">
+                                                    @* "!option" evita el tag helper: esta función no es asíncrona. *@
+                                                    @if (moneda != "USD" && moneda != "CLP")
+                                                    {
+                                                        <!option value="@moneda" selected="selected">@moneda</!option>
+                                                    }
+                                                    <!option value="USD" selected="@(moneda == "USD")">USD</!option>
+                                                    <!option value="CLP" selected="@(moneda == "CLP")">CLP</!option>
+                                                </select>
+                                                <input type="number" step="any" inputmode="decimal" data-ao-monto autocomplete="off"
+                                                       aria-label="@(esCliente ? "Venta acordada" : "Costo acordado") de @l.Titulo"
+                                                       value="@(porAsignar ? "" : AcuerdoVista.Numero(AcuerdoVista.ValorEditable(t)))"
+                                                       placeholder="Por asignar" disabled="@(l.Bloqueo != null)" />
+                                            </div>
+                                            @if (conHandling)
+                                            {
+                                                <label class="ao-campo ao-campo--handling" title="Handling: se suma a la venta del flete">
+                                                    <span>+ Handling</span>
+                                                    <input type="number" step="any" inputmode="decimal" data-ao-handling autocomplete="off"
+                                                           value="@AcuerdoVista.Numero(t.ProfitHandling)" disabled="@(l.Bloqueo != null)" />
+                                                </label>
+                                            }
+                                        </div>
+                                        <small class="ao-nota" data-ao-nota hidden></small>
+                                    </td>
+                                    <td class="ao-col-hist">
+                                        <button type="button" class="ao-hist" data-ao-historial="@ids" title="Ver historial" aria-label="Ver historial de @l.Titulo">
+                                            <i class="bi bi-clock-history" aria-hidden="true"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    }
+                </table>
+            </div>
+            <div class="ao-total">
+                <span>@(esCliente ? "Venta neta del booking" : "Costo neto del booking")</span>
+                <strong>@AcuerdoVista.TextoTotales(AcuerdoVista.Totales(b.Transacciones.Where(x => x.TipoMovimiento == (esCliente ? "INGRESO" : "EGRESO"))))</strong>
+            </div>
+        }
+    }
+
+    <div role="tabpanel" data-ao-pane="proveedor">
+        @{ Tabla(proveedor, false); }
+    </div>
+    <div role="tabpanel" data-ao-pane="cliente" hidden>
+        @{ Tabla(cliente, true); }
+    </div>
+    @if (b.EsClienteEspecial)
+    {
+        <div role="tabpanel" data-ao-pane="plana" hidden>
+            <p class="ao-plana__nota"><i class="bi bi-info-circle" aria-hidden="true"></i> Informativo: refleja la tarifa plana del cliente. Para cambiar lo incluido, edítala en <a href="/Comercial">Comercial</a>.</p>
+            <ul class="ao-plana">
+                @foreach (var concepto in b.MatrizTarifaPlana)
+                {
+                    <li class="@(concepto.Value ? "is-incluido" : "")">
+                        <i class="bi @(concepto.Value ? "bi-check-circle-fill" : "bi-currency-dollar")" aria-hidden="true"></i>
+                        <span>@concepto.Key</span>
+                        <b>@(concepto.Value ? "Incluido en el paquete" : "Se cobra aparte")</b>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+</div>

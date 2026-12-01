@@ -61,6 +61,35 @@ namespace AtilsonCargoSpa.Pages.Finanzas
 
             var txs = await _context.TransaccionesFinancieras.Where(t => t.IdOperacion == id).ToListAsync();
 
+            // 16-nov: N° de factura nuevos o cambiados → revisión de facturas repetidas antes de guardar.
+            // Lo que bloquea (mismo booking, concepto y contenedor, u otro cliente) no deja guardar;
+            // lo dudoso (otro booking del mismo proveedor o cliente) se guarda con un aviso.
+            var cambiosNumero = new List<(TransaccionesFinanciera Tx, string Numero)>();
+            foreach (var key in Request.Form.Keys.Where(k => k.StartsWith("numdoc_")))
+            {
+                if (!int.TryParse(key.Replace("numdoc_", ""), out int txIdNum)) continue;
+                var txNum = txs.FirstOrDefault(t => t.Id == txIdNum);
+                string nuevo = (Request.Form[key].ToString() ?? "").Trim().ToUpperInvariant();
+                if (txNum == null || nuevo.Length == 0) continue;
+                if (string.Equals((txNum.NumeroDocumento ?? "").Trim(), nuevo, StringComparison.OrdinalIgnoreCase)) continue;
+                cambiosNumero.Add((txNum, nuevo));
+            }
+            var bloqueosNumero = new List<string>();
+            var avisosNumero = new List<string>();
+            foreach (var g in cambiosNumero.GroupBy(c => (c.Numero, c.Tx.TipoMovimiento)))
+            {
+                var rev = await AtilsonCargoSpa.Services.FacturasDuplicadas.RevisarAsync(_context, g.Select(c => c.Tx).ToList(), g.Key.Numero);
+                bloqueosNumero.AddRange(rev.Bloqueos.Select(b => $"N° {g.Key.Numero}: {b}"));
+                avisosNumero.AddRange(rev.Avisos.Select(a => $"N° {g.Key.Numero}: {a}"));
+            }
+            if (bloqueosNumero.Any())
+            {
+                TempData["ErrorMsg"] = "No se guardaron los cambios. " + string.Join(" · ", bloqueosNumero.Distinct().Take(4));
+                return RedirectToPage(new { id = id });
+            }
+            if (avisosNumero.Any())
+                TempData["AvisoMsg"] = "Se guardó, pero revisa estos N° de factura que ya estaban registrados: " + string.Join(" · ", avisosNumero.Distinct().Take(4));
+
             // Guardar cambios en las transacciones editadas en la vista
             foreach (var key in Request.Form.Keys.Where(k => k.StartsWith("monto_")))
             {

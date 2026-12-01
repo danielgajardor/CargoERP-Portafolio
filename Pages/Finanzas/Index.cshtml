@@ -12,7 +12,7 @@
 }
 @functions {
     static string Clp(decimal v) => "$ " + v.ToString("N0");
-    static string Usd(decimal v) => v.ToString("N2");
+    static string Usd(decimal v) => v.MontoFmt("N2");
 
     // Monto en dos líneas (CLP / USD) alineado a la derecha; color opcional por signo.
     Microsoft.AspNetCore.Html.IHtmlContent Montos(AtilsonCargoSpa.Pages.Finanzas.IndexModel.Montos m, bool colorear = false)
@@ -127,7 +127,9 @@
             <div class="tab-pane fade @(tabInicial == "traspasos" ? "show active" : "")" id="panel-traspasos" role="tabpanel" aria-labelledby="tab-traspasos-btn">
                 @if (Model.TraspasosOperaciones.Any())
                 {
-                    <table class="fmb-table">
+                    @* 17-nov: estados en texto (sin tarjetas) y columnas de ancho fijo, todo alineado. *@
+                    <table class="fmb-table fmb-table--fija">
+                        <colgroup><col class="fmb-c-booking" /><col class="fmb-c-cliente" /><col class="fmb-c-estado" /><col /><col class="fmb-c-accion" /></colgroup>
                         <thead>
                             <tr>
                                 <th>Booking</th>
@@ -147,14 +149,14 @@
                                     <td>
                                         @if (esNuevo)
                                         {
-                                            <span class="tarea-chip tarea-chip--nuevo"><i class="bi bi-stars"></i> @(trp.VecesFinalizadaTarea > 1 ? "Nuevo · actualizada" : "Nuevo")</span>
+                                            <span class="fmb-estado fmb-estado--nuevo">@(trp.VecesFinalizadaTarea > 1 ? "Nuevo · actualizada" : "Nuevo")</span>
                                         }
                                         else
                                         {
-                                            <span class="tarea-chip tarea-chip--reab"><i class="bi bi-arrow-counterclockwise"></i> Reabierta</span>
+                                            <span class="fmb-estado fmb-estado--reab">Reabierta</span>
                                         }
                                     </td>
-                                    <td style="font-size:12px;">
+                                    <td class="fmb-detalle-txt">
                                         @if (esNuevo)
                                         {
                                             <text>Finalizada por <b>@trp.UsuarioFinalizacionTarea</b> el @trp.FechaFinalizacionTarea?.ToString("dd/MM/yyyy HH:mm")</text>
@@ -184,7 +186,8 @@
             <div class="tab-pane fade @(tabInicial == "ajustes" ? "show active" : "")" id="panel-ajustes" role="tabpanel" aria-labelledby="tab-ajustes-btn">
                 @if (Model.AjustesPendientes.Any())
                 {
-                    <table class="fmb-table">
+                    <table class="fmb-table fmb-table--fija">
+                        <colgroup><col class="fmb-c-booking" /><col class="fmb-c-cliente" /><col /><col class="fmb-c-accion" /></colgroup>
                         <thead>
                             <tr>
                                 <th>Booking</th>
@@ -200,14 +203,8 @@
                                     <td><a class="fmb-booking" href="/Finanzas/ControlFinanciero?abrir=@item.IdOperacion">@item.NumeroBooking</a></td>
                                     <td class="fmb-cliente">@item.Cliente</td>
                                     <td>
-                                        @foreach (var c in item.ConceptosPendientes.Take(6))
-                                        {
-                                            <span class="fmb-badge fmb-badge--bad">@c</span>
-                                        }
-                                        @if (item.ConceptosPendientes.Count > 6)
-                                        {
-                                            <span class="fmb-badge fmb-badge--muted" title="@string.Join(", ", item.ConceptosPendientes.Skip(6))">+@(item.ConceptosPendientes.Count - 6) más</span>
-                                        }
+                                        @* 17-nov: solo cuántos son (la lista completa al pasar el mouse). *@
+                                        <span class="fmb-estado fmb-estado--bad" title="@string.Join(", ", item.ConceptosPendientes)">@item.ConceptosPendientes.Count @(item.ConceptosPendientes.Count == 1 ? "concepto" : "conceptos") sin tarifa</span>
                                     </td>
                                     <td class="num"><a class="fmb-btn fmb-btn--ghost" href="/Finanzas/ControlFinanciero?abrir=@item.IdOperacion"><i class="bi bi-box-arrow-up-right"></i> Revisar</a></td>
                                 </tr>
@@ -225,57 +222,104 @@
             <div class="tab-pane fade @(tabInicial == "bloqueos" ? "show active" : "")" id="panel-bloqueos" role="tabpanel" aria-labelledby="tab-bloqueos-btn">
                 @if (Model.BookingsConBloqueos.Any())
                 {
-                    <table class="fmb-table">
+                    @* 17-nov: una fila por booking con cuántos conceptos, solicitudes y bloqueos (texto, sin
+                       tarjetas). El detalle por concepto, con su botón Desbloquear, se abre con «Ver». *@
+                    @* 20-nov: desbloqueo masivo (todos los bookings) o por booking («Todo»). *@
+                    <table class="fmb-table fmb-table--fija">
+                        <colgroup><col class="fmb-c-booking" /><col class="fmb-c-conceptos" /><col /><col class="fmb-c-estado" /><col class="fmb-c-accion" /></colgroup>
                         <thead>
                             <tr>
                                 <th>Booking</th>
-                                <th>Contenedor</th>
-                                <th>Concepto</th>
-                                <th>Solicitud de Operaciones</th>
+                                <th>Conceptos</th>
+                                <th>Solicitudes de Operaciones</th>
                                 <th>Estado</th>
                                 <th class="num">Acción</th>
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var booking in Model.BookingsConBloqueos)
+                            @foreach (var booking in Model.BookingsConBloqueos
+                                .OrderByDescending(b => b.Conceptos.Count(c => c.SolicitudPendiente)).ThenBy(b => b.NumeroBooking))
                             {
-                                foreach (var c in booking.Conceptos)
-                                {
-                                    <tr>
-                                        <td>
-                                            <a class="fmb-booking" href="/Operaciones/Detalle/@booking.IdOperacion">@booking.NumeroBooking</a>
-                                            <div class="fmb-fecha" style="font-size:11px;">@booking.Cliente</div>
-                                        </td>
-                                        <td style="font-weight:700;">@c.EtiquetaContenedor</td>
-                                        <td style="font-weight:700; color:var(--fmb-ink);">@c.NombreConcepto</td>
-                                        <td>
-                                            @if (c.SolicitudPendiente)
-                                            {
-                                                <span class="fmb-badge fmb-badge--warn" title="@c.UsuarioSolicitante — @(c.FechaSolicitud?.ToString("dd/MM/yyyy HH:mm"))"><i class="bi bi-hourglass-split"></i> @c.ComentarioSolicitud</span>
-                                            }
-                                            else
-                                            {
-                                                <span style="color:var(--fmb-faint);">—</span>
-                                            }
-                                        </td>
-                                        <td>
-                                            @if (c.Bloqueado)
-                                            {
-                                                <span class="fmb-badge fmb-badge--bad"><i class="bi bi-lock-fill"></i> Bloqueado</span>
-                                            }
-                                            else
-                                            {
-                                                <span class="fmb-badge fmb-badge--muted"><i class="bi bi-unlock-fill"></i> Abierto</span>
-                                            }
-                                        </td>
-                                        <td class="num">
-                                            @if (c.Bloqueado || c.SolicitudPendiente)
-                                            {
-                                                <button type="button" class="fmb-btn fmb-btn--ghost" onclick="desbloquearConceptoMainBoard(@booking.IdOperacion, @(c.IdUnidadTecnica.HasValue ? c.IdUnidadTecnica.Value.ToString() : "null"), '@c.CertKey', this)"><i class="bi bi-unlock"></i> Desbloquear</button>
-                                            }
-                                        </td>
-                                    </tr>
-                                }
+                                int nSol = booking.Conceptos.Count(c => c.SolicitudPendiente);
+                                int nBloq = booking.Conceptos.Count(c => c.Bloqueado);
+                                var ultimaSol = booking.Conceptos.Where(c => c.SolicitudPendiente).OrderByDescending(c => c.FechaSolicitud).FirstOrDefault();
+                                <tr>
+                                    <td>
+                                        <a class="fmb-booking" href="/Operaciones/Detalle/@booking.IdOperacion">@booking.NumeroBooking</a>
+                                        <span class="fmb-sub" title="@booking.Cliente">@booking.Cliente</span>
+                                    </td>
+                                    <td><span class="fmb-estado fmb-estado--muted" title="@string.Join(", ", booking.Conceptos.Select(c => c.NombreConcepto + (string.IsNullOrWhiteSpace(c.EtiquetaContenedor) ? "" : " (" + c.EtiquetaContenedor + ")")))">@booking.Conceptos.Count @(booking.Conceptos.Count == 1 ? "concepto" : "conceptos")</span></td>
+                                    <td>
+                                        @if (nSol > 0)
+                                        {
+                                            <span class="fmb-estado fmb-estado--warn">@nSol @(nSol == 1 ? "solicitud pendiente" : "solicitudes pendientes")</span>
+                                            <span class="fmb-sub" title="@ultimaSol?.UsuarioSolicitante — @(ultimaSol?.FechaSolicitud?.ToString("dd/MM/yyyy HH:mm")): @ultimaSol?.ComentarioSolicitud">@ultimaSol?.ComentarioSolicitud</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="fmb-sin">—</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (nBloq > 0)
+                                        {
+                                            <span class="fmb-estado fmb-estado--bad">@nBloq @(nBloq == 1 ? "bloqueado" : "bloqueados")</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="fmb-estado fmb-estado--muted">Abiertos</span>
+                                        }
+                                    </td>
+                                    <td class="num">
+                                        <button type="button" class="fmb-btn fmb-btn--ghost" data-bs-toggle="collapse" data-bs-target="#fmbBloq-@booking.IdOperacion" aria-expanded="false"><i class="bi bi-list-ul"></i> Ver</button>
+                                        @if (nBloq > 0 || nSol > 0)
+                                        {
+                                            <button type="button" class="fmb-btn fmb-btn--ghost" title="Desbloquear todos los conceptos de este booking" onclick="desbloquearBooking(@booking.IdOperacion, '@booking.NumeroBooking')"><i class="bi bi-unlock"></i> Todo</button>
+                                        }
+                                    </td>
+                                </tr>
+                                <tr class="collapse fmb-fila-detalle" id="fmbBloq-@booking.IdOperacion">
+                                    <td colspan="5">
+                                        <table class="fmb-subtabla">
+                                            <colgroup><col class="fmb-c-cont" /><col /><col /><col class="fmb-c-estado" /><col class="fmb-c-accion" /></colgroup>
+                                            <tbody>
+                                                @foreach (var c in booking.Conceptos.OrderByDescending(c => c.SolicitudPendiente).ThenByDescending(c => c.Bloqueado).ThenBy(c => c.NombreConcepto))
+                                                {
+                                                    <tr>
+                                                        <td class="fmb-sub-fuerte">@c.EtiquetaContenedor</td>
+                                                        <td class="fmb-sub-fuerte">@c.NombreConcepto</td>
+                                                        <td>
+                                                            @if (c.SolicitudPendiente)
+                                                            {
+                                                                <span class="fmb-sub fmb-sub--warn" title="@c.UsuarioSolicitante — @(c.FechaSolicitud?.ToString("dd/MM/yyyy HH:mm"))">@c.ComentarioSolicitud</span>
+                                                            }
+                                                            else
+                                                            {
+                                                                <span class="fmb-sin">—</span>
+                                                            }
+                                                        </td>
+                                                        <td>
+                                                            @if (c.Bloqueado)
+                                                            {
+                                                                <span class="fmb-estado fmb-estado--bad">Bloqueado</span>
+                                                            }
+                                                            else
+                                                            {
+                                                                <span class="fmb-estado fmb-estado--muted">Abierto</span>
+                                                            }
+                                                        </td>
+                                                        <td class="num">
+                                                            @if (c.Bloqueado || c.SolicitudPendiente)
+                                                            {
+                                                                <button type="button" class="fmb-btn fmb-btn--ghost" onclick="desbloquearConceptoMainBoard(@booking.IdOperacion, @(c.IdUnidadTecnica.HasValue ? c.IdUnidadTecnica.Value.ToString() : "null"), '@c.CertKey', this)"><i class="bi bi-unlock"></i> Desbloquear</button>
+                                                            }
+                                                        </td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </td>
+                                </tr>
                             }
                         </tbody>
                     </table>
@@ -355,29 +399,30 @@
                                     <td class="fmb-cliente">@f.Cliente</td>
                                     <td class="fmb-fecha">@(f.Fecha?.ToString("dd/MM/yyyy") ?? "—")</td>
                                     <td>
+                                        @* 17-nov: estado en texto con un punto de color (sin tarjetas); «sin tarifa» debajo. *@
                                         @if (f.Op.EsHistorica)
                                         {
-                                            <span class="fmb-badge fmb-badge--muted"><i class="bi bi-lock-fill"></i> Solo lectura</span>
+                                            <span class="fmb-estado fmb-estado--muted"><i class="bi bi-lock-fill"></i> Solo lectura</span>
                                         }
                                         else if (TraspasoFinanzas.EsNuevaParaFinanzas(f.Op))
                                         {
-                                            <span class="tarea-chip tarea-chip--nuevo">Nuevo</span>
+                                            <span class="fmb-estado fmb-estado--nuevo">Nuevo</span>
                                         }
                                         else if (TraspasoFinanzas.EstaReabierta(f.Op))
                                         {
-                                            <span class="tarea-chip tarea-chip--reab">Reabierta</span>
+                                            <span class="fmb-estado fmb-estado--reab">Reabierta</span>
                                         }
                                         else if (TraspasoFinanzas.EstaFinalizada(f.Op))
                                         {
-                                            <span class="tarea-chip tarea-chip--fin">Finalizada</span>
+                                            <span class="fmb-estado fmb-estado--ok">Finalizada</span>
                                         }
                                         else
                                         {
-                                            <span class="fmb-badge fmb-badge--muted">En curso</span>
+                                            <span class="fmb-estado fmb-estado--muted">En curso</span>
                                         }
                                         @if (f.SinValorizar > 0)
                                         {
-                                            <span class="fmb-badge fmb-badge--bad" title="Filas en Pendiente valorizar">@f.SinValorizar sin tarifa</span>
+                                            <span class="fmb-sub fmb-sub--bad" title="Filas en Pendiente valorizar">@f.SinValorizar sin tarifa</span>
                                         }
                                     </td>
                                     <td class="num">@Montos(f.Ingresos)</td>
@@ -490,6 +535,26 @@
             tabla.classList.toggle('d-none', visibles === 0);
         });
     })();
+
+    // Desbloquear solo los conceptos de UN booking específico.
+    function desbloquearBooking(idOp, booking) {
+        if (!Number.isInteger(idOp) || idOp <= 0) return;
+        Swal.fire({
+            title: `¿Desbloquear todo el booking ${booking}?`,
+            text: 'Se desbloquean sus conceptos y se resuelven sus solicitudes pendientes.',
+            icon: 'warning', showCancelButton: true, confirmButtonText: 'Sí, desbloquear', confirmButtonColor: '#0f172a', cancelButtonText: 'Cancelar'
+        }).then((result) => {
+            if (!result.isConfirmed) return;
+            const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
+            const formData = new FormData(); formData.append('idOperacion', idOp);
+            Swal.fire({ title: 'Desbloqueando…', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            fetch('?handler=DesbloquearBooking', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
+                .then(res => res.json()).then(data => {
+                    if (data.success) Swal.fire({ icon: 'success', title: data.message || 'Listo', toast: true, position: 'top-end', timer: 1800, showConfirmButton: false }).then(() => window.location.reload());
+                    else Swal.fire('Aviso', data.message || 'No se pudo procesar.', 'info');
+                }).catch(() => Swal.fire('Error', 'Fallo de conexión.', 'error'));
+        });
+    }
 
     function desbloquearConceptoMainBoard(idOp, idUnidad, certKey, btn) {
         Swal.fire({

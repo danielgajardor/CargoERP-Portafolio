@@ -9,7 +9,7 @@ namespace AtilsonCargoSpa.Services.ShippingLines;
 
 /// <summary>
 /// Conector DCSA Track & Trace 2.3.3. Consulta sin modificar estados internos.
-/// Tryout: 100 solicitudes/día y 1/minuto por aplicación en una sola instancia.
+/// Basic: la cuota efectiva la aplica Hapag-Lloyd; Tryout conserva su límite local.
 /// </summary>
 public sealed class HapagLloydTrackingProvider(
     IHttpClientFactory httpClients,
@@ -57,6 +57,7 @@ public sealed class HapagLloydTrackingProvider(
         if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(secret))
             return Error(503, "Las credenciales de Hapag-Lloyd no están configuradas en el servidor.");
 
+        bool esTryout = string.Equals(configuration["HapagLloyd:TrackAndTracePlan"], "Tryout", StringComparison.OrdinalIgnoreCase);
         await Gate.WaitAsync(cancellationToken);
         try
         {
@@ -66,9 +67,9 @@ public sealed class HapagLloydTrackingProvider(
             var now = DateTimeOffset.UtcNow;
             while (Calls.Count > 0 && now - Calls.Peek() >= TimeSpan.FromDays(1))
                 Calls.Dequeue();
-            if (Calls.Count >= 100)
+            if (esTryout && Calls.Count >= 100)
                 return Error(429, "Cuota Tryout de 100 consultas en 24 horas alcanzada.");
-            if (now - _lastCall < TimeSpan.FromMinutes(1))
+            if (esTryout && now - _lastCall < TimeSpan.FromMinutes(1))
                 return Error(429, "El plan Tryout permite una consulta nueva por minuto. Inténtalo después.");
 
             var url = $"?{filter}={Uri.EscapeDataString(reference)}&limit=100";
@@ -78,8 +79,11 @@ public sealed class HapagLloydTrackingProvider(
             request.Headers.Add("API-Version", "2");
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-            Calls.Enqueue(now);
-            _lastCall = now;
+            if (esTryout)
+            {
+                Calls.Enqueue(now);
+                _lastCall = now;
+            }
             using var response = await httpClients.CreateClient(HttpClientName)
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
@@ -88,7 +92,12 @@ public sealed class HapagLloydTrackingProvider(
                 return new(true, (int)response.StatusCode, "No se encontraron eventos para esta referencia.",
                     CarrierCode, reference, Array.Empty<ShipmentMilestone>(), now);
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                return Error(429, "Hapag-Lloyd rechazó la consulta por límite de solicitudes.");
+            {
+                var retry = response.Headers.RetryAfter?.Delta;
+                return Error(429, retry.HasValue
+                    ? $"Hapag-Lloyd aplicó su límite de consultas. Reintenta en aproximadamente {Math.Ceiling(retry.Value.TotalSeconds)} segundos."
+                    : "Hapag-Lloyd aplicó el límite de solicitudes del plan. Reintenta más tarde.");
+            }
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 return Error((int)response.StatusCode, "Hapag-Lloyd rechazó la autenticación o los permisos.");
             if (!response.IsSuccessStatusCode)
@@ -105,7 +114,7 @@ public sealed class HapagLloydTrackingProvider(
                 .OrderBy(e => e.EventDateTime ?? DateTimeOffset.MaxValue)
                 .ToArray();
             var result = new ShipmentTrackingResult(
-                true, 200, "Eventos obtenidos de Hapag-Lloyd (API beta).",
+                true, 200, "Eventos obtenidos de Hapag-Lloyd.",
                 CarrierCode, reference, events, now);
             cache.Set(key, result, TimeSpan.FromMinutes(15));
             return result;

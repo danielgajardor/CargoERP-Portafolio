@@ -16,6 +16,8 @@ namespace AtilsonCargoSpa.Models
         public string? Nombre { get; set; }
         /// <summary>"idMenor-idMayor" en las privadas, para no duplicarlas.</summary>
         public string? ClavePrivada { get; set; }
+        /// <summary>Archivo de avatar del grupo general, almacenado en uploads/chat. Null usa el isotipo.</summary>
+        public string? FotoGrupoArchivo { get; set; }
         public int? IdCreador { get; set; }
         public DateTime FechaCreacion { get; set; }
         public DateTime? FechaUltimoMensaje { get; set; }
@@ -41,6 +43,7 @@ namespace AtilsonCargoSpa.Models
         public int IdConversacion { get; set; }
         public int IdUsuario { get; set; }
         public string Texto { get; set; } = "";
+        public int? IdRespuesta { get; set; }
         public DateTime FechaEnvio { get; set; }
     }
 }

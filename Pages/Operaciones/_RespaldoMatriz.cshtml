@@ -1,0 +1,21 @@
+﻿@using AtilsonCargoSpa.Helpers
+@model List<TrazaMatriz.Registro>
+@{ var respaldos = Model.Where(r => r.Clave == EventosDocumentales.MatrizRespaldo).ToList(); }
+<label class="mod-label" for="file-respaldo-matriz">Respaldo matriz</label>
+<input type="file" name="RespaldoMatriz" id="file-respaldo-matriz" class="form-control erp-input py-1 m-0" accept="@ArchivosDocumentales.Accept" />
+@if (respaldos.Count == 0)
+{
+    <small class="mbl-respaldo__nota">Se guarda con «Guardar Matriz y B/L».</small>
+}
+else
+{
+    <ul class="mbl-respaldo">
+        @foreach (var r in respaldos)
+        {
+            <li>
+                <a href="@r.Ruta" target="_blank" rel="noopener" title="@r.Detalle"><i class="bi @ArchivosDocumentales.Icono(r.Ruta)"></i> @r.Detalle</a>
+                <small>@r.Fecha.ToString("dd-MM-yyyy HH:mm") · @r.Usuario</small>
+            </li>
+        }
+    </ul>
+}

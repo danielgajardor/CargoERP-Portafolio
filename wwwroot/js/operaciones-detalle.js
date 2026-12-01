@@ -3,6 +3,12 @@
 // directa de @Model.Op.* que tenía este script cuando vivía inline en la vista.
 function detalleOpData() { return document.getElementById('detalle-op-data').dataset; }
 
+// Guardados y envíos: la vista se actualiza por partes, sin recargar la página (30-nov).
+function actualizarDetalle(mensaje, opciones) {
+    if (!window.refrescarDetalle) { window.location.reload(); return Promise.resolve(false); }
+    return mensaje ? window.dtGuardado(mensaje, opciones) : window.refrescarDetalle(opciones);
+}
+
                 function modalCtx() { return document; }
         function mq(selector) { return document.querySelector(selector); }
         function mqAll(selector) { return document.querySelectorAll(selector); }
@@ -16,6 +22,11 @@ function detalleOpData() { return document.getElementById('detalle-op-data').dat
                 window.toggleEditMode = function(formId, btnTrigger) {
     let formContainer = mq(`#${formId}`);
     if (!formContainer) return;
+
+    // Las versiones confirmadas en Finanzas son solo lectura aunque se abra Editar
+    // para preparar la siguiente reemisión.
+    const bloqueadoPorFinanzas = el => el.classList.contains('locked-finanzas') ||
+        !!el.closest('tr')?.querySelector('.bi-lock-fill');
 
     // La tarifa pendiente ya NO bloquea la pestaña (antes se impedía editar por
     // completo con este mismo check). Ahora solo se informa: el aviso
@@ -44,6 +55,7 @@ function detalleOpData() { return document.getElementById('detalle-op-data').dat
         'input.doc-val-input, .pro-input, ' +
         'textarea.inline-field, textarea.erp-input, textarea.style-xs'
     ).forEach(inp => {
+        if (bloqueadoPorFinanzas(inp)) return;
         if (!inp.classList.contains('doc-val-input') &&
             !inp.classList.contains('view-only-depositoretiro') &&
             !inp.classList.contains('view-only-puertoentrega') &&
@@ -59,6 +71,7 @@ function detalleOpData() { return document.getElementById('detalle-op-data').dat
     });
 
     formContainer.querySelectorAll('select.inline-field, select.banner-input, select.erp-input, select.select-sm, select.pro-input').forEach(sel => {
+        if (bloqueadoPorFinanzas(sel)) return;
         sel.removeAttribute('disabled');
         sel.style.pointerEvents = 'auto';
         sel.style.appearance = '';
@@ -67,10 +80,12 @@ function detalleOpData() { return document.getElementById('detalle-op-data').dat
     if (typeof $ !== 'undefined') { $(formContainer).find('select.select2-enable').prop('disabled', false); }
 
     formContainer.querySelectorAll('input[type="checkbox"].inline-field, input[type="radio"].inline-field, .pro-check').forEach(chk => {
+        if (bloqueadoPorFinanzas(chk)) return;
         chk.removeAttribute('disabled');
     });
 
     formContainer.querySelectorAll('.edit-only-file, input[type="file"]').forEach(el => {
+        if (bloqueadoPorFinanzas(el)) return;
         el.removeAttribute('disabled');
     });
 
@@ -178,16 +193,75 @@ window.cancelEditMode = function(formId) {
     formContainer.querySelectorAll('.btn-save-cert').forEach(btn => { btn.style.display = 'none'; });
 };
 
-        window.guardarFormularioDetalle = function (form, btn) {
+        // 30-nov: Zarpe Real / Arribo Efectivo son de la nave. Antes de guardar se muestra a qué
+        // operaciones pasa la fecha y se pregunta si se envía la confirmación a los clientes.
+        function fechasRealesNuevas(form) {
+            if (form.id !== 'form-maritimo') return [];
+            return [['EtdReal', 'zarpe', 'Zarpe Real'], ['EtaReal', 'arribo', 'Arribo Efectivo']]
+                .map(([campo, tipo, nombre]) => ({ input: form.querySelector(`input[name="${campo}"]`), tipo, nombre }))
+                .filter(x => x.input && !x.input.disabled && x.input.value && x.input.value !== x.input.defaultValue);
+        }
+
+        async function confirmarFechasReales(form, cambios) {
+            const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            const id = form.querySelector('input[name="IdOperacion"]')?.value || '';
+            const salida = form.querySelector('input[name="IdItinerario"]');
+            // (en un campo oculto defaultValue cambia con value: se compara con lo que vino del servidor)
+            const cambioNave = salida && salida.value && salida.value !== salida.dataset.original;
+            let html = '', conCorreo = 0;
+            for (const x of cambios) {
+                const fecha = x.input.value.split('-').reverse().join('/');
+                html += `<p style="margin:10px 0 4px;"><strong>${x.nombre} ${esc(fecha)}</strong></p>`;
+                try {
+                    const url = '/Operaciones/Itinerarios?handler=Destinatarios&tipo=' + x.tipo + '&idOperacion=' + encodeURIComponent(id)
+                        + (cambioNave ? '&idSalida=' + encodeURIComponent(salida.value) : '');
+                    const d = await (await fetch(url)).json();
+                    const lista = d.lista || [];
+                    conCorreo += lista.filter(o => o.correo).length;
+                    html += `<div style="color:#475569;">${d.salida ? 'Nave <strong>' + esc(d.salida) + '</strong>: se actualiza en ' + lista.length + ' operación(es).' : 'Se registra solo en esta operación.'}</div>`
+                        + (lista.length ? '<ul style="margin:4px 0 0; padding-left:18px; max-height:140px; overflow:auto;">'
+                            + lista.map(o => `<li>${esc(o.booking)} · ${esc(o.cliente)} — ${o.correo ? esc(o.correo) : '<span style="color:#b91c1c;">sin correo</span>'}</li>`).join('') + '</ul>' : '');
+                } catch (e) {
+                    html += '<div style="color:#b91c1c;">No se pudo cargar la lista de operaciones.</div>';
+                }
+            }
+            const r = await Swal.fire({
+                icon: 'question', title: 'Fecha real de la nave',
+                html: `<div style="text-align:left; font-size:13px;">${html}${conCorreo > 0 ? '<p style="margin:12px 0 0;">¿Enviar la confirmación a los clientes?</p>' : ''}</div>`,
+                showCancelButton: true, showDenyButton: conCorreo > 0,
+                confirmButtonText: conCorreo > 0 ? 'Guardar y enviar correo' : 'Guardar sin correo',
+                denyButtonText: 'Guardar sin enviar', cancelButtonText: 'Cancelar',
+                confirmButtonColor: '#3d3155', denyButtonColor: '#475569', width: 560
+            });
+            if (r.isConfirmed) return conCorreo > 0;
+            return r.isDenied ? false : null;
+        }
+
+        window.guardarFormularioDetalle = function (form, btn, notificarNave) {
             if (!form) return;
+            const cambios = fechasRealesNuevas(form);
+            if (cambios.length && notificarNave === undefined && window.Swal) {
+                if (btn.disabled) return;
+                btn.disabled = true;
+                confirmarFechasReales(form, cambios).then(n => {
+                    btn.disabled = false;
+                    if (n !== null) window.guardarFormularioDetalle(form, btn, n);
+                }).catch(() => { btn.disabled = false; });
+                return;
+            }
+            const datos = new FormData(form);
+            if (cambios.length) datos.set('NotificarNave', notificarNave === true ? 'true' : 'false');
             const original = btn.innerHTML;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Guardando...';
             btn.disabled = true;
 
-            fetch(form.action, { method: 'POST', body: new FormData(form), headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            fetch(form.action, { method: 'POST', body: datos, headers: { 'X-Requested-With': 'XMLHttpRequest' } })
                 .then(res => res.json()).then(data => {
                     if (data.success) {
-                        window.location.reload();
+                        btn.innerHTML = original; btn.disabled = false;
+                        const aviso = (data.mensajeNave || '').trim();
+                        actualizarDetalle(aviso ? null : (form.id?.startsWith('form-deposito-doc-') ? 'Depósito guardado' : 'Cambios guardados'), { origen: form });
+                        if (aviso) Swal.fire({ icon: 'info', title: 'Cambios guardados', text: aviso, confirmButtonColor: '#3d3155' });
                     } else {
                         btn.innerHTML = original; btn.disabled = false;
                         Swal.fire('Error', data.message || 'No se pudo guardar la información.', 'error');
@@ -196,15 +270,36 @@ window.cancelEditMode = function(formId) {
                 .catch(() => { btn.innerHTML = original; btn.disabled = false; Swal.fire('Error', 'Fallo de conexión.', 'error'); });
         };
 
-        document.getElementById('gateGestionSelect')?.addEventListener('change', function () {
+        document.addEventListener('change', function (e) {
+            if (e.target?.id !== 'gateGestionSelect') return;
             const wrapper = document.getElementById('gatePagoWrapper');
-            if (wrapper) wrapper.style.display = this.value === 'Cliente gestiona directo' ? 'none' : '';
+            if (wrapper) wrapper.style.display = e.target.value === 'Cliente gestiona directo' ? 'none' : '';
         });
                 window.toggleTransbordoDetalle = function (select) {
             const viewInp = document.getElementById('view-transbordo');
             const inpTransbordo = document.getElementById('inp-transbordo');
             if (select.value === 'TRANSBORDO') { inpTransbordo.style.display = 'inline-block'; inpTransbordo.removeAttribute('disabled'); }
             else { inpTransbordo.style.display = 'none'; inpTransbordo.value = ''; }
+        };
+
+        // 16-nov: «Pagado por» / «Responsable» de un extracosto. Solo indican quién paga y quién
+        // responde (se ven en las columnas de Finanzas); el cobro al cliente sigue igual al costo.
+        window.guardarResponsabilidadExtracosto = function (idCosto, select) {
+            const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
+            const formData = new FormData();
+            formData.append('idCosto', idCosto);
+            formData.append(select.dataset.campo === 'responsable' ? 'responsable' : 'pagadoPor', select.value);
+            select.disabled = true;
+            fetch('?handler=GuardarResponsabilidadExtracosto', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
+                .then(res => res.json()).then(data => {
+                    select.disabled = false;
+                    if (!data.success) { Swal.fire('Error', data.message || 'No se pudo guardar.', 'error'); return; }
+                    if (select.dataset.campo === 'responsable') select.classList.toggle('ext-resp-atilson', select.value === 'Atilson');
+                    Swal.fire({
+                        icon: 'success', toast: true, position: 'top-end', timer: 2200, showConfirmButton: false,
+                        title: data.atilson && select.dataset.campo === 'responsable' ? 'Guardado · en Finanzas sale como ASUME ATILSON (T/A)' : 'Guardado'
+                    });
+                }).catch(() => { select.disabled = false; Swal.fire('Error', 'Fallo de conexión.', 'error'); });
         };
 
         window.guardarResponsabilidadDetalle = function (idOperacion, concepto, selectPagado, selectResponsable) {
@@ -382,7 +477,7 @@ window.cancelEditMode = function(formId) {
                 }
                 fetch('?handler=RegistrarRoleoCancelacion', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
                     .then(res => res.json()).then(data => {
-                        if (data.success) { Swal.fire({ icon: 'success', title: 'Registrado', timer: 2000, showConfirmButton: false }); setTimeout(() => window.location.reload(), 1000); }
+                        if (data.success) { actualizarDetalle('Registrado'); }
                         else Swal.fire('Atención', data.message || 'No se pudo registrar.', 'warning');
                     }).catch(() => Swal.fire('Error', 'Fallo de conexión.', 'error'));
             });
@@ -416,7 +511,7 @@ window.cancelEditMode = function(formId) {
                 formData.append('nuevoCierreDocumental', result.value.cierre);
                 fetch('?handler=ConfirmarItinerarioRoleo', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
                     .then(res => res.json()).then(data => {
-                        if (data.success) { Swal.fire({ icon: 'success', title: 'Itinerario confirmado', timer: 1500, showConfirmButton: false }); setTimeout(() => window.location.reload(), 800); }
+                        if (data.success) { actualizarDetalle('Itinerario confirmado'); }
                         else Swal.fire('Error', data.message || 'No se pudo confirmar.', 'error');
                     }).catch(() => Swal.fire('Error', 'Fallo de conexión.', 'error'));
             });
@@ -455,7 +550,7 @@ window.cancelEditMode = function(formId) {
                 formData.append('penalidad', result.value.penalidad);
                 fetch('?handler=ActualizarPenalidadRoleo', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
                     .then(res => res.json()).then(data => {
-                        if (data.success) { Swal.fire({ icon: 'success', title: 'Actualizado', timer: 1500, showConfirmButton: false }); setTimeout(() => window.location.reload(), 800); }
+                        if (data.success) { actualizarDetalle('Actualizado'); }
                         else Swal.fire('Atención', data.message || 'No se pudo actualizar.', 'warning');
                     }).catch(() => Swal.fire('Error', 'Fallo de conexión.', 'error'));
             });
@@ -479,12 +574,10 @@ window.cancelEditMode = function(formId) {
                     }
                 }).catch(() => { Swal.fire('Error', 'Problema de conexión.', 'error'); input.value = ''; });
         };
-                window.toggleCourierBloqueDetalle = function (checked) {
-            const div = document.getElementById('courier-fields-det');
-            if (div) div.style.display = checked ? 'block' : 'none';
-        };
-
         window.setTipoCourierDetalle = function (tipo) {
+            // Cambiar la modalidad abre la edición: así el cambio no queda sin guardar por descuido.
+            const ficha = document.getElementById('courier-form-det');
+            if (ficha && !ficha.classList.contains('edit-mode')) ficha.querySelector('.btn-edit-inline')?.click();
             const hidden = document.getElementById('hidden-tipo-courier-det');
             if (hidden) hidden.value = tipo;
             document.getElementById('btn-courier-nac-det')?.classList.toggle('active', tipo === 'Nacional');
@@ -515,7 +608,7 @@ window.cancelEditMode = function(formId) {
             document.getElementById('extracostoJustificacionTxtDet').value = '';
             document.getElementById('extracostoGrupoOperativoFinalDet').value = '';
             window.filtrarTarifasMaritimoPorNavieraDetalle(idNaviera);
-            new bootstrap.Modal(document.getElementById('modalAddCostoGlobalDet')).show();
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('modalAddCostoGlobalDet')).show();
         };
 
         window.guardarExtracostoAjaxDetalle = function (btn) {
@@ -529,7 +622,11 @@ window.cancelEditMode = function(formId) {
             fetch(form.action, { method: 'POST', body: new FormData(form), headers: { 'X-Requested-With': 'XMLHttpRequest' } })
                 .then(res => res.json()).then(data => {
                     if (data.success) {
-                        window.location.reload();
+                        btn.innerHTML = original; btn.disabled = false;
+                        bootstrap.Modal.getInstance(document.getElementById('modalAddCostoGlobalDet'))?.hide();
+                        form.reset();
+                        form.querySelectorAll('select').forEach(sel => window.jQuery?.(sel).trigger('change.select2'));
+                        actualizarDetalle(data.message || 'Extracosto registrado', { origen: form });
                     } else {
                         btn.innerHTML = original; btn.disabled = false;
                         Swal.fire('Error', data.message || 'No se pudo reportar el extracosto.', 'error');
@@ -580,8 +677,8 @@ window.cancelEditMode = function(formId) {
                     Swal.fire('Falta correo del proveedor', 'Guarda el correo operativo de la empresa de transporte antes de enviar.', 'warning');
                     return;
                 }
-                asunto = `SOLICITUD DE SERVICIO TRANSPORTE // BKG: ${booking}`;
-                cuerpo = `Estimado equipo de ${empresa}, buenos días:\n\nFavor confirmar servicio de transporte para la siguiente carga:\n\nBooking: N° ${booking}\nDepósito Retiro Vacío: ${deposito}\nFecha de Presentación: ${fecha} Hrs.\nPlanta: ${planta}\nPuerto: ${puerto} - ${terminal}\n\nQuedamos atentos a su confirmación y datos del conductor.\n\nSaludos Cordiales,\nOperaciones Atilson Cargo`;
+                asunto = `SOLICITUD DE SERVICIO TRANSPORTE // BK: ${String(booking).toUpperCase()}`;
+                cuerpo = `Estimado equipo de ${empresa}, ${saludoHora()}:\n\nFavor confirmar servicio de transporte para la siguiente carga:\n\nBooking: N° ${booking}\nDepósito Retiro Vacío: ${deposito}\nFecha de Presentación: ${fecha} Hrs.\nPlanta: ${planta}\nPuerto: ${puerto} - ${terminal}\n\nQuedamos atentos a su confirmación y datos del conductor.\n\nSaludos Cordiales,\nOperaciones Atilson Cargo`;
             } else if (tipo === 'preliminar') {
                 document.getElementById('tipoCorreoTxt').innerText = "Enviando Asignación Preliminar al Cliente";
                 to = correoCliente; cc = "";
@@ -589,8 +686,8 @@ window.cancelEditMode = function(formId) {
                     Swal.fire('Falta correo del cliente', 'El cliente no tiene correo registrado. Agrégalo en el maestro de Clientes antes de enviar.', 'warning');
                     return;
                 }
-                asunto = `ASIGNACIÓN PRELIMINAR // BKG: ${booking}`;
-                cuerpo = `Estimado Cliente, buenos días:\n\nLe enviamos los datos del conductor asignado (Booking: N° ${booking}):\n\nConductor: ${conductor}\nRUT: ${rutCond}\nTeléfono: ${telefono}\nPatente: ${patente}\nFecha de Presentación: ${fecha}\nDepósito Retiro Vacío: ${deposito}\nPuerto: ${puerto} - ${terminal}\n\n*El N° de contenedor se enviará en la asignación completa.*\n\nSaludos Cordiales,\nOperaciones Atilson Cargo`;
+                asunto = `ASIGNACIÓN DE TRANSPORTE // BK: ${String(booking).toUpperCase()}`;
+                cuerpo = `Estimado Cliente, ${saludoHora()}:\n\nLe enviamos los datos del conductor asignado (Booking: N° ${booking}):\n\nConductor: ${conductor}\nRUT: ${rutCond}\nTeléfono: ${telefono}\nPatente: ${patente}\nFecha de Presentación: ${fecha}\nDepósito Retiro Vacío: ${deposito}\nPuerto: ${puerto} - ${terminal}\n\n*El N° de contenedor se enviará en la asignación completa.*\n\nSaludos Cordiales,\nOperaciones Atilson Cargo`;
                         } else if (tipo === 'completa') {
                 let contenedor = obtenerValor("NumeroContenedor", "") || detalleOpData().numeroContenedor || "[S/N CONTENEDOR]";
                 let sello = obtenerValor("NumeroSello", "") || detalleOpData().numeroSello || "[S/N SELLO]";
@@ -601,8 +698,8 @@ window.cancelEditMode = function(formId) {
                     Swal.fire('Falta correo del cliente', 'El cliente no tiene correo registrado. Agrégalo en el maestro de Clientes antes de enviar.', 'warning');
                     return;
                 }
-                asunto = `ASIGNACIÓN COMPLETA // BKG: ${booking} // CONTENEDOR: ${contenedor}`;
-                cuerpo = `Estimado Cliente, buenos días:\n\nLe enviamos la asignación completa para su embarque:\n\nBooking: N° ${booking}\nContenedor: ${contenedor}\nSello: ${sello}\n\nDatos de Transporte:\nConductor: ${conductor}\nRUT: ${rutCond}\nTeléfono: ${telefono}\nPatente: ${patente}\nFecha de Presentación: ${fecha}\nDepósito Retiro Vacío: ${deposito}\nPuerto: ${puerto} - ${terminal}\n\nSaludos Cordiales,\nOperaciones Atilson Cargo`;
+                asunto = `ASIGNACIÓN DE TRANSPORTE FINAL // BK: ${String(booking).toUpperCase()} // CONTENEDOR: ${String(contenedor).toUpperCase()}`;
+                cuerpo = `Estimado Cliente, ${saludoHora()}:\n\nLe enviamos la asignación completa para su embarque:\n\nBooking: N° ${booking}\nContenedor: ${contenedor}\nSello: ${sello}\n\nDatos de Transporte:\nConductor: ${conductor}\nRUT: ${rutCond}\nTeléfono: ${telefono}\nPatente: ${patente}\nFecha de Presentación: ${fecha}\nDepósito Retiro Vacío: ${deposito}\nPuerto: ${puerto} - ${terminal}\n\nSaludos Cordiales,\nOperaciones Atilson Cargo`;
             } else if (tipo === 'guiaAgencia' || tipo === 'instructivoAgencia' || tipo === 'bookingAgencia' || tipo === 'capturaAgencia' || tipo === 'librevenAgencia') {
                 const aplicaSerna = detalleOpData().aplicaSernapesca === 'true';
                 let destStembex = correoAgencia;
@@ -613,11 +710,11 @@ window.cancelEditMode = function(formId) {
                 const clienteAsociado = detalleOpData().clienteRazonSocial || "NO INFORMADO";
                 const puertoPol = detalleOpData().puertoOrigen || "NO INFORMADO";
 
-                if (tipo === 'guiaAgencia') { document.getElementById('tipoCorreoTxt').innerText = 'Enviando Guía de Despacho a Agencia'; asunto = `GUÍA DE DESPACHO N°BOOKING ${booking} // ${naveStr} // ${tipoCont} // ${puertoPol} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // CARGOFLOW DEMO SPA`; cuerpo = `Buenas tardes, equipo Stembex Zeal\n\nSe adjunta Guía de Despacho.\nPor favor proceder con visado de unidad.\n\nGracias!`; }
-                else if (tipo === 'instructivoAgencia') { document.getElementById('tipoCorreoTxt').innerText = 'Enviando Instructivo a Agencia'; const numInst = document.getElementById('docbase-val-instructivo')?.value?.trim() || ''; if (!numInst) { Swal.fire('Falta N° de instructivo', 'Guarda el número de instructivo antes de enviar este correo.', 'warning'); return; } asunto = `INSTRUCTIVO N°${numInst} // ${naveStr} // ${booking} // ${clienteAsociado} // ${puertoPol} - ${puertoPod || 'POD PENDIENTE'} // ${navieraStr} // CARGOFLOW DEMO SPA`; cuerpo = `Buenas tardes,\n\nSe adjunta instructivo de embarque en mención del asunto para proceder con la coordinación del respectivo proceso documental del embarque.\n\nINST: ${numInst}`; }
-                else if (tipo === 'bookingAgencia') { document.getElementById('tipoCorreoTxt').innerText = 'Enviando Booking a Agencia'; asunto = `CONFIRMACIÓN N°BOOKING ${booking} // ${naveStr} // ${tipoCont} // ${puertoPol} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // CARGOFLOW DEMO SPA`; cuerpo = `Estimado Cliente, junto con saludar se adjunta confirmación de embarque, notar detalle:\n\nBOOKING: ${booking}\nNAVIERA: ${navieraStr}\nNAVE: ${naveStr}\nTIPO CONTENEDOR: ${tipoCont}\nPOL: ${puertoPol}\nPOD: ${puertoPod || 'POD PENDIENTE'}`; }
-                else if (tipo === 'capturaAgencia') { document.getElementById('tipoCorreoTxt').innerText = 'Enviando Captura AGA a Agencia'; asunto = `CAPTURA AGA N°${booking} // ${naveStr} // ${tipoCont} // ${puertoPol} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // CARGOFLOW DEMO SPA`; cuerpo = `Buenas tardes,\n\nSe adjunta captura AGA en mención del asunto para proceder con la coordinación del respectivo proceso documental del embarque.\n\nCAPTURA: ${booking}`; }
-                else if (tipo === 'librevenAgencia') { document.getElementById('tipoCorreoTxt').innerText = 'Enviando Libre Venta a Agencia'; asunto = `LIBRE VENTA N°BOOKING ${booking} // ${naveStr} // ${tipoCont} // ${puertoPol} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // CARGOFLOW DEMO SPA`; cuerpo = `Buenas tardes, equipo Stembex Zeal\n\nSe adjunta Certificado de Libre Venta.\nPor favor proceder con su revisión e ingreso.\n\nGracias!`; }
+                if (tipo === 'guiaAgencia') { document.getElementById('tipoCorreoTxt').innerText = 'Enviando Guía de Despacho a Agencia'; asunto = `GUÍA DE DESPACHO N°BOOKING ${booking} // ${naveStr} // ${tipoCont} // ${puertoPol} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // ATILSON CARGO SPA`; cuerpo = `${saludoHora(true)}, equipo Stembex Zeal\n\nSe adjunta Guía de Despacho.\nPor favor proceder con visado de unidad.\n\nGracias!`; }
+                else if (tipo === 'instructivoAgencia') { document.getElementById('tipoCorreoTxt').innerText = 'Enviando Instructivo a Agencia'; const numInst = document.getElementById('docbase-val-instructivo')?.value?.trim() || ''; if (!numInst) { Swal.fire('Falta N° de instructivo', 'Guarda el número de instructivo antes de enviar este correo.', 'warning'); return; } asunto = `INSTRUCTIVO N°${numInst} // ${naveStr} // ${booking} // ${clienteAsociado} // ${puertoPol} - ${puertoPod || 'POD PENDIENTE'} // ${navieraStr} // ATILSON CARGO SPA`; cuerpo = `${saludoHora(true)},\n\nSe adjunta instructivo de embarque en mención del asunto para proceder con la coordinación del respectivo proceso documental del embarque.\n\nINST: ${numInst}`; }
+                else if (tipo === 'bookingAgencia') { document.getElementById('tipoCorreoTxt').innerText = 'Enviando Booking a Agencia'; asunto = `CONFIRMACIÓN N°BOOKING ${booking} // ${naveStr} // ${tipoCont} // ${puertoPol} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // ATILSON CARGO SPA`; cuerpo = `Estimado Cliente, junto con saludar se adjunta confirmación de embarque, notar detalle:\n\nBOOKING: ${booking}\nNAVIERA: ${navieraStr}\nNAVE: ${naveStr}\nTIPO CONTENEDOR: ${tipoCont}\nPOL: ${puertoPol}\nPOD: ${puertoPod || 'POD PENDIENTE'}`; }
+                else if (tipo === 'capturaAgencia') { document.getElementById('tipoCorreoTxt').innerText = 'Enviando Captura AGA a Agencia'; asunto = `CAPTURA AGA N°${booking} // ${naveStr} // ${tipoCont} // ${puertoPol} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // ATILSON CARGO SPA`; cuerpo = `${saludoHora(true)},\n\nSe adjunta captura AGA en mención del asunto para proceder con la coordinación del respectivo proceso documental del embarque.\n\nCAPTURA: ${booking}`; }
+                else if (tipo === 'librevenAgencia') { document.getElementById('tipoCorreoTxt').innerText = 'Enviando Libre Venta a Agencia'; asunto = `LIBRE VENTA N°BOOKING ${booking} // ${naveStr} // ${tipoCont} // ${puertoPol} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // ATILSON CARGO SPA`; cuerpo = `${saludoHora(true)}, equipo Stembex Zeal\n\nSe adjunta Certificado de Libre Venta.\nPor favor proceder con su revisión e ingreso.\n\nGracias!`; }
             }
 
                     document.getElementById('emailToPreview').value = to;
@@ -637,27 +734,8 @@ window.cancelEditMode = function(formId) {
             navigator.clipboard.writeText(texto).then(() => { Swal.fire({ icon: 'success', title: 'Copiado', toast: true, position: 'top-end', timer: 1500, showConfirmButton: false }); });
         };
 
-        document.getElementById('btnEnviarCorreoGenerado')?.addEventListener('click', function() {
-            let idOp = this.getAttribute('data-id'); let tipo = this.getAttribute('data-tipo');
-            let to = document.getElementById('emailToPreview').value;
-            let cc = document.getElementById('emailCcPreview').value;
-            let asunto = document.getElementById('emailAsuntoPreview').value;
-            if (!to || !to.trim()) { Swal.fire('Falta destinatario', 'Ingresa un correo real antes de enviar.', 'warning'); return; }
-            let cuerpo = document.getElementById('emailCuerpoPreview').value;
-            let token = document.querySelector('input[name="__RequestVerificationToken"]').value;
-
-            let formData = new FormData();
-            formData.append('id', idOp); formData.append('correoDestino', to); formData.append('copiaCc', cc);
-            formData.append('asunto', asunto); formData.append('cuerpoHtml', cuerpo); formData.append('tipoCorreo', tipo);
-
-            fetch('?handler=EnviarCorreoTransporte', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
-                .then(res => res.json()).then(data => {
-                    if (data.success) {
-                        Swal.fire({ icon: 'success', title: '¡Enviado!', text: 'El correo fue enviado exitosamente.', confirmButtonColor: '#10b981' })
-                            .then(() => { let modalObj = bootstrap.Modal.getInstance(document.getElementById('modalGeneradorCorreos')); if (modalObj) modalObj.hide(); window.location.reload(); });
-                    } else { Swal.fire('Error', data.message || 'No se pudo procesar el envío.', 'error'); }
-                }).catch((err) => Swal.fire('Error de Sistema', err.message, 'error'));
-        });
+        // El envío del correo se maneja una sola vez, más abajo. Antes había un segundo
+        // manejador aquí y cada correo salía dos veces.
                 
 
     
@@ -665,7 +743,8 @@ window.cancelEditMode = function(formId) {
                 window.onEvidenciaNavieraChangeDet = function (input) {
             const wrapper = document.getElementById('btn-envio-naviera-wrapper-det');
             if (!wrapper) return;
-            wrapper.classList.toggle('d-none', !(input.files && input.files.length > 0));
+            // 20-nov: si ya hay evidencia guardada, el botón de envío sigue disponible.
+            wrapper.classList.toggle('d-none', !(input.files && input.files.length > 0) && wrapper.dataset.hayGuardado !== 'true');
         };
 
         window.registrarArchivoBlMatrizDet = function (input) {
@@ -675,8 +754,8 @@ window.cancelEditMode = function(formId) {
                 if (statusDiv) { statusDiv.textContent = input.files[0].name; statusDiv.style.color = '#16a34a'; statusDiv.style.fontWeight = 'bold'; }
                 if (btnEnvio) btnEnvio.classList.remove('d-none');
             } else {
-                if (statusDiv) { statusDiv.textContent = 'Sin archivo adjunto'; statusDiv.style.color = '#94a3b8'; statusDiv.style.fontWeight = 'normal'; }
-                if (btnEnvio) btnEnvio.classList.add('d-none');
+                if (statusDiv) { statusDiv.textContent = btnEnvio?.dataset.hayGuardado === 'true' ? 'Puedes reemplazarlo eligiendo otro archivo' : 'Sin archivo adjunto'; statusDiv.style.color = '#94a3b8'; statusDiv.style.fontWeight = 'normal'; }
+                if (btnEnvio && btnEnvio.dataset.hayGuardado !== 'true') btnEnvio.classList.add('d-none');
             }
         };
 
@@ -701,7 +780,7 @@ window.cancelEditMode = function(formId) {
 
                     fetch('?handler=EnviarBorradorBL', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
                         .then(res => res.json()).then(data => {
-                            if (data.success) { Swal.fire({ title: '¡Enviado!', text: 'El borrador fue enviado exitosamente al cliente.', icon: 'success' }).then(() => window.location.reload()); }
+                            if (data.success) { actualizarDetalle('Borrador enviado al cliente', { origen: fileInput?.closest('form') || fileInput }); }
                             else { Swal.fire({ title: 'Error', text: data.message, icon: 'error' }); }
                         }).catch(() => Swal.fire({ title: 'Error', text: 'Fallo de conexión.', icon: 'error' }));
                 }
@@ -832,6 +911,7 @@ window.cancelEditMode = function(formId) {
                 };
                 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', reabrirCorreccionBlDet);
                 else reabrirCorreccionBlDet();
+                window.addEventListener('atilson:detalle-actualizado', reabrirCorreccionBlDet);
 
                 window.guardarMatrizBlDet = function (btn, idOp) {
                     const form = btn.closest('form');
@@ -944,7 +1024,10 @@ window.cancelEditMode = function(formId) {
                         fd.append('condicionPago', r.value.condPago);
                         fetch('?handler=EditarEmbarque', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: fd })
                             .then(res => res.json()).then(data => {
-                                if (data.success) { Swal.fire({ icon: 'success', title: 'Guardado', timer: 1200, showConfirmButton: false }); setTimeout(() => window.location.reload(), 800); }
+                                if (data.success) {
+                                    actualizarDetalle(data.mensajeNave ? null : (data.message || 'Datos del embarque guardados'));
+                                    if (data.mensajeNave) Swal.fire({ icon: 'info', title: 'Datos del embarque guardados', text: data.mensajeNave, confirmButtonColor: '#3d3155' });
+                                }
                                 else Swal.fire('Atención', data.message || 'No se pudo guardar.', 'warning');
                             }).catch(() => Swal.fire('Error', 'Fallo de conexión.', 'error'));
                     });
@@ -955,7 +1038,7 @@ window.cancelEditMode = function(formId) {
                     const panel = document.getElementById(`corr-bl-nueva-${idOp}`);
                     const marcados = panel && !panel.classList.contains('d-none') ? motivosCorrBlMarcados(idOp).join(', ') : '';
                     const motivoTexto = marcados || (card && card.getAttribute('data-ultimo-motivo')) || 'Corrección BL';
-                    abrirModalEnvioNavieraDet(`Corrección BL — ${motivoTexto} — BKG: ${booking}`);
+                    abrirModalEnvioNavieraDet(`Corrección BL — ${motivoTexto} — BK: ${String(booking).toUpperCase()}`);
                 };
 
                         window.abrirModalEnvioNavieraDet = function (asuntoOverride) {
@@ -963,15 +1046,15 @@ window.cancelEditMode = function(formId) {
             const booking = detalleOpData().booking;
             const navieraUpper = (detalleOpData().naviera || '').toUpperCase();
             const navieras = [
-                { nombre: 'Wan Hai', email: 'wanhai.docs1@demo.cl,wanhai.docs2@demo.cl', detectar: ['WAN HAI', 'WAN-HAI'] },
-                { nombre: 'Yang Ming', email: 'yangming.docs1@demo.cl,yangming.docs2@demo.cl', detectar: ['YANG MING', 'YM'] },
+                { nombre: 'Wan Hai', email: 'jcovarrubia@navepac.com,docexpo@navepac.com', detectar: ['WAN HAI', 'WAN-HAI'] },
+                { nombre: 'Yang Ming', email: 'digcentral@agunsa.cl,luis.sotoc@agunsa.com', detectar: ['YANG MING', 'YM'] },
             ];
             let emailAutodetectado = ''; navieras.forEach(n => { if (n.detectar.some(k => navieraUpper.includes(k))) emailAutodetectado = n.email; });
             const opcionesHtml = navieras.map(n => `<option value="${n.email}" ${emailAutodetectado === n.email ? 'selected' : ''}>${n.nombre} — ${n.email}</option>`).join('') + `<option value="custom">Otro destinatario...</option>`;
 
             Swal.fire({
                 title: 'Enviar evidencia a naviera',
-                html: `<div style="text-align:left; font-size:13px;"><p style="color:#64748b; margin:0 0 14px;"><strong style="color:#0f172a;">BKG: ${booking}</strong> — se enviará el archivo de evidencia adjunto.</p><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Destinatario</label><select id="swal-naviera-select-det" class="swal2-input" style="margin:0 0 12px; width:100%; font-size:12px; font-weight:700;" onchange="onNavieraSelectChangeDet(this)">${opcionesHtml}</select><div id="swal-custom-email-wrapper-det" style="display:none;"><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Correo personalizado</label><input type="email" id="swal-custom-email-det" class="swal2-input" style="margin:0 0 12px; width:100%;" placeholder="correo@naviera.com" /></div><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Asunto</label><input type="text" id="swal-asunto-naviera-det" class="swal2-input" style="margin:0 0 12px; width:100%; font-weight:700;" value="${asuntoOverride || ('[ATILSON CARGO] Evidencia Envío Documentos — BKG: ' + booking)}" /><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Mensaje adicional (opcional)</label><textarea id="swal-msg-naviera-det" class="swal2-textarea" style="margin:0; width:100%; font-size:12px; height:80px;" placeholder="Ej: Adjuntamos evidencia de envío..."></textarea></div>`,
+                html: `<div style="text-align:left; font-size:13px;"><p style="color:#64748b; margin:0 0 14px;"><strong style="color:#0f172a;">BK: ${booking}</strong> — se enviará el archivo de evidencia adjunto.</p><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Destinatario</label><select id="swal-naviera-select-det" class="swal2-input" style="margin:0 0 12px; width:100%; font-size:12px; font-weight:700;" onchange="onNavieraSelectChangeDet(this)">${opcionesHtml}</select><div id="swal-custom-email-wrapper-det" style="display:none;"><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Correo personalizado</label><input type="email" id="swal-custom-email-det" class="swal2-input" style="margin:0 0 12px; width:100%;" placeholder="correo@naviera.com" /></div><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Asunto</label><input type="text" id="swal-asunto-naviera-det" class="swal2-input" style="margin:0 0 12px; width:100%; font-weight:700;" value="${asuntoOverride || ('[ATILSON CARGO] Evidencia Envío Documentos — BKG: ' + booking)}" /><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Mensaje adicional (opcional)</label><textarea id="swal-msg-naviera-det" class="swal2-textarea" style="margin:0; width:100%; font-size:12px; height:80px;" placeholder="Ej: Adjuntamos evidencia de envío..."></textarea></div>`,
                 showCancelButton: true, confirmButtonText: '<i class="bi bi-send-fill"></i> Enviar correo', cancelButtonText: 'Cancelar', confirmButtonColor: '#0f172a', width: 500,
                 preConfirm: () => {
                     const select = document.getElementById('swal-naviera-select-det'); let email = select.value;
@@ -989,28 +1072,48 @@ window.cancelEditMode = function(formId) {
 
         window.enviarCorreoEvidenciaNavieraDet = function (idOp, booking, correoDestino, asunto, mensajeExtra) {
             const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
-            const cuerpoHtml = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;"><div style="background:linear-gradient(135deg,#0f172a 0%,#6d2d9e 100%);padding:25px;text-align:center;border-radius:8px 8px 0 0;"><h2 style="color:#fff;margin:0;">Envío de Documentos</h2><p style="color:#cbd5e1;margin:6px 0 0;">Booking: <strong style="color:#fff;">${booking}</strong></p></div><div style="background:#fff;padding:28px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 8px 8px;"><p style="font-size:14px;color:#475569;line-height:1.6;">Estimado equipo,<br><br>Adjuntamos la evidencia de envío de documentos correspondiente al Booking <strong>${booking}</strong>.</p>${mensajeExtra ? `<p style="font-size:13px;color:#475569;border-left:3px solid #6d2d9e;padding-left:12px;margin-top:16px;">${escapeHtmlAtilson(mensajeExtra)}</p>` : ''}<hr style="border:0;border-top:1px solid #e2e8f0;margin:24px 0;"><p style="font-size:11px;color:#94a3b8;text-align:center;margin:0;">Atilson Cargo SpA · Operaciones Logísticas</p></div></div>`;
+            // 20-nov: el servidor arma el recuadro (CorreoComun.Envolver) y adjunta la evidencia.
+            const cuerpoHtml = `Estimado equipo,<br><br>Adjuntamos la evidencia de envío de documentos correspondiente al Booking <strong>${escapeHtmlAtilson(booking)}</strong>.`
+                + (mensajeExtra ? `<br><br>${escapeHtmlAtilson(mensajeExtra)}` : '');
 
             const formData = new FormData();
             formData.append('id', idOp); formData.append('correoDestino', correoDestino); formData.append('copiaCc', '');
             formData.append('asunto', asunto); formData.append('cuerpoHtml', cuerpoHtml); formData.append('tipoCorreo', 'evidenciaNaviera');
+            const archivoEvid = document.getElementById('file-envio-naviera-det');
+            if (archivoEvid && archivoEvid.files && archivoEvid.files.length > 0) formData.append('ArchivoAdjunto', archivoEvid.files[0]);
 
             Swal.fire({ title: 'Enviando...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
 
             fetch('?handler=EnviarCorreoTransporte', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
                 .then(r => r.json()).then(data => {
-                    if (data.success) { Swal.fire({ icon: 'success', title: '¡Enviado!', text: `Correo enviado correctamente a ${correoDestino}`, confirmButtonColor: '#10b981' }).then(() => window.location.reload()); }
+                    if (data.success) { actualizarDetalle(`Correo enviado a ${correoDestino}`, { origen: archivoEvid?.closest('form') || archivoEvid }); }
                     else { Swal.fire({ icon: 'error', title: 'Error', text: data.message }); }
                 }).catch(err => Swal.fire({ icon: 'error', title: 'Error de conexión', text: err.message }));
         };
         
+        // La fuente de verdad es la agencia guardada en la operación.
+        // Select2 puede estar temporalmente vacío durante un refresco AJAX.
+        function estadoAgenciaDocumental(idBase) {
+            const id = String(idBase).replace(/^v3-/, '').replace(/^sub-/, '');
+            const form = document.getElementById('doc-global-form-v3-' + id);
+            const pane = form?.querySelector('[id="pane-aduana-' + id + '"]');
+            const select = pane?.querySelector('select[name="docUpdates.IdAgenciaAduana"]');
+            const valor = (select?.value || '').trim();
+            const persistida = (form?.dataset.agenciaPersistida || '').trim();
+            // Mientras no se confirme un cambio, la agencia persistida en SQL
+            // sigue siendo válida aun cuando el select esté en modo edición.
+            return { form, pane, select, tieneAgencia: Boolean(valor || persistida) };
+        }
+
         window.openProTab = function(opId, tabName) {
-    if (tabName !== 'aduana') {
-        const ctx = modalCtx() || document;
-        const paneAduana = ctx.querySelector(`#pane-aduana-${opId}`);
-        const selAgencia = paneAduana ? paneAduana.querySelector('select[name="docUpdates.IdAgenciaAduana"]') : null;
-        const tieneAgencia = selAgencia && selAgencia.value && selAgencia.value.trim() !== "";
-        if (!tieneAgencia) {
+    // Los subcertificados viven dentro de Captura, no en una pestaña separada.
+    const abrirSubcertificados = tabName === 'sub';
+    if (abrirSubcertificados) tabName = 'cap';
+    // 20-nov: Full Set es solo consulta/descarga; no depende de la agencia de aduanas.
+    if (tabName !== 'aduana' && tabName !== 'fullset' && tabName !== 'notas') {
+        const agencia = estadoAgenciaDocumental(opId);
+        // Sin nodo activo durante un reemplazo AJAX no se muestra falso aviso.
+        if (agencia.form && agencia.select && !agencia.tieneAgencia) {
             Swal.fire({
                 icon: 'warning',
                 title: 'Falta Agencia de Aduanas',
@@ -1023,24 +1126,28 @@ window.cancelEditMode = function(formId) {
     }
 
     document.querySelectorAll('.pro-pane-' + opId).forEach(el => el.style.display = 'none');
-    document.getElementById('pane-' + tabName + '-' + opId).style.display = 'block';
+    const destinoDoc = document.getElementById('pane-' + tabName + '-' + opId);
+    if (!destinoDoc) return;
+    destinoDoc.style.display = 'block';
     document.querySelectorAll('.pro-nav-btn-' + opId).forEach(el => el.classList.remove('active'));
 
     // Fix: algunos botones usan el prefijo "sidebar-btn-" (fito, sani, cap)
     let btnActivo = document.getElementById('btn-' + tabName + '-' + opId) || document.getElementById('sidebar-btn-' + tabName + '-' + opId);
     if (btnActivo) btnActivo.classList.add('active');
+    if (abrirSubcertificados) {
+        const detalleSub = document.getElementById('cap-subcert-' + opId);
+        if (detalleSub) detalleSub.open = true;
+    }
 };
 
 window.validarBloqueoAgencia = function(idBase) {
-    const ctx = modalCtx() || document;
-    const paneAduana = ctx.querySelector(`#pane-aduana-${idBase}`);
-    if (!paneAduana) return;
-
-    const selAgencia = paneAduana.querySelector('select[name="docUpdates.IdAgenciaAduana"]');
-    const tieneAgencia = selAgencia && selAgencia.value && selAgencia.value.trim() !== "";
+    const id = String(idBase).replace(/^v3-/, '').replace(/^sub-/, '');
+    const { form, pane: paneAduana, select, tieneAgencia } = estadoAgenciaDocumental(id);
+    if (!form || !paneAduana || !select) return;
 
     ['origen', 'fito', 'sani', 'cap', 'sub', 'base'].forEach(tab => {
-        let btn = ctx.querySelector(`#btn-${tab}-${idBase}`) || ctx.querySelector(`#sidebar-btn-${tab}-${idBase}`);
+        const btn = form.querySelector('[id="btn-' + tab + '-' + id + '"]') ||
+            form.querySelector('[id="sidebar-btn-' + tab + '-' + id + '"]');
         if (btn) btn.classList.toggle('disabled', !tieneAgencia);
     });
 
@@ -1110,15 +1217,37 @@ window.validarBloqueoAgencia = function(idBase) {
         FOTO_EDICION_DOC.delete(cont);
     }
 
+    // Captura contiene ahora el expediente de subcertificados. La edición antigua
+    // solo debe actuar sobre Captura y jamás alterar el estado de los subcertificados.
+    function edicionSinSubcertificados(contenedor, callback) {
+        const subcerts = contenedor?.querySelector('.doc-capture-subcerts');
+        if (!subcerts) return callback();
+        const marcador = document.createComment('Subcertificados de Captura');
+        subcerts.replaceWith(marcador);
+        try { return callback(); }
+        finally { marcador.replaceWith(subcerts); }
+    }
     window.toggleEditCert = function(certKey, idBase, btn) {
         const cont = document.getElementById(PANE_ID_MAP[certKey](idBase));
-        if (cont && !cont.classList.contains('edit-mode')) tomarFotoEdicionDoc(cont);
-        toggleEditMode(PANE_ID_MAP[certKey](idBase), btn);
+        edicionSinSubcertificados(cont, () => {
+            if (cont && !cont.classList.contains('edit-mode')) tomarFotoEdicionDoc(cont);
+            toggleEditMode(PANE_ID_MAP[certKey](idBase), btn);
+        });
     };
     window.descartarCert = function(certKey, idBase) {
         const cont = document.getElementById(PANE_ID_MAP[certKey](idBase));
-        if (cont) restaurarFotoEdicionDoc(cont);
-        cancelEditMode(PANE_ID_MAP[certKey](idBase));
+        edicionSinSubcertificados(cont, () => {
+            if (cont) {
+                restaurarFotoEdicionDoc(cont);
+                // Deshacer también lo marcado en el recorrido que aún no se había guardado.
+                cont.querySelectorAll('[data-hist-pendiente]').forEach(x => x.remove());
+                cont.querySelectorAll('[data-pago-inicial]').forEach(paso => {
+                    paso.classList.toggle('completed', paso.dataset.pagoInicial === '1');
+                    delete paso.dataset.pagoInicial;
+                });
+            }
+            cancelEditMode(PANE_ID_MAP[certKey](idBase));
+        });
     };
 
     // Documental (nov-2026): en modo vista las casillas de cada sección están bloqueadas y
@@ -1147,7 +1276,8 @@ window.validarBloqueoAgencia = function(idBase) {
     document.addEventListener('pointerdown', function (e) {
         if (e.button !== 0) return;
         const casilla = casillaDesdeClic(e.target);
-        if (!casilla || casilla.classList.contains('btn-check') || !casilla.closest('.doc-corp')) return;
+        if (!casilla || casilla.classList.contains('btn-check') || !casilla.closest('.doc-corp') ||
+            casilla.closest('.doc-capture-subcerts')) return;
         const ed = editorDocumentalDe(casilla);
         if (!ed || ed.cont.classList.contains('edit-mode') || ed.btn.offsetParent === null) return;
         ed.btn.click(); // abre la edición antes de que llegue el clic: la casilla ya está habilitada
@@ -1214,15 +1344,14 @@ window.validarBloqueoAgencia = function(idBase) {
         .then(res => res.json()).then(data => {
             if (btn) { btn.innerHTML = originalHtml; btn.disabled = false; }
             if (data.success) {
-                // ESTA ES LA LÍNEA QUE FALTABA PARA RECARGAR
-                window.location.reload(); 
+                actualizarDetalle('Cambios guardados', { origen: form });
             } else {
                 Swal.fire('Error', data.message || 'No se pudo guardar la información.', 'error');
             }
         })
         .catch(() => { 
-            if (btn) { btn.innerHTML = originalHtml; btn.disabled = false; } 
-            window.location.reload(); // También recargar si hay un error de conexión para limpiar la vista
+            if (btn) { btn.innerHTML = originalHtml; btn.disabled = false; }
+            Swal.fire('Sin conexión', 'No se pudo confirmar el guardado. Revisa la conexión e inténtalo nuevamente.', 'error');
         });
     };
 
@@ -1261,6 +1390,7 @@ window.validarBloqueoAgencia = function(idBase) {
                 if (typeof marcarBookingComoModificado === 'function') marcarBookingComoModificado(idOp);
                 if (typeof actualizarVisibilidadSeguimiento === 'function') actualizarVisibilidadSeguimiento(idSuffix);
                 Swal.fire({ icon: 'success', title: 'Transporte Guardado', toast: true, position: 'top-end', timer: 1500, showConfirmButton: false });
+                window.refrescarDetalle?.({ origen: form }); // actualiza el menú y el resumen sin recargar
             } else { Swal.fire('Error', data.message || 'No se pudo guardar la información.', 'error'); }
         })
         .catch((err) => { console.error('ERROR REAL GUARDAR TRANSPORTE:', err); btn.innerHTML = originalHtml; btn.disabled = false; Swal.fire('Error', 'Fallo de conexión.', 'error'); });
@@ -1320,6 +1450,7 @@ window.validarBloqueoAgencia = function(idBase) {
         const puerto = obtenerValorCampoTransporte(form, 'PuertoEntrega', 'view-only-puertoentrega');
         const completo = !!(deposito && planta && puerto);
         wrap.classList.toggle('d-none', !completo);
+        document.getElementById(`seguimiento-aviso-${idSuffix}`)?.classList.toggle('d-none', completo);
 
         // Vista resumen (premium): el servidor calcula esto solo al cargar la página, así
         // que tras un guardado por AJAX (sin recargar) hay que recalcularlo acá y, si no se
@@ -1349,6 +1480,259 @@ window.validarBloqueoAgencia = function(idBase) {
     // instancias abiertas a la vez si el booking tiene más de un contenedor.
     window._mapasSeguimientoTransporte = window._mapasSeguimientoTransporte || {};
 
+    // GPS real por contenedor: reutiliza exactamente el mapa Leaflet ya existente.
+    // Las sesiones son temporales y el polling se detiene al cerrar el desplegable.
+    window._gpsMarcadoresTransporte = window._gpsMarcadoresTransporte || {};
+    window._gpsIntervalosTransporte = window._gpsIntervalosTransporte || {};
+
+    function gpsControles(idSuffix) {
+        return document.getElementById('gps-controles-' + idSuffix);
+    }
+
+    function gpsUrl(idOperacion, handler) {
+        return '/Operaciones/Detalle/' + encodeURIComponent(idOperacion) +
+            '?handler=' + encodeURIComponent(handler);
+    }
+
+    function gpsUnidadParams(panel) {
+        const p = new URLSearchParams();
+        if (panel.dataset.gpsUnidad) p.set('unidad', panel.dataset.gpsUnidad);
+        return p;
+    }
+
+    async function refrescarUbicacionGps(idSuffix) {
+        const panel = gpsControles(idSuffix);
+        if (!panel) { detenerActualizacionGps(idSuffix); return; }
+        const texto = document.getElementById('gps-estado-' + idSuffix);
+        const btnRevocar = document.getElementById('gps-revocar-' + idSuffix);
+        try {
+            const url = gpsUrl(panel.dataset.gpsOperacion, 'UbicacionGps') +
+                '&' + gpsUnidadParams(panel).toString();
+            const respuesta = await fetch(url, { cache: 'no-store', credentials: 'same-origin' });
+            if (!respuesta.ok) throw new Error('No se pudo consultar el GPS');
+            const datos = await respuesta.json();
+            if (!datos.ok) throw new Error('Seguimiento no disponible');
+            if (btnRevocar) btnRevocar.classList.toggle('d-none', !datos.habilitado);
+            let mapa = window._mapasSeguimientoTransporte[idSuffix];
+            const mapaDiv = document.getElementById('seguimiento-mapa-' + idSuffix);
+            if (!mapa && mapaDiv?.dataset.sinRuta === '1' && datos.habilitado && datos.lat != null && typeof L !== 'undefined') {
+                // Sin ruta estimada (faltan paradas o el servicio de mapas): mapa solo con el camión.
+                mapaDiv.innerHTML = '';
+                mapa = L.map(mapaDiv).setView([Number(datos.lat), Number(datos.lon)], 14);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap', maxZoom: 18 }).addTo(mapa);
+                window._mapasSeguimientoTransporte[idSuffix] = mapa;
+            }
+            const markerAnterior = window._gpsMarcadoresTransporte[idSuffix];
+            if (!datos.habilitado || datos.lat == null || datos.lon == null) {
+                if (texto) texto.textContent = datos.habilitado
+                    ? 'Enlace generado · esperando que el conductor comparta su ubicación'
+                    : 'Sin seguimiento activo';
+                if (markerAnterior) { markerAnterior.remove(); delete window._gpsMarcadoresTransporte[idSuffix]; }
+                return;
+            }
+
+            const lat = Number(datos.lat), lon = Number(datos.lon);
+            const fecha = datos.fechaUtc ? new Date(datos.fechaUtc) : null;
+            const hora = fecha && !isNaN(fecha.getTime()) ? fecha.toLocaleTimeString('es-CL') : 'sin hora';
+            const hace = fecha && !isNaN(fecha.getTime())
+                ? Math.max(0, Math.floor((Date.now() - fecha.getTime()) / 1000)) : null;
+            if (texto) texto.textContent = (datos.enLinea ? '● GPS conectado' : '● Sin señal reciente') +
+                ' · Última posición ' + hora +
+                (hace == null ? '' : ' (hace ' + (hace < 60 ? hace + ' s' : Math.floor(hace / 60) + ' min') + ')') +
+                (datos.velocidadKmh != null ? ' · ' + Math.round(datos.velocidadKmh) + ' km/h' : '');
+
+            if (!mapa || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+            if (!markerAnterior || markerAnterior._map !== mapa) {
+                if (markerAnterior) markerAnterior.remove();
+                const icono = L.divIcon({
+                    className: 'gps-icono-camion',
+                    html: '<span style="display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#6d2d9e;color:#fff;border:3px solid white;box-shadow:0 2px 10px #0005;font-size:20px;"><i class="bi bi-truck"></i></span>',
+                    iconSize: [38, 38], iconAnchor: [19, 19]
+                });
+                const nuevo = L.marker([lat, lon], { icon: icono, zIndexOffset: 1200, title: 'GPS del camión' })
+                    .addTo(mapa).bindTooltip('Camión · Última ubicación GPS');
+                window._gpsMarcadoresTransporte[idSuffix] = nuevo;
+                mapa.panTo([lat, lon]);
+            } else {
+                markerAnterior.setLatLng([lat, lon]);
+                if (!mapa.getBounds().contains([lat, lon])) mapa.panTo([lat, lon]);
+            }
+        } catch (e) {
+            if (texto) texto.textContent = 'No se pudo consultar el GPS · revisa la conexión';
+        }
+    }
+
+    function iniciarActualizacionGps(idSuffix) {
+        clearInterval(window._gpsIntervalosTransporte[idSuffix]);
+        refrescarUbicacionGps(idSuffix);
+        window._gpsIntervalosTransporte[idSuffix] =
+            setInterval(() => refrescarUbicacionGps(idSuffix), 5000);
+    }
+
+    function detenerActualizacionGps(idSuffix) {
+        clearInterval(window._gpsIntervalosTransporte[idSuffix]);
+        delete window._gpsIntervalosTransporte[idSuffix];
+    }
+
+    async function gpsSolicitudInterna(idSuffix, handler) {
+        const panel = gpsControles(idSuffix);
+        if (!panel) throw new Error('No se encontró este contenedor.');
+        const token = panel.dataset.gpsCsrf || '';
+        if (!token) throw new Error('No hay una sesión válida. Actualiza la página.');
+        const datos = new FormData();
+        if (panel.dataset.gpsUnidad) datos.append('unidad', panel.dataset.gpsUnidad);
+        const respuesta = await fetch(gpsUrl(panel.dataset.gpsOperacion, handler), {
+            method: 'POST', credentials: 'same-origin', cache: 'no-store',
+            headers: { 'RequestVerificationToken': token }, body: datos
+        });
+        if (!respuesta.ok) throw new Error('No se pudo completar la solicitud. Actualiza la página e inténtalo de nuevo.');
+        return respuesta.json();
+    }
+
+    // En desarrollo ATILSON corre en localhost, pero el conductor necesita HTTPS
+    // público. Guardamos SOLO el dominio del túnel en este navegador (nunca el token).
+    // En un servidor con dominio público no es necesaria configuración.
+    const CLAVE_URL_PUBLICA_GPS = 'atilson:gps:origenPublico:v1';
+
+    function gpsLeerOrigenGuardado() {
+        try { return window.localStorage.getItem(CLAVE_URL_PUBLICA_GPS) || ''; }
+        catch { return ''; }
+    }
+
+    function gpsEsDireccionPrivada() {
+        const host = window.location.hostname.toLowerCase();
+        return host === 'localhost' || host === '127.0.0.1' || host === '::1' ||
+            host.endsWith('.local') || /^192\.168\./.test(host) ||
+            /^10\./.test(host) || /^172\.(1[6-9]|2[0-9]|3[01])\./.test(host);
+    }
+
+    function gpsValidarOrigenPublico(valor) {
+        let url;
+        try { url = new URL(String(valor || '').trim()); }
+        catch { throw new Error('Pega una dirección HTTPS completa, por ejemplo https://ejemplo.trycloudflare.com'); }
+        if (url.protocol !== 'https:' || !url.hostname || url.username || url.password ||
+            url.pathname !== '/' || url.search || url.hash ||
+            ['localhost', '127.0.0.1', '::1'].includes(url.hostname.toLowerCase())) {
+            throw new Error('Pega únicamente el dominio HTTPS público, sin /Seguimiento, token ni otras rutas.');
+        }
+        return url.origin;
+    }
+
+    function gpsMostrarOrigenConfigurado() {
+        const origen = gpsLeerOrigenGuardado();
+        document.querySelectorAll('[data-gps-origen-info]').forEach(el => {
+            el.textContent = origen
+                ? 'Enlace para conductores: ' + origen + ' · Puedes cambiarlo si reinicias Cloudflare.'
+                : gpsEsDireccionPrivada()
+                    ? 'Configura una vez la URL HTTPS de Cloudflare para compartir directamente con el conductor.'
+                    : 'El enlace se generará con la dirección HTTPS actual de ATILSON.';
+        });
+    }
+
+    async function gpsObtenerOrigenPublico(forzarConfiguracion) {
+        const guardado = gpsLeerOrigenGuardado();
+        if (!forzarConfiguracion && guardado) return gpsValidarOrigenPublico(guardado);
+        if (!forzarConfiguracion && !gpsEsDireccionPrivada()) {
+            return gpsValidarOrigenPublico(window.location.origin);
+        }
+        let valor = null;
+        if (typeof Swal !== 'undefined') {
+            const respuesta = await Swal.fire({
+                title: 'Dirección pública para conductores',
+                text: 'Pega solo la dirección HTTPS de tu túnel Cloudflare. ATILSON la recordará en este navegador para los próximos enlaces.',
+                input: 'url',
+                inputValue: guardado,
+                inputPlaceholder: 'https://ejemplo.trycloudflare.com',
+                showCancelButton: true,
+                confirmButtonText: 'Guardar dirección',
+                cancelButtonText: 'Cancelar',
+                inputValidator: v => {
+                    try { gpsValidarOrigenPublico(v); return undefined; }
+                    catch (e) { return e.message; }
+                }
+            });
+            if (!respuesta.isConfirmed) return null;
+            valor = respuesta.value;
+        } else {
+            valor = window.prompt('Pega la URL pública HTTPS de Cloudflare:', guardado);
+            if (valor === null) return null;
+        }
+        const origen = gpsValidarOrigenPublico(valor);
+        try { window.localStorage.setItem(CLAVE_URL_PUBLICA_GPS, origen); }
+        catch { /* En modo privado se solicitará otra vez al compartir. */ }
+        gpsMostrarOrigenConfigurado();
+        return origen;
+    }
+
+    window.configurarUrlPublicaGps = async function () {
+        try { await gpsObtenerOrigenPublico(true); }
+        catch (e) {
+            if (typeof Swal !== 'undefined') Swal.fire('URL pública GPS', e.message, 'error');
+            else window.alert(e.message);
+        }
+    };
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', gpsMostrarOrigenConfigurado);
+    else gpsMostrarOrigenConfigurado();
+    window.gpsMostrarOrigenConfigurado = gpsMostrarOrigenConfigurado;
+
+    window.generarEnlaceGps = async function (idSuffix) {
+        try {
+            // Solicitar la URL antes de crear el token para que cancelar no cree
+            // una sesión innecesaria. Nunca se comparte un enlace localhost.
+            const origen = await gpsObtenerOrigenPublico(false);
+            if (!origen) return;
+            const datos = await gpsSolicitudInterna(idSuffix, 'CrearEnlaceGps');
+            if (!datos.ok || !datos.enlace) throw new Error('No se pudo obtener el enlace GPS.');
+            const rutaDelConductor = new URL(datos.enlace, window.location.origin);
+            const enlaceListo = new URL(
+                rutaDelConductor.pathname + rutaDelConductor.search + rutaDelConductor.hash, origen).href;
+            await refrescarUbicacionGps(idSuffix);
+
+            if (typeof Swal !== 'undefined') {
+                const respuesta = await Swal.fire({
+                    title: 'Enlace GPS listo para enviar',
+                    text: 'El conductor debe abrirlo y permitir la ubicación. Vigencia: hasta 8 horas. Volver a pulsar este botón conserva el mismo enlace activo.',
+                    input: 'text', inputValue: enlaceListo,
+                    showDenyButton: true, showCancelButton: true,
+                    confirmButtonText: 'Copiar enlace',
+                    denyButtonText: 'Enviar por WhatsApp',
+                    cancelButtonText: 'Cerrar',
+                    inputAttributes: { readonly: 'readonly', 'aria-label': 'Enlace GPS para el conductor' }
+                });
+                if (respuesta.isConfirmed) {
+                    if (navigator.clipboard?.writeText) {
+                        try {
+                            await navigator.clipboard.writeText(enlaceListo);
+                            await Swal.fire({ icon: 'success', title: 'Enlace copiado', timer: 1500, showConfirmButton: false });
+                        }
+                        catch { window.prompt('Copia el enlace para el conductor:', enlaceListo); }
+                    } else window.prompt('Copia el enlace para el conductor:', enlaceListo);
+                } else if (respuesta.isDenied) {
+                    const mensaje = 'Hola, para compartir tu ubicación durante el transporte con ATILSON, abre el siguiente enlace y autoriza el GPS mientras dure el traslado:\n' + enlaceListo;
+                    window.open('https://wa.me/?text=' + encodeURIComponent(mensaje), '_blank', 'noopener,noreferrer');
+                }
+            } else {
+                window.prompt('Copia el enlace GPS listo para enviar:', enlaceListo);
+            }
+        } catch (e) {
+            if (typeof Swal !== 'undefined') Swal.fire('GPS', e.message, 'error');
+            else window.alert(e.message);
+        }
+    };
+
+    window.revocarEnlaceGps = async function (idSuffix) {
+        if (!window.confirm('¿Detener este seguimiento GPS y desactivar el enlace del conductor?')) return;
+        try {
+            await gpsSolicitudInterna(idSuffix, 'RevocarEnlaceGps');
+            await refrescarUbicacionGps(idSuffix);
+        } catch (e) {
+            if (typeof Swal !== 'undefined') Swal.fire('GPS', e.message, 'error');
+            else alert(e.message);
+        }
+    };
+
+
     function cargarRutaSeguimientoTransporte(idSuffix) {
         const form = document.querySelector(`#ter-form-${idSuffix}`)?.closest('form');
         if (!form) return;
@@ -1366,6 +1750,12 @@ window.validarBloqueoAgencia = function(idBase) {
         const resumen = document.getElementById(`seguimiento-resumen-${idSuffix}`);
         const mapaDiv = document.getElementById(`seguimiento-mapa-${idSuffix}`);
         if (resumen) resumen.textContent = 'Calculando ruta...';
+        // El mapa anterior (y su camión) se destruye antes de limpiar el contenedor.
+        window._gpsMarcadoresTransporte[idSuffix]?.remove();
+        delete window._gpsMarcadoresTransporte[idSuffix];
+        window._mapasSeguimientoTransporte[idSuffix]?.remove();
+        delete window._mapasSeguimientoTransporte[idSuffix];
+        if (mapaDiv) delete mapaDiv.dataset.sinRuta;
         if (mapaDiv) mapaDiv.innerHTML = '<div class="d-flex align-items-center justify-content-center h-100"><span class="spinner-border text-dark"></span></div>';
 
         const params = new URLSearchParams({ deposito, planta, puerto });
@@ -1379,16 +1769,38 @@ window.validarBloqueoAgencia = function(idBase) {
                 if (!data.success) {
                     if (mapaDiv) mapaDiv.innerHTML = `<div class="d-flex align-items-center justify-content-center h-100 text-muted text-center p-4" style="font-size:12px;"><div><i class="bi bi-exclamation-triangle text-warning fs-3 d-block mb-2"></i>${data.mensaje || 'No se pudo calcular la ruta.'}</div></div>`;
                     if (resumen) resumen.textContent = 'No se pudo trazar la ruta';
+                    if (mapaDiv) mapaDiv.dataset.sinRuta = '1';
                     return;
                 }
-                if (resumen) resumen.textContent = data.trazadoPorCarretera
-                    ? `${data.distanciaKm} km estimados · ${formatearDuracion(data.duracionMin)} de viaje aprox.`
-                    : 'Paradas ubicadas · el trazado por carretera no está disponible ahora';
-                if (mapaDiv) mapaDiv.innerHTML = '';
-                if (window._mapasSeguimientoTransporte[idSuffix]) {
-                    window._mapasSeguimientoTransporte[idSuffix].remove();
-                    delete window._mapasSeguimientoTransporte[idSuffix];
+                // 18-nov: el resumen dice de dónde a dónde: «Ruta estimada: Planta a Puerto» primero,
+                // y en el desplegable cada tramo (depósito → planta, planta → puerto…) con km y tiempo.
+                const escR = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+                const tramosBox = document.getElementById(`seguimiento-tramos-${idSuffix}`);
+                const nombreTipo = { deposito: 'Depósito', planta: 'Planta', puerto: 'Puerto' };
+                if (resumen) {
+                    if (!data.trazadoPorCarretera) {
+                        resumen.textContent = 'Paradas ubicadas · el trazado por carretera no está disponible ahora';
+                    } else if (data.plantaPuerto) {
+                        const pp = data.plantaPuerto;
+                        resumen.textContent = `Ruta estimada: Planta a Puerto · ${pp.desde} → ${pp.hasta} · ${pp.distanciaKm} km · ${formatearDuracion(pp.duracionMin)} aprox.`;
+                        resumen.title = resumen.textContent;
+                    } else {
+                        resumen.textContent = `Ruta estimada completa: ${data.distanciaKm} km · ${formatearDuracion(data.duracionMin)} de viaje aprox.`;
+                    }
                 }
+                if (tramosBox) {
+                    const tramos = data.trazadoPorCarretera ? (data.tramos || []) : [];
+                    tramosBox.classList.toggle('d-none', tramos.length === 0);
+                    tramosBox.innerHTML = tramos.length === 0 ? '' :
+                        (data.plantaPuerto ? `<div class="ter-ruta-tramo principal"><span class="tt-tipo">Ruta estimada: Planta a Puerto</span><span class="tt-desde">${escR(data.plantaPuerto.desde)} → ${escR(data.plantaPuerto.hasta)}</span><span class="tt-km">${data.plantaPuerto.distanciaKm} km · ${formatearDuracion(data.plantaPuerto.duracionMin)}</span></div>` : '') +
+                        tramos.map(t => `<div class="ter-ruta-tramo"><span class="tt-tipo">${nombreTipo[t.desdeTipo] || 'Parada'} → ${nombreTipo[t.hastaTipo] || 'Parada'}</span><span class="tt-desde">${escR(t.desde)} → ${escR(t.hasta)}</span><span class="tt-km">${t.distanciaKm} km · ${formatearDuracion(t.duracionMin)}</span></div>`).join('') +
+                        (data.distanciaKm ? `<div class="ter-ruta-tramo total"><span class="tt-tipo">Recorrido completo</span><span class="tt-desde">${tramos.length} tramo(s)</span><span class="tt-km">${data.distanciaKm} km · ${formatearDuracion(data.duracionMin)}</span></div>` : '');
+                }
+                window._gpsMarcadoresTransporte[idSuffix]?.remove();
+                delete window._gpsMarcadoresTransporte[idSuffix];
+                window._mapasSeguimientoTransporte[idSuffix]?.remove();
+                delete window._mapasSeguimientoTransporte[idSuffix];
+                if (mapaDiv) mapaDiv.innerHTML = '';
 
                 const mapa = L.map(`seguimiento-mapa-${idSuffix}`);
                 window._mapasSeguimientoTransporte[idSuffix] = mapa;
@@ -1425,6 +1837,7 @@ window.validarBloqueoAgencia = function(idBase) {
                 }, 350);
             })
             .catch(() => {
+                if (mapaDiv) mapaDiv.dataset.sinRuta = '1';
                 if (mapaDiv) mapaDiv.innerHTML = '<div class="d-flex align-items-center justify-content-center h-100 text-danger" style="font-size:12px;">Fallo de conexión al calcular la ruta.</div>';
                 if (resumen) resumen.textContent = 'Error de conexión';
             });
@@ -1451,14 +1864,29 @@ window.validarBloqueoAgencia = function(idBase) {
         const bsCollapse = bootstrap.Collapse.getOrCreateInstance(collapseEl, { toggle: false });
         const estaAbierto = collapseEl.classList.contains('show');
 
-        if (estaAbierto) { bsCollapse.hide(); return; }
+        if (estaAbierto) { bsCollapse.hide(); detenerActualizacionGps(idSuffix); return; }
 
         bsCollapse.show();
         cargarRutaSeguimientoTransporte(idSuffix);
+        iniciarActualizacionGps(idSuffix);
         collapseEl.addEventListener('shown.bs.collapse', function onShown() {
             collapseEl.removeEventListener('shown.bs.collapse', onShown);
             if (window._mapasSeguimientoTransporte[idSuffix]) window._mapasSeguimientoTransporte[idSuffix].invalidateSize();
         }, { once: true });
+    };
+
+    // Al actualizar la vista sin recargar: soltar el mapa anterior y volver a dibujarlo si estaba abierto.
+    window.dtCerrarSeguimiento = function (idSuffix) {
+        detenerActualizacionGps(idSuffix);
+        window._gpsMarcadoresTransporte?.[idSuffix]?.remove();
+        delete window._gpsMarcadoresTransporte?.[idSuffix];
+        window._mapasSeguimientoTransporte?.[idSuffix]?.remove();
+        delete window._mapasSeguimientoTransporte?.[idSuffix];
+    };
+    window.dtReanudarSeguimiento = function (idSuffix) {
+        if (!document.getElementById(`seguimiento-collapse-${idSuffix}`)?.classList.contains('show')) return;
+        cargarRutaSeguimientoTransporte(idSuffix);
+        iniciarActualizacionGps(idSuffix);
     };
 
     window.guardarAlmacenYEnviar = function(idOp, tipo) {
@@ -1529,6 +1957,7 @@ window.subirRespaldoAlmacen = function(input, idOp) {
     if (chkSerna) formData.append('docUpdates.AplicaSernapesca', chkSerna.checked ? 'true' : 'false');
 
     pane.querySelectorAll('input[name^="docUpdates."], textarea[name^="docUpdates."], select[name^="docUpdates."]').forEach(el => {
+        if (certKey === 'cap' && el.closest('.doc-capture-subcerts')) return;
         if (el.type === 'checkbox') formData.append(el.name, el.checked ? 'true' : 'false');
         else if (el.type === 'radio') { if (el.checked) formData.append(el.name, el.value); }
         else if (el.type === 'file') { /* los <input type="file"> de este flujo no se llaman "docUpdates.*" — se buscan aparte, más abajo */ }
@@ -1548,7 +1977,22 @@ window.subirRespaldoAlmacen = function(input, idOp) {
     // tenga un archivo elegido (nunca hay más de uno a la vez: Grupal/Individual son
     // ramas que se excluyen entre sí, y de las reemisiones solo la del slot activo
     // queda habilitada para elegir archivo).
-    const fileInputConArchivo = Array.from(pane.querySelectorAll('input[type="file"]')).find(f => f.files && f.files.length > 0);
+    // Movimientos del historial hechos en pantalla (Pago/Scan): se guardan junto al certificado.
+    const campoLog = { ori: 'Origen', fit: 'Fitosanitario', san: 'Sanitario', cap: 'Captura' }[certKey];
+    const movimientos = Array.from(pane.querySelectorAll('[data-hist-pendiente]'));
+    if (campoLog && movimientos.length) {
+        const nuevos = movimientos.map(el => {
+            const copia = el.cloneNode(true);
+            copia.removeAttribute('data-hist-pendiente');
+            copia.removeAttribute('class');
+            return copia.outerHTML;
+        }).join('');
+        formData.set(`docUpdates.Log${campoLog}`, nuevos + (formData.get(`docUpdates.Log${campoLog}`) || ''));
+    }
+
+    const fileInputConArchivo = Array.from(pane.querySelectorAll('input[type="file"]'))
+        .filter(f => !(certKey === 'cap' && f.closest('.doc-capture-subcerts')) && !f.closest('.doc-adj'))
+        .find(f => f.files && f.files.length > 0);
     if (fileInputConArchivo) formData.append('UploadCertA1', fileInputConArchivo.files[0]);
 
     const original = btn ? btn.innerHTML : null;
@@ -1558,8 +2002,35 @@ window.subirRespaldoAlmacen = function(input, idOp) {
     .then(r => r.json()).then(data => {
         if (btn) { btn.innerHTML = original; btn.disabled = false; }
         if (data.success) {
-            Swal.fire({ icon: 'success', title: 'Guardado', toast: true, position: 'top-end', timer: 1500, showConfirmButton: false });
-            setTimeout(() => window.location.reload(), 800);
+            // Este archivo ya fue persistido. No restaurarlo como pendiente
+            // cuando se reconcilien otros inputs sin guardar.
+            if (fileInputConArchivo) fileInputConArchivo.value = '';
+            // En Aduana confirmar el NOMBRE devuelto por SQL, no solo el estado
+            // genérico del POST. Nunca mostrar "guardado" si falta la asociación.
+            const esAduana = certKey === 'aduana';
+            const agenciaConfirmada = esAduana && data.agenciaId && data.agenciaNombre &&
+                String(data.agenciaId) === String(formData.get('docUpdates.IdAgenciaAduana') || '');
+            if (esAduana && !agenciaConfirmada) {
+                Swal.fire('Revisar Agencia de Aduanas',
+                    'La respuesta no confirmó el nombre de la agencia. Actualiza el panel y vuelve a seleccionarla si es necesario.',
+                    'warning');
+                window.refrescarDocumentalSinRecarga?.(String(idOperacionReal)).catch(() => {});
+                return;
+            }
+            const mensajeDoc = esAduana
+                ? ('Agencia de Aduanas guardada: ' + data.agenciaNombre)
+                : (enviarFinanzas ? 'Certificado enviado a Finanzas' : 'Certificado guardado');
+            const avisoDoc = window.notificarAccionDocumental?.(idOperacionReal,
+                esAduana ? mensajeDoc : mensajeDoc + ' (' + certKey.toUpperCase() + ').', 'success');
+            if (typeof window.refrescarDocumentalSinRecarga === 'function') {
+                window.refrescarDocumentalSinRecarga(String(idOperacionReal))
+                    .then(() => { if (!avisoDoc) Swal.fire({ icon: 'success', title: mensajeDoc,
+                        confirmButtonText: 'Cerrar', target: document.body }); })
+                    .catch(error => Swal.fire('Guardado correctamente',
+                        'El servidor guardó el certificado, pero no se pudo actualizar la vista: ' + error.message, 'warning'));
+            } else if (!avisoDoc) {
+                Swal.fire({ icon: 'success', title: mensajeDoc, confirmButtonText: 'Cerrar', target: document.body });
+            }
         } else { Swal.fire('Atención', data.message || 'No se pudo guardar.', 'warning'); }
     }).catch(() => { 
         if (btn) { btn.innerHTML = original; btn.disabled = false; } 
@@ -1567,18 +2038,515 @@ window.subirRespaldoAlmacen = function(input, idOp) {
     });
 };
 
-    window.guardarCertificadoAjax = function(certKey, idBase, enviarFinanzas, btn) {
-        const ctx = modalCtx() || document; const paneId = PANE_ID_MAP[certKey](idBase);
-        const pane = ctx.querySelector(`#${paneId}`) || document.getElementById(paneId); if (!pane) return;
-        const chkSinNum = ctx.querySelector(`#chkSinNum-${certKey}-${idBase}`); const sinNumero = chkSinNum ? chkSinNum.checked : false;
-        const inputPrincipal = pane.querySelector(`[name="docUpdates.Num${SUFIJO_CAMPO[certKey]}1"]`);
+    // Diferentes documentos para el mismo certificado: no son reemisiones.
+    window.mostrarDocumentoAdicional = function(boton) {
+        const card = boton.closest('[data-documento-adicional]');
+        if (!card) return;
+        const editor = card.querySelector('.doc-extra-editor');
+        if (editor) {
+            editor.hidden = !editor.hidden;
+            if (!editor.hidden) editor.querySelector('.doc-extra-num')?.focus();
+        }
+    };
+    // 20-nov: la página de Detalle solo responde en /Operaciones/Detalle/{id}; las llamadas a
+    // «/Operaciones/Detalle?handler=…» (sin id en la ruta) daban 404 («No se pudo actualizar»).
+    function urlHandlerDetalle(idOperacion, handler) {
+        // En Detalle el id de la ruta es siempre la operación (los paneles de contenedor usan «sub-<idUnidad>»).
+        const id = window.location.pathname.match(/\/Operaciones\/Detalle\/(\d+)/i)?.[1]
+            || String(idOperacion ?? '').replace(/^v3-/, '').match(/^\d+$/)?.[0] || '';
+        return `/Operaciones/Detalle/${id}?handler=${handler}`;
+    }
+    window.urlHandlerDetalle = urlHandlerDetalle;
 
-        if (enviarFinanzas && inputPrincipal && !inputPrincipal.value.trim() && !sinNumero) {
-            Swal.fire({ icon: 'question', title: 'Sin número de documento', text: 'No hay N° ingresado. ¿Enviar igual a Finanzas marcando "Sin número"?', showCancelButton: true, confirmButtonText: 'Sí, enviar sin número', target: document.body })
-            .then((r) => { if (r.isConfirmed) { if (chkSinNum) chkSinNum.checked = true; ejecutarGuardadoCertificado(pane, certKey, idBase, enviarFinanzas, true, btn); } });
+    // ===================== 20-nov · Aviso visual por documento =====================
+    // Cada tarjeta de Documentos Base y cada fila de certificado (principal / reemisión) se marca:
+    // verde «Completo» con N° y respaldo guardados; verde «Listo · falta guardar» apenas se elige
+    // el archivo; naranja si falta el respaldo o el N°. Se recalcula al escribir o elegir archivo.
+    const PANES_DOC = /^pane-(origen|fito|sani|cap|sub|base)-/;
+    function unidadesDocumentales(raiz) {
+        const unidades = [];
+        (raiz || document).querySelectorAll('[id^="pane-"]').forEach(pane => {
+            if (!PANES_DOC.test(pane.id)) return;
+            if (pane.id.startsWith('pane-base-')) {
+                pane.querySelectorAll('.row > [class*="col-"] > div.p-3.rounded.border').forEach(c => unidades.push(c));
+            } else {
+                pane.querySelectorAll('table tbody > tr').forEach(tr => {
+                    if (tr.querySelector('input[type="file"]') && tr.querySelector('input[type="text"].pro-input')) unidades.push(tr);
+                });
+            }
+        });
+        return unidades;
+    }
+    function estadoUnidad(u) {
+        const txt = u.querySelector('input[type="text"].pro-input');
+        const archivo = Array.from(u.querySelectorAll('input[type="file"]')).some(f => f.files && f.files.length > 0);
+        // Respaldo guardado: botón «Ver» del documento o respaldos adicionales («+ Respaldo»).
+        const guardado = Array.from(u.querySelectorAll('a[target="_blank"]')).some(a => !a.closest('.doc-adj') && a.getAttribute('href'))
+            || !!u.querySelector('.doc-adj-cuenta');
+        const numero = !!(txt && (txt.value.trim() || (txt.placeholder || '').toUpperCase() === 'SIN N°'));
+        const soloRespaldo = !!u.querySelector('input[name="docUpdates.NotificarA"]'); // Packing list: el N° es opcional
+        if ((numero || soloRespaldo) && guardado && !archivo) return ['ok', 'Completo', 'Número y respaldo guardados'];
+        if ((numero || soloRespaldo) && archivo) return ['ok', 'Listo · falta guardar', 'Número y respaldo listos: presiona Guardar'];
+        if (numero && !guardado) return ['parcial', 'Falta respaldo', 'Tiene número, falta adjuntar el respaldo'];
+        if (!numero && (guardado || archivo)) return ['parcial', 'Falta N°', 'Tiene respaldo, falta el número del documento'];
+        return [null, '', ''];
+    }
+    function pintarUnidad(u) {
+        const [clase, texto, ayuda] = estadoUnidad(u);
+        u.classList.toggle('doc-u-ok', clase === 'ok');
+        u.classList.toggle('doc-u-parcial', clase === 'parcial');
+        let badge = u.querySelector(':scope .doc-u-badge');
+        if (!clase) { badge?.remove(); return; }
+        if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'doc-u-badge';
+            if (u.tagName === 'TR') (u.children[1] || u.children[0]).appendChild(badge);
+            else u.appendChild(badge);
+        }
+        badge.dataset.estado = clase;
+        badge.title = ayuda;
+        badge.innerHTML = `<i class="bi ${clase === 'ok' ? 'bi-check-circle-fill' : 'bi-exclamation-circle-fill'}"></i>${u.tagName === 'TR' ? '' : '<span>' + texto + '</span>'}`;
+    }
+    window.pintarEstadosDocumentales = function (raiz) { unidadesDocumentales(raiz).forEach(pintarUnidad); };
+    document.addEventListener('DOMContentLoaded', () => {
+        window.pintarEstadosDocumentales();
+        // Al descartar la edición se limpian archivos elegidos: recalcular los avisos.
+        const descartarOriginal = window.descartarCert;
+        if (typeof descartarOriginal === 'function' && !descartarOriginal.__conAvisos) {
+            window.descartarCert = function (...args) {
+                const r = descartarOriginal.apply(this, args);
+                setTimeout(() => window.pintarEstadosDocumentales(), 0);
+                return r;
+            };
+            window.descartarCert.__conAvisos = true;
+        }
+    });
+    ['input', 'change'].forEach(ev => document.addEventListener(ev, e => {
+        const t = e.target;
+        if (!(t instanceof HTMLInputElement) || !(t.type === 'file' || t.classList.contains('pro-input'))) return;
+        const pane = t.closest('[id^="pane-"]');
+        if (!pane || !PANES_DOC.test(pane.id)) return;
+        const u = unidadesDocumentales(pane.parentElement).find(x => x.contains(t));
+        if (u) pintarUnidad(u);
+    }));
+
+    // ===================== 20-nov · Full Set: «Seleccionar documentos y enviar» =====================
+    function fsEnvioActualizar(modal) {
+        const marcados = Array.from(modal.querySelectorAll('.fs-envio-chk:checked'));
+        const bytes = marcados.reduce((t, c) => t + (parseInt(c.dataset.bytes, 10) || 0), 0);
+        const limite = parseInt(modal.dataset.limite, 10) || 2700000;
+        const excede = bytes > limite;
+        modal.querySelectorAll('.fs-envio-n').forEach(n => n.textContent = marcados.length);
+        modal.querySelector('.fs-envio-mb').textContent = (bytes / 1048576).toFixed(1).replace('.', ',') + ' MB';
+        const barra = modal.querySelector('.fs-envio-barra span');
+        barra.style.width = Math.min(100, Math.round(bytes * 100 / limite)) + '%';
+        barra.classList.toggle('excede', excede);
+        modal.querySelector('.fs-envio-aviso').hidden = !excede;
+        modal.querySelector('.fs-envio-btn').disabled = marcados.length === 0 || excede;
+        modal.querySelectorAll('.fs-envio-doc').forEach(l => l.classList.toggle('marcado', !!l.querySelector('.fs-envio-chk:checked')));
+    }
+    window.abrirEnvioFullSet = function (idOperacion, soloRuta) {
+        // Al refrescar el panel queda la ventana anterior en el <body>: se usa la recién dibujada.
+        const ventanas = Array.from(document.querySelectorAll('[id="modalFullSetEnvio-' + idOperacion + '"]'));
+        const nueva = ventanas.find(m => m.parentElement !== document.body);
+        if (nueva) ventanas.filter(m => m !== nueva).forEach(m => { bootstrap.Modal.getInstance(m)?.dispose(); m.remove(); });
+        const modal = nueva || ventanas[ventanas.length - 1];
+        if (!modal) { Swal.fire('Full Set', 'Abre la sección Full Set de la ficha principal para elegir los documentos.', 'info'); return; }
+        // Fuera del formulario documental: sus campos no viajan con «Guardar» y el modal no queda recortado.
+        if (modal.parentElement !== document.body) document.body.appendChild(modal);
+        if (!modal.dataset.listo) {
+            modal.dataset.listo = '1';
+            modal.addEventListener('change', e => { if (e.target.classList.contains('fs-envio-chk')) fsEnvioActualizar(modal); });
+            modal.querySelectorAll('[data-fs-todos]').forEach(b => b.addEventListener('click', () => {
+                const marcar = b.dataset.fsTodos === '1';
+                modal.querySelectorAll('.fs-envio-chk:not(:disabled)').forEach(c => c.checked = marcar);
+                fsEnvioActualizar(modal);
+            }));
+        }
+        const para = modal.querySelector('.fs-envio-para');
+        if (para && !para.value) {
+            try { para.value = detalleOpData().correoCliente || ''; } catch (_) { }
+        }
+        // «Enviar» sobre el archivo único: queda marcado solo ese documento.
+        if (soloRuta) modal.querySelectorAll('.fs-envio-chk').forEach(c => c.checked = !c.disabled && c.value === soloRuta);
+        fsEnvioActualizar(modal);
+        bootstrap.Modal.getOrCreateInstance(modal).show();
+    };
+    window.enviarFullSetSeleccion = async function (idOperacion) {
+        const modal = document.getElementById('modalFullSetEnvio-' + idOperacion);
+        if (!modal) return;
+        const elegidos = Array.from(modal.querySelectorAll('.fs-envio-chk:checked')).map(c => c.value);
+        const para = modal.querySelector('.fs-envio-para').value.trim();
+        if (!elegidos.length) { Swal.fire('Sin documentos', 'Marca al menos un documento.', 'warning'); return; }
+        if (!para) { Swal.fire('Falta destinatario', 'Ingresa el correo del cliente.', 'warning'); modal.querySelector('.fs-envio-para').focus(); return; }
+        const token = Array.from(document.querySelectorAll('input[name="__RequestVerificationToken"]')).map(x => x.value).find(x => x?.length > 20) || '';
+        const datos = new FormData();
+        datos.append('id', idOperacion);
+        datos.append('correoDestino', para);
+        datos.append('copiaCc', modal.querySelector('.fs-envio-cc').value.trim());
+        datos.append('asunto', modal.querySelector('.fs-envio-asunto').value.trim());
+        datos.append('mensaje', modal.querySelector('.fs-envio-mensaje').value);
+        elegidos.forEach(r => datos.append('documentos', r));
+        const btn = modal.querySelector('.fs-envio-btn');
+        btn.disabled = true;
+        Swal.fire({ title: 'Enviando Full Set…', text: elegidos.length + ' documento(s) adjunto(s)', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        try {
+            const r = await fetch(urlHandlerDetalle(idOperacion, 'EnviarFullSetSeleccion'), {
+                method: 'POST', credentials: 'same-origin', headers: { 'RequestVerificationToken': token }, body: datos
+            });
+            const data = await r.json().catch(() => ({ success: false, message: 'El servidor respondió HTTP ' + r.status + '. Revisa la sesión.' }));
+            if (!data.success) throw new Error(data.message || 'No se pudo enviar.');
+            bootstrap.Modal.getInstance(modal)?.hide();
+            await actualizarPanelDocumentalEnVivo(idOperacion, 'Full Set enviado correctamente');
+        } catch (e) {
+            Swal.fire('No se pudo enviar', e.message, 'error');
+            fsEnvioActualizar(modal);
+        }
+    };
+
+    window.guardarDocumentoAdicional = async function(boton) {
+        const card = boton.closest('[data-documento-adicional]');
+        if (!card) return;
+        const numero = card.querySelector('.doc-extra-num')?.value.trim() || '';
+        const file = card.querySelector('.doc-extra-archivo')?.files[0];
+        let clave = card.dataset.clave || '';
+        if (clave === 'base') clave = card.querySelector('.doc-extra-tipo')?.value || '';
+        if (!numero) { Swal.fire('Falta el número', 'Indica el N° del documento adicional.', 'warning'); return; }
+        if (!file) { Swal.fire('Falta el respaldo', 'Adjunta el archivo del documento.', 'warning'); return; }
+        if (file.size > 12 * 1024 * 1024) { Swal.fire('Archivo muy grande', 'El máximo es 12 MB.', 'warning'); return; }
+        const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+        const fd = new FormData();
+        fd.append('idOperacion', card.dataset.op);
+        if (card.dataset.unidad) fd.append('idUnidadTecnica', card.dataset.unidad);
+        fd.append('claveDocumento', clave);
+        fd.append('numero', numero);
+        fd.append('archivo', file);
+        const anterior = boton.textContent;
+        boton.disabled = true; boton.textContent = 'Guardando…';
+        try {
+            const respuesta = await fetch(urlHandlerDetalle(card.dataset.op, 'AgregarDocumentoAdicional'), {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'RequestVerificationToken': token, 'Accept': 'application/json' }, body: fd
+            });
+            const data = await respuesta.json();
+            if (!respuesta.ok || !data.success) throw new Error(data.error || data.message || 'No se pudo guardar.');
+            await actualizarPanelDocumentalEnVivo(card.dataset.op, 'Documento adicional guardado');
+        } catch (error) {
+            Swal.fire('No se pudo guardar', error.message, 'warning');
+            boton.disabled = false; boton.textContent = anterior;
+        }
+    };
+
+    // Adjunto dentro del documento (Principal/Reemisión/Subcert/Base).
+    // No usa el formulario GuardarCertificado, porque NO debe ocupar otro slot
+    // ni disparar sincronización financiera.
+    // 20-nov: «+ Respaldo» abre una ventana (antes un formulario dentro de la celda que desordenaba la tarjeta).
+    function escAdj(t) { const d = document.createElement('div'); d.textContent = t ?? ''; return d.innerHTML; }
+    async function subirAdjuntoInline(grupo, numero, archivo) {
+        const token = Array.from(document.querySelectorAll('input[name="__RequestVerificationToken"]'))
+            .map(x => x.value).find(x => x?.length > 20) || '';
+        if (!token) throw new Error('Recarga la página para renovar el token de seguridad.');
+        const datos = new FormData();
+        datos.append('idOperacion', grupo.dataset.idOp);
+        if (grupo.dataset.idUnidad) datos.append('idUnidadTecnica', grupo.dataset.idUnidad);
+        datos.append('claveDocumento', grupo.dataset.clave);
+        datos.append('slotDocumento', grupo.dataset.slot);
+        datos.append('numero', numero);
+        datos.append('archivo', archivo);
+        const respuesta = await fetch(urlHandlerDetalle(grupo.dataset.idOp, 'AgregarDocumentoAdicional'), {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'RequestVerificationToken': token, 'Accept': 'application/json' }, body: datos
+        });
+        const cuerpo = await respuesta.text();
+        let resultado;
+        try { resultado = cuerpo ? JSON.parse(cuerpo) : {}; }
+        catch (_) { throw new Error('El servidor devolvió HTTP ' + respuesta.status + '. Revisa la sesión.'); }
+        if (!respuesta.ok || !resultado.success)
+            throw new Error(resultado.error || resultado.message || 'No se pudo guardar el respaldo.');
+        const pane = grupo.closest('[id^="pane-"]');
+        if (pane) sessionStorage.setItem('atilson-doc-pane-pendiente', pane.id);
+        // La ventana SweetAlert se cierra antes de invocar el refresco parcial.
+    }
+
+    // La navegación Documental no necesita una recarga completa. Si el servidor
+    // guardó bien y falla la consulta de la ficha, comunicarlo sin culpar al POST.
+    async function actualizarPanelDocumentalEnVivo(idOp, mensaje) {
+        // Estas acciones ya fueron confirmadas por el servidor.
+        // No usar toasts que desaparezcan antes de que el usuario los cierre.
+        const notificado = mensaje && window.notificarAccionDocumental?.(idOp, mensaje, 'success');
+        if (typeof window.refrescarDocumentalSinRecarga !== 'function') {
+            if (mensaje && !notificado) Swal.fire({ icon: 'success', title: mensaje, confirmButtonText: 'Cerrar' });
             return;
         }
-        ejecutarGuardadoCertificado(pane, certKey, idBase, enviarFinanzas, sinNumero, btn);
+        try {
+            await window.refrescarDocumentalSinRecarga(String(idOp));
+            if (mensaje && !notificado) Swal.fire({ icon: 'success', title: mensaje, confirmButtonText: 'Cerrar' });
+        } catch (e) {
+            Swal.fire('Acción registrada', 'El cambio se guardó, pero no se pudo refrescar la vista: ' + e.message +
+                '. Puedes actualizarla manualmente cuando lo necesites.', 'warning');
+        }
+    }
+
+    window.abrirAdjuntoInline = function(btn) {
+        if (btn.closest('[data-adjunto-doc]')?.dataset.bloqueado === 'true') {
+            Swal.fire('Respaldo bloqueado', 'Este certificado ya está confirmado en Finanzas. Solicita desbloqueo para añadir documentos.', 'warning');
+            return;
+        }
+        const grupo = btn.closest('[data-adjunto-doc]');
+        if (!grupo) return;
+        const titulo = grupo.dataset.titulo || 'documento';
+        let archivosGuardados = 0;
+        Swal.fire({
+            title: 'Agregar respaldos',
+            html: `<div class="adj-swal">
+                     <p class="adj-swal-sub">${escAdj(titulo)} · se guarda junto a este documento, <strong>sin crear reemisión ni cobro</strong>.</p>
+                     <label class="adj-swal-campo">N° adicional <small>(opcional, para un solo archivo)</small>
+                       <input id="adjSwalNumero" type="text" maxlength="100" placeholder="Otro número, si corresponde" /></label>
+                     <label class="adj-swal-drop" for="adjSwalArchivo">
+                       <i class="bi bi-cloud-arrow-up"></i>
+                       <span id="adjSwalNombre">Elegir uno o varios archivos</span>
+                       <small>${window.AtilsonArchivos.descripcion} · máximo 12 MB por archivo · hasta 10 archivos</small>
+                       <input id="adjSwalArchivo" type="file" accept="${window.AtilsonArchivos.accept}" multiple />
+                     </label>
+                   </div>`,
+            showCancelButton: true, confirmButtonText: '<i class="bi bi-check-lg"></i> Guardar respaldos', cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#443094', focusConfirm: false, showLoaderOnConfirm: true,
+            didOpen: () => {
+                const inp = document.getElementById('adjSwalArchivo');
+                inp.addEventListener('change', () => {
+                    const f = inp.files?.[0];
+                    document.getElementById('adjSwalNombre').textContent = inp.files?.length > 1
+                        ? inp.files.length + ' archivos seleccionados'
+                        : f ? f.name : 'Elegir archivo';
+                    const numeroInput = document.getElementById('adjSwalNumero');
+                    if (numeroInput) {
+                        numeroInput.disabled = inp.files?.length > 1;
+                        if (inp.files?.length > 1) numeroInput.value = '';
+                    }
+                    inp.closest('.adj-swal-drop').classList.toggle('con-archivo', !!f);
+                });
+            },
+            preConfirm: async () => {
+                const archivos = Array.from(document.getElementById('adjSwalArchivo').files || []);
+                const numero = document.getElementById('adjSwalNumero').value.trim();
+                if (archivosGuardados > 0) {
+                    Swal.showValidationMessage('Ya se guardaron algunos archivos. Cierra esta ventana para revisar antes de volver a cargar.');
+                    return false;
+                }
+                if (!archivos.length) { Swal.showValidationMessage('Selecciona uno o más archivos.'); return false; }
+                if (archivos.length > 10) { Swal.showValidationMessage('Selecciona máximo 10 archivos por carga.'); return false; }
+                if (archivos.some(f => f.size === 0 || f.size > 12 * 1024 * 1024 ||
+                        !window.AtilsonArchivos.permitido(f.name))) {
+                    Swal.showValidationMessage('Cada archivo debe ser ' + window.AtilsonArchivos.descripcion + ', de hasta 12 MB.');
+                    return false;
+                }
+                try {
+                    for (const archivo of archivos) {
+                        // No repetir el mismo N° en cada evidencia de una carga múltiple.
+                        await subirAdjuntoInline(grupo, archivos.length === 1 ? numero : '', archivo);
+                        archivosGuardados++;
+                    }
+                    return true;
+                } catch (e) {
+                    Swal.showValidationMessage(
+                        (archivosGuardados > 0 ? 'Se guardaron ' + archivosGuardados + ' archivo(s). ' : '') +
+                        (e.message || 'No se pudo guardar un respaldo.') +
+                        (archivosGuardados > 0 ? ' Cierra para actualizar y revisar lo que quedó registrado.' : ''));
+                    return false;
+                }
+            },
+            allowOutsideClick: () => !Swal.isLoading()
+        }).then(async () => {
+            if (!archivosGuardados) return;
+            await actualizarPanelDocumentalEnVivo(grupo.dataset.idOp,
+                archivosGuardados + ' respaldo(s) guardado(s)');
+        });
+    };
+    window.verAdjuntosInline = function(btn) {
+        const grupo = btn.closest('[data-adjunto-doc]');
+        const plantilla = grupo?.querySelector('template.doc-adj-plantilla');
+        if (!plantilla) return;
+        const bloqueado = grupo.dataset.bloqueado === 'true';
+        Swal.fire({
+            title: 'Respaldos adicionales',
+            html: `<p class="adj-swal-sub">${escAdj(grupo.dataset.titulo || '')}</p><div class="adj-swal-lista">${plantilla.innerHTML}</div>`,
+            showConfirmButton: !bloqueado,
+            showCancelButton: true,
+            confirmButtonText: '<i class="bi bi-plus-lg"></i> Agregar otro',
+            cancelButtonText: 'Cerrar',
+            confirmButtonColor: '#294e6c',
+            target: document.body
+        }).then(r => { if (r.isConfirmed && !bloqueado) window.abrirAdjuntoInline(btn); });
+    };
+    window.guardarAdjuntoInline = async function(btn) {
+        const grupo = btn.closest('[data-adjunto-doc]');
+        if (!grupo) return;
+        const numero = grupo.querySelector('.doc-inline-numero')?.value?.trim() || '';
+        const archivo = grupo.querySelector('.doc-inline-archivo')?.files?.[0];
+        if (!archivo) {
+            Swal.fire('Falta el archivo', 'Selecciona un archivo para este documento.', 'warning'); return;
+        }
+        if (archivo.size === 0 || archivo.size > 12 * 1024 * 1024) {
+            Swal.fire('Tamaño inválido', 'El máximo por archivo es 12 MB.', 'warning'); return;
+        }
+        const token = Array.from(document.querySelectorAll('input[name="__RequestVerificationToken"]'))
+            .map(x => x.value).find(x => x?.length > 20) || '';
+        if (!token) {
+            Swal.fire('Sesión', 'Recarga la página para renovar el token de seguridad.', 'warning'); return;
+        }
+        const datos = new FormData();
+        datos.append('idOperacion', grupo.dataset.idOp);
+        if (grupo.dataset.idUnidad) datos.append('idUnidadTecnica', grupo.dataset.idUnidad);
+        datos.append('claveDocumento', grupo.dataset.clave);
+        datos.append('slotDocumento', grupo.dataset.slot);
+        datos.append('numero', numero);
+        datos.append('archivo', archivo);
+        const previo = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Guardando…';
+        try {
+            const respuesta = await fetch(urlHandlerDetalle(grupo.dataset.idOp, 'AgregarDocumentoAdicional'), {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'RequestVerificationToken': token, 'Accept': 'application/json' },
+                body: datos
+            });
+            const cuerpo = await respuesta.text();
+            let resultado;
+            try { resultado = cuerpo ? JSON.parse(cuerpo) : {}; }
+            catch (_) { throw new Error('El servidor devolvió HTTP ' + respuesta.status + '. Revisa la sesión.'); }
+            if (!respuesta.ok || !resultado.success)
+                throw new Error(resultado.error || resultado.message || 'No se pudo guardar el respaldo.');
+            // Mantener visible el certificado que se estaba editando tras la actualización.
+            const pane = grupo.closest('[id^="pane-"]');
+            if (pane) sessionStorage.setItem('atilson-doc-pane-pendiente', pane.id);
+            await actualizarPanelDocumentalEnVivo(grupo.dataset.idOp, 'Respaldo añadido');
+        } catch (error) {
+            Swal.fire('No se pudo guardar', error.message, 'warning');
+            btn.disabled = false;
+            btn.textContent = previo;
+        }
+    };
+    document.addEventListener('DOMContentLoaded', () => {
+        const paneId = sessionStorage.getItem('atilson-doc-pane-pendiente');
+        if (!paneId) return;
+        sessionStorage.removeItem('atilson-doc-pane-pendiente');
+        const pane = document.getElementById(paneId);
+        if (!pane) return;
+        const nombre = paneId.match(/^pane-(aduana|origen|fito|sani|cap|sub|base|fullset|notas)-(.+)$/);
+        if (nombre && typeof window.openProTab === 'function') {
+            try { window.openProTab(nombre[2], nombre[1]); } catch (_) { /* mantener vista */ }
+        }
+        pane.scrollIntoView({block:'start',behavior:'smooth'});
+    });
+
+    // Autovisativo: sin certificado físico, con revisión de permisos y datos en servidor.
+    window.marcarOrigenAutovisativo = async function(idOperacion, idUnidadTecnica, chk) {
+        const seleccionado = chk.checked;
+        chk.disabled = true;
+        // El panel antiguo tenía un input antiforgery VACÍO. Nunca usar ese valor.
+        const campos = Array.from(document.querySelectorAll('input[name="__RequestVerificationToken"]'));
+        const token = campos.map(x => x.value).find(x => x && x.length > 20) || '';
+        const fd = new FormData();
+        fd.append('idOperacion', idOperacion);
+        if (idUnidadTecnica != null) fd.append('idUnidadTecnica', idUnidadTecnica);
+        fd.append('noAplica', seleccionado ? 'true' : 'false');
+        try {
+            if (!token) throw new Error('No se encontró el token de seguridad. Recarga el detalle e intenta nuevamente.');
+            const respuesta = await fetch(urlHandlerDetalle(idOperacion, 'MarcarOrigenAutovisativo'), {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'RequestVerificationToken': token, 'Accept': 'application/json' }, body: fd
+            });
+            const texto = await respuesta.text();
+            let datos = {};
+            try { datos = texto ? JSON.parse(texto) : {}; }
+            catch (_) {
+                throw new Error('El servidor devolvió HTTP ' + respuesta.status +
+                    '. No se pudo interpretar la respuesta. Revisa la consola de ATILSON.');
+            }
+            if (!respuesta.ok || !datos.success) {
+                throw new Error(datos.message || 'No se pudo guardar el estado. HTTP ' + respuesta.status);
+            }
+
+            // Actualizar inmediatamente el punto de la izquierda sin perder la pestaña.
+            const panel = chk.closest('[id^="pane-origen-"]');
+            const suffix = panel?.id?.replace('pane-origen-', '');
+            const boton = suffix ? document.getElementById('btn-origen-' + suffix) : null;
+            const punto = boton?.querySelector('.pro-dot');
+            if (punto) {
+                punto.classList.remove('bg-success','bg-warning','bg-danger','bg-secondary','opacity-50');
+                punto.classList.add(seleccionado ? 'bg-success' : 'bg-danger');
+            }
+            const estadoTxt = boton?.querySelector('.pro-nav-estado');
+            if (estadoTxt) {
+                estadoTxt.className = 'pro-nav-estado ' + (seleccionado ? 'pro-nav-estado--ok' : 'pro-nav-estado--danger');
+                estadoTxt.textContent = seleccionado ? 'Autovisativo · OK' : 'No cargado';
+            }
+            if (panel) {
+                panel.classList.toggle('doc-origen-autovisativo', seleccionado);
+                const banner = panel.querySelector('.doc-auto-origen');
+                if (banner) {
+                    banner.style.background = seleccionado ? '#ecfdf5' : '#f8fafc';
+                    banner.style.borderColor = seleccionado ? '#86efac' : '#cbd5e1';
+                    let aviso = banner.querySelector('.doc-estado-autovisativo');
+                    if (seleccionado) {
+                        if (!aviso) { aviso = document.createElement('div'); banner.appendChild(aviso); }
+                        aviso.className = 'doc-estado-autovisativo badge bg-success mt-2 p-2';
+                        aviso.textContent = '✓ COMPLETO · AUTOVISATIVO (SIN CERTIFICADO REQUERIDO)';
+                    } else if (aviso) aviso.remove();
+                }
+            }
+            if (boton) boton.title = seleccionado ? 'Autovisativo: completado sin certificado físico' : 'Certificado físico requerido';
+            await Swal.fire({ icon:'success', toast:true, position:'top-end',
+                title:seleccionado ? 'Origen autovisativo · completado' : 'Origen vuelve a ser requerido',
+                timer:1800, showConfirmButton:false });
+        } catch (error) {
+            chk.checked = !seleccionado;
+            Swal.fire('No se pudo actualizar', error.message, 'warning');
+        } finally { chk.disabled = false; }
+    };
+
+    window.guardarCertificadoAjax = function(certKey, idBase, enviarFinanzas, btn) {
+        const ctx = modalCtx() || document;
+        const map = PANE_ID_MAP[certKey];
+        if (!map) return;
+        const paneId = map(idBase);
+        const pane = ctx.querySelector('#' + paneId) || document.getElementById(paneId);
+        if (!pane) return;
+        const chkSinNum = ctx.querySelector('#chkSinNum-' + certKey + '-' + idBase);
+        const sinNumero = chkSinNum ? chkSinNum.checked : false;
+        const inputPrincipal = pane.querySelector('[name="docUpdates.Num' + SUFIJO_CAMPO[certKey] + '1"]');
+
+        const confirmarYGuardar = sinNumeroFinal => {
+            if (!enviarFinanzas) {
+                ejecutarGuardadoCertificado(pane, certKey, idBase, false, sinNumeroFinal, btn);
+                return;
+            }
+            Swal.fire({
+                icon: 'question',
+                title: 'Confirmar envío a Finanzas',
+                text: 'Este certificado y la versión actual quedarán bloqueados para edición. Para corregirlos después se requiere autorización de Finanzas.',
+                showCancelButton: true,
+                confirmButtonText: 'Enviar a Finanzas', cancelButtonText: 'Volver',
+                confirmButtonColor: '#173d5d', target: document.body
+            }).then(r => {
+                if (r.isConfirmed) ejecutarGuardadoCertificado(pane, certKey, idBase, true, sinNumeroFinal, btn);
+            });
+        };
+        if (enviarFinanzas && inputPrincipal && !inputPrincipal.value.trim() && !sinNumero) {
+            Swal.fire({
+                icon: 'question', title: 'Sin número de documento',
+                text: 'No hay N° ingresado. ¿Quieres continuar marcándolo como "Sin número"?',
+                showCancelButton: true, confirmButtonText: 'Continuar sin número',
+                cancelButtonText: 'Cancelar', target: document.body
+            }).then(r => {
+                if (r.isConfirmed) {
+                    if (chkSinNum) chkSinNum.checked = true;
+                    confirmarYGuardar(true);
+                }
+            });
+            return;
+        }
+        confirmarYGuardar(sinNumero);
     };
 
     window.aplicarBloqueoNuevasReemisiones = function(certKey, idBase) {
@@ -1605,7 +2573,59 @@ window.subirRespaldoAlmacen = function(input, idOp) {
     // ==========================================
     // 7. FLUJOS DE RESOLUCIÓN Y CLIENTE
     // ==========================================
+    // Guardado real en SQL: Fitosanitario y Captura no deben cambiar estado
+    // solamente en el DOM ni confundir resolución de SAG/Sernapesca con V°B° cliente.
+    async function guardarResolucionOficial(certKey, idBase, estado, observaciones, btn) {
+        const id = String(idBase).replace(/^v3-/, '').replace(/^sub-/, '');
+        const form = document.getElementById('doc-global-form-v3-' + id);
+        if (!form) throw new Error('No se encontró el panel documental. Actualiza la vista.');
+        const opId = form.querySelector('input[name="IdOperacion"]')?.value;
+        const unidad = form.querySelector('input[name="IdUnidadTecnica"]')?.value || '';
+        const anti = form.querySelector('input[name="__RequestVerificationToken"]')?.value ||
+            document.querySelector('input[name="__RequestVerificationToken"]')?.value;
+        if (!opId || !anti) throw new Error('Falta el identificador o token de seguridad de la operación.');
+        const data = new FormData();
+        data.append('idOperacion', opId);
+        if (unidad) data.append('idUnidadTecnica', unidad);
+        data.append('tipo', certKey);
+        data.append('estado', estado);
+        data.append('observaciones', observaciones || '');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch(urlHandlerDetalle(opId, 'RegistrarResolucionDocumental'), {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'RequestVerificationToken': anti, 'Accept': 'application/json' }, body: data
+            });
+            const raw = await res.text();
+            let resultado;
+            try { resultado = JSON.parse(raw); }
+            catch { throw new Error('El servidor respondió HTTP ' + res.status + '. Comprueba tu sesión.'); }
+            if (!res.ok || !resultado.success)
+                throw new Error(resultado.message || 'No se pudo registrar la resolución.');
+            const certificado = certKey === 'fit' ? 'Fitosanitario (SAG)' : 'Captura (Sernapesca)';
+            const texto = certificado + ': ' + (estado === 'aprobado' ? 'aprobado' : 'rechazado') +
+                (observaciones ? ' · ' + observaciones : '') + '.';
+            window.notificarAccionDocumental?.(id, texto,
+                estado === 'rechazado' ? 'danger' : 'success', resultado.registroId);
+            if (typeof window.refrescarDocumentalSinRecarga === 'function') {
+                try { await window.refrescarDocumentalSinRecarga(id); }
+                catch (error) {
+                    Swal.fire('Estado guardado', 'La resolución quedó registrada en la base de datos, pero no se pudo refrescar la vista: ' +
+                        error.message, 'warning');
+                }
+            }
+            return resultado;
+        } finally {
+            if (btn?.isConnected) btn.disabled = false;
+        }
+    }
+
     window.registrarResolucionDoc = function(tipo, certKey, idOp, btn) {
+        if (tipo === 'aprobado' && (certKey === 'fit' || certKey === 'cap')) {
+            guardarResolucionOficial(certKey, idOp, 'aprobado', '', btn)
+                .catch(e => Swal.fire('No se pudo aprobar', e.message, 'warning'));
+            return;
+        }
         const ctx = modalCtx(); if (!ctx) return;
         const logEl = ctx.querySelector(`#log-${certKey}-txt-${idOp}`);
         const ahora = new Date(); const fecha = ahora.toLocaleDateString('es-CL'); const hora  = ahora.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
@@ -1637,7 +2657,23 @@ window.subirRespaldoAlmacen = function(input, idOp) {
         }
     };
 
-    window.confirmarRechazoDoc = function(certKey, idOp) {
+    window.confirmarRechazoDoc = function(certKey, idOp, btn) {
+        if (certKey === 'fit' || certKey === 'cap') {
+            const obs = document.getElementById('txt-obs-' + certKey + '-' + idOp)?.value.trim() || '';
+            if (obs.length < 4) {
+                Swal.fire('Falta el motivo', 'Indica el motivo del rechazo (mínimo 4 caracteres).', 'warning');
+                return;
+            }
+            guardarResolucionOficial(certKey, idOp, 'rechazado', obs, btn)
+                .then(() => {
+                    const input = document.getElementById('txt-obs-' + certKey + '-' + idOp);
+                    if (input) input.value = '';
+                    const panel = document.getElementById('v3-rechazo-' + certKey + '-' + idOp.replace(/^v3-/, ''));
+                    panel?.classList.add('d-none');
+                })
+                .catch(e => Swal.fire('No se pudo rechazar', e.message, 'warning'));
+            return;
+        }
         const ctx = modalCtx(); if (!ctx) return;
         const txtObs = ctx.querySelector(`#txt-obs-${certKey}-${idOp}`);
         if (!txtObs || !txtObs.value.trim()) { txtObs?.classList.add('border-danger'); txtObs?.focus(); return; }
@@ -1666,46 +2702,69 @@ window.subirRespaldoAlmacen = function(input, idOp) {
         if (txtObs) { txtObs.value = ''; txtObs.classList.remove('border-danger'); }
     };
 
+    // Aprobaciones/rechazos manuales: deben persistir, no solamente pintar DOM.
+    async function guardarRevisionManual(tipo, idOp, estado, observaciones) {
+        const ctx = modalCtx() || document;
+        const base = String(idOp).replace(/^v3-/, '').replace(/^sub-/, '');
+        const formulario = document.getElementById('doc-global-form-v3-' + base)
+            || document.getElementById('doc-global-form-' + idOp);
+        const id = formulario?.querySelector('input[name="IdOperacion"]')?.value
+            || new URLSearchParams(window.location.search).get('id')
+            || base;
+        const unidad = formulario?.querySelector('input[name="IdUnidadTecnica"]')?.value
+            || String(idOp).match(/sub-(\d+)/)?.[1] || '';
+        const token = Array.from(document.querySelectorAll('input[name="__RequestVerificationToken"]'))
+            .map(e => e.value).find(v => v && v.length > 20) || '';
+        const fd = new FormData();
+        fd.append('idOperacion', id);
+        if (unidad) fd.append('idUnidadTecnica', unidad);
+        fd.append('tipo', tipo);
+        fd.append('estado', estado);
+        fd.append('observaciones', observaciones || '');
+        const r = await fetch(urlHandlerDetalle(id, 'RegistrarRevisionManual'), {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'RequestVerificationToken': token, 'Accept': 'application/json' },
+            body: fd
+        });
+        const texto = await r.text();
+        let datos;
+        try { datos = JSON.parse(texto); } catch (_) { throw new Error('El servidor respondió HTTP ' + r.status + '. Revisa la sesión y los permisos.'); }
+        if (!r.ok || !datos.success) throw new Error(datos.message || 'No se pudo guardar la revisión.');
+        // El POST fue confirmado en SQL: guardar el aviso ANTES del refresco,
+        // de modo que un fallo visual nunca oculte el éxito de la operación.
+        const nombre = tipo === 'san' ? 'Sanitario' : 'Captura';
+        const avisado = window.notificarAccionDocumental?.(id, nombre + ': revisión del cliente ' +
+            (estado === 'aprobado' ? 'aprobada' : 'rechazada') +
+            (observaciones ? ' · ' + observaciones : '') + '.',
+            estado === 'rechazado' ? 'danger' : 'success');
+        if (!avisado) {
+            Swal.fire({ icon: 'success', title: 'Revisión registrada', confirmButtonText: 'Cerrar', target: document.body });
+        }
+        if (typeof window.refrescarDocumentalSinRecarga === 'function') {
+            try { await window.refrescarDocumentalSinRecarga(String(id)); }
+            catch (error) {
+                Swal.fire('Registro guardado', 'La revisión se registró, pero no se pudo actualizar la vista: ' + error.message, 'warning');
+            }
+        }
+    }
+
     window.registrarRespuestaClienteManual = function(tipo, certKey, idOp, btn) {
-        const ctx = modalCtx(); if (!ctx) return; if (tipo !== 'aprobado') return; 
-        const step = ctx.querySelector(`#step-cliente-${certKey}-${idOp}`);
-        if (step) {
-            step.classList.remove('rejected'); step.classList.add('completed');
-            const icon = step.querySelector('.pro-step-icon'); if (icon) icon.innerHTML = '<i class="bi bi-check-lg" style="font-size:14px;"></i>';
-            const title = step.querySelector('.pro-step-text'); if (title) title.innerText = 'Aprobado';
-        }
-        const logEl = ctx.querySelector(`#log-${certKey}-txt-${idOp}`);
-        if (logEl) {
-            if (logEl.textContent.trim() === 'Sin registros.') logEl.innerHTML = '';
-            const ahora = new Date(); const div = document.createElement('div');
-            div.style.cssText = 'border-left:2px solid #16a34a; padding:6px; margin-bottom:6px; background:#f0fdf4; border-top:1px solid #bbf7d0; border-right:1px solid #bbf7d0; border-bottom:1px solid #bbf7d0;';
-            div.innerHTML = `<div class="d-flex justify-content-between align-items-center mb-1"><span style="font-weight:800; color:#16a34a; text-transform:uppercase; font-size:10px;">RESPUESTA CLIENTE</span><span style="color:#64748b; font-size:9px;">${ahora.toLocaleDateString('es-CL')} ${ahora.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}</span></div><div style="color:#475569; font-size:10px; margin-bottom:3px;">Por: <strong>Operaciones Atilson (registro manual)</strong></div><div style="color:#1e293b; font-size:11px; line-height:1.2;">El cliente aprobó el certificado por un medio distinto al correo (WhatsApp / llamada).</div>`;
-            logEl.insertBefore(div, logEl.firstChild);
-        }
+        if (tipo !== 'aprobado' || !['san','cap'].includes(certKey)) return;
+        if (btn) btn.disabled = true;
+        guardarRevisionManual(certKey, idOp, 'aprobado', '')
+            .catch(e => Swal.fire('No se pudo registrar', e.message, 'warning'))
+            .finally(() => { if (btn) btn.disabled = false; });
     };
-
     window.confirmarRespuestaClienteManualRechazo = function(certKey, idOp) {
-        const ctx = modalCtx(); if (!ctx) return;
-        const txtObs = ctx.querySelector(`#txt-obs-${certKey}-${idOp}`);
-        if (!txtObs || !txtObs.value.trim()) { txtObs?.classList.add('border-danger'); txtObs?.focus(); return; }
-
-        const step = ctx.querySelector(`#step-cliente-${certKey}-${idOp}`);
-        if (step) {
-            step.classList.remove('completed'); step.classList.add('rejected');
-            const icon = step.querySelector('.pro-step-icon'); if (icon) icon.innerHTML = '<i class="bi bi-x-lg" style="font-size:14px;"></i>';
-            const title = step.querySelector('.pro-step-text'); if (title) title.innerText = 'Rechazado';
+        if (!['san','cap'].includes(certKey)) return;
+        const ctx = modalCtx() || document;
+        const observaciones = ctx.querySelector('#txt-obs-' + certKey + '-' + idOp)?.value?.trim() || '';
+        if (observaciones.length < 4) {
+            Swal.fire('Falta el motivo', 'Indica la observación del cliente antes de registrar el rechazo.', 'warning');
+            return;
         }
-        const logEl = ctx.querySelector(`#log-${certKey}-txt-${idOp}`);
-        if (logEl) {
-            if (logEl.textContent.trim() === 'Sin registros.') logEl.innerHTML = '';
-            const ahora = new Date(); const div = document.createElement('div');
-            div.style.cssText = 'border-left:2px solid #dc2626; padding:6px; margin-bottom:6px; background:#fef2f2; border-top:1px solid #fecaca; border-right:1px solid #fecaca; border-bottom:1px solid #fecaca;';
-            div.innerHTML = `<div class="d-flex justify-content-between align-items-center mb-1"><span style="font-weight:800; color:#dc2626; text-transform:uppercase; font-size:10px;">RESPUESTA CLIENTE (RECHAZO)</span><span style="color:#64748b; font-size:9px;">${ahora.toLocaleDateString('es-CL')} ${ahora.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}</span></div><div style="color:#475569; font-size:10px; margin-bottom:3px;">Por: <strong>Operaciones Atilson (registro manual)</strong></div><div style="color:#1e293b; font-size:11px; line-height:1.2;">El cliente solicitó cambios por un medio distinto al correo:<br><em>"${txtObs.value.trim()}"</em></div>`;
-            logEl.insertBefore(div, logEl.firstChild);
-        }
-        const rechazoPanel = ctx.querySelector(`#v3-rechazo-${certKey}-${idOp.replace(/^v3-/, '')}`) || ctx.querySelector(`#obs-${certKey}-${idOp}`);
-        if (rechazoPanel) rechazoPanel.classList.add('d-none');
-        txtObs.value = ''; txtObs.classList.remove('border-danger');
+        guardarRevisionManual(certKey, idOp, 'rechazado', observaciones)
+            .catch(e => Swal.fire('No se pudo registrar', e.message, 'warning'));
     };
 
     window.marcarCertificadoFinalCompletado = function(certKey, idOp) {
@@ -1740,18 +2799,28 @@ window.subirRespaldoAlmacen = function(input, idOp) {
 
     window.togglePagoScan = function(element, opId) {
         if (element.classList.contains('rejected') || element.style.cursor === 'default') return;
-        element.classList.toggle('completed'); const circle = element.querySelector('.step-circle'); const isCompleted = element.classList.contains('completed');
-        if (isCompleted) { circle.innerHTML = '<i class="bi bi-check-lg" style="font-size:14px;"></i>'; } else { circle.innerHTML = '<i class="bi bi-check"></i>'; }
-        const sendBtns = document.querySelectorAll('.btn-enviar-cli-cap-' + opId);
-        sendBtns.forEach(btn => { if (isCompleted) { btn.classList.remove('d-none'); } else { btn.classList.add('d-none'); } });
-        let logEl = modalCtx()?.querySelector(`#log-cap-txt-${opId}`);
-        if (logEl) {
-            if(logEl.innerHTML.includes('Sin registros')) logEl.innerHTML = '';
-            const ahora = new Date(); const div = document.createElement('div');
-            div.style.cssText = 'border-left:2px solid #dc2626; padding:6px; margin-bottom:6px; background:#fef2f2; border-top:1px solid #fecaca; border-right:1px solid #fecaca; border-bottom:1px solid #fecaca;';
-            div.innerHTML = `<div class="d-flex justify-content-between align-items-center mb-1"><span style="font-weight:800; color:#dc2626; text-transform:uppercase; font-size:10px;">${isCompleted ? 'PAGO / SCAN CONFIRMADO' : 'PAGO / SCAN REVERTIDO'}</span><span style="color:#64748b; font-size:9px;">${ahora.toLocaleDateString('es-CL')} ${ahora.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}</span></div><div style="color:#475569; font-size:10px; margin-bottom:3px;">Por: <strong>Operaciones Atilson</strong></div><div style="color:#1e293b; font-size:11px; line-height:1.2;">Se habilitó el botón para enviar documento al cliente.</div><span class="badge mt-2 d-inline-block" style="font-size:8px; background:#fef2f2; color:#dc2626; border:1px solid #fca5a5;">PENDIENTE GUARDADO</span>`;
-            logEl.insertBefore(div, logEl.firstChild);
+        const pane = element.closest('[id^="pane-"]');
+        if (!pane) return;
+        // El cambio solo queda registrado al guardar, así que primero se abre la edición.
+        if (!pane.classList.contains('edit-mode')) {
+            pane.querySelector('.btn-edit-inline')?.click();
+            if (!pane.classList.contains('edit-mode')) return;
         }
+        const cert = element.id.startsWith('paso-pago-fit') ? 'fit' : 'cap';
+        if (!element.dataset.pagoInicial) element.dataset.pagoInicial = element.classList.contains('completed') ? '1' : '0';
+        const isCompleted = element.classList.toggle('completed');
+        if (cert === 'cap') {
+            pane.querySelectorAll('.btn-enviar-cli-cap-' + opId).forEach(b => b.classList.toggle('d-none', !isCompleted));
+        }
+        const logEl = pane.querySelector(`#log-${cert}-txt-${opId}`);
+        if (!logEl) return;
+        Array.from(logEl.children).filter(x => x.tagName === 'SPAN' && /sin (actividad|registros)/i.test(x.textContent)).forEach(x => x.remove());
+        const ahora = new Date(); const div = document.createElement('div');
+        const color = isCompleted ? '#15803d' : '#b45309';
+        div.dataset.histPendiente = cert;
+        div.style.cssText = `border-left:2px solid ${color}; padding:6px; margin-bottom:6px; background:#f8fafc;`;
+        div.innerHTML = `<div class="d-flex justify-content-between align-items-center gap-2"><span style="font-weight:800; color:${color}; text-transform:uppercase; font-size:10px;">${isCompleted ? 'PAGO / SCAN CONFIRMADO' : 'PAGO / SCAN REVERTIDO'}</span><span style="color:#64748b; font-size:9px;">${ahora.toLocaleDateString('es-CL')} ${ahora.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}</span></div>`;
+        logEl.insertBefore(div, logEl.firstChild);
     };
 
     // ==========================================
@@ -1967,7 +3036,7 @@ window.subirRespaldoAlmacen = function(input, idOp) {
         const form = select.closest('form');
         if (form) {
             const inputZona = form.querySelector('input[name="ZonaCarga"]'); if (inputZona) inputZona.value = ciudad;
-            const inputLink = form.querySelector('input[name="LinkTracking"]'); if (inputLink) inputLink.value = linkMaps;
+            const inputLink = form.querySelector('input[name="LinkTracking"]'); if (inputLink && linkMaps) inputLink.value = linkMaps;
         }
     };
 
@@ -2037,6 +3106,7 @@ window.subirRespaldoAlmacen = function(input, idOp) {
         });
     }
             inicializarBuscadorTransporte();
+            window.inicializarBuscadorTransporte = inicializarBuscadorTransporte;
 
 
         document.addEventListener('DOMContentLoaded', function () {
@@ -2068,8 +3138,7 @@ window.subirRespaldoAlmacen = function(input, idOp) {
             fetch('?handler=SolicitarDesbloqueo', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
             .then(res => res.json()).then(data => {
                 if (data.success) {
-                    Swal.fire({ icon: 'success', title: 'Solicitud Enviada', text: 'Finanzas recibirá tu solicitud de desbloqueo.', target: document.body })
-                    .then(() => window.location.reload());
+                    actualizarPanelDocumentalEnVivo(idOp, 'Solicitud de desbloqueo enviada');
                 } else {
                     Swal.fire('Atención', data.message || 'No se pudo enviar la solicitud.', 'warning');
                 }
@@ -2090,6 +3159,8 @@ window.subirRespaldoAlmacen = function(input, idOp) {
     .then(data => {
         if (data.success) {
             Swal.fire({ icon: 'success', title: 'Actualizado', toast: true, position: 'top-end', timer: 1200, showConfirmButton: false });
+            const cobro = selectPagado.closest('.ter-cobro');
+            if (cobro) window.refrescarDetalle?.({ origen: cobro }); // el menú muestra quién paga
         } else {
             Swal.fire('Error', data.message || 'No se pudo guardar.', 'error');
         }
@@ -2188,7 +3259,7 @@ window.subirRespaldoAlmacen = function(input, idOp) {
             .then(res => res.json()).then(data => {
                 if (data.success) {
                     Swal.fire({ icon: 'success', title: 'Registrado', text: data.penalidadSugerida !== undefined ? `Sistema sugirió: ${data.penalidadSugerida ? 'CON' : 'SIN'} penalidad (${data.dias ?? '-'} días de anticipación). Quedó confirmado: ${data.penalidadConfirmada}.` : '', toast: false, timer: 3500, showConfirmButton: false });
-                    setTimeout(() => window.location.reload(), 1200);
+                    actualizarDetalle(null);
                 } else {
                     Swal.fire('Atención', data.message || 'No se pudo registrar.', 'warning');
                 }
@@ -2228,7 +3299,7 @@ window.subirRespaldoAlmacen = function(input, idOp) {
 
             fetch('?handler=ConfirmarItinerarioRoleo', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
             .then(res => res.json()).then(data => {
-                if (data.success) { Swal.fire({ icon: 'success', title: 'Itinerario confirmado', toast: true, position: 'top-end', timer: 1500, showConfirmButton: false }); setTimeout(() => window.location.reload(), 800); }
+                if (data.success) { actualizarDetalle('Itinerario confirmado'); }
                 else Swal.fire('Error', data.message || 'No se pudo confirmar.', 'error');
             }).catch(() => Swal.fire('Error', 'Fallo de conexión.', 'error'));
         });
@@ -2256,8 +3327,7 @@ window.subirRespaldoAlmacen = function(input, idOp) {
             fetch('?handler=ActualizarPenalidadRoleo', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
             .then(res => res.json()).then(data => {
                 if (data.success) {
-                    Swal.fire({ icon: 'success', title: 'Actualizado', toast: true, position: 'top-end', timer: 1500, showConfirmButton: false });
-                    setTimeout(() => window.location.reload(), 800);
+                    actualizarDetalle('Actualizado');
                 } else {
                     Swal.fire('Atención', data.message || 'No se pudo actualizar.', 'warning');
                 }
@@ -2348,6 +3418,13 @@ window.subirRespaldoAlmacen = function(input, idOp) {
     // ==========================================
     // 12. CORREOS Y NOTIFICACIONES
     // ==========================================
+    // 18-nov: saludo según la hora (buenos días / buenas tardes / buenas noches).
+    window.saludoHora = function (mayuscula) {
+        const h = new Date().getHours();
+        const sal = (h >= 5 && h < 12) ? 'buenos días' : ((h >= 12 && h < 20) ? 'buenas tardes' : 'buenas noches');
+        return mayuscula ? sal.charAt(0).toUpperCase() + sal.slice(1) : sal;
+    };
+
     window.abrirGeneradorCorreos = function(idOp, tipo) {
         const ctx = modalCtx(); if (!ctx) return;
         const idOperacionReal = ctx.querySelector('input[name="IdOperacion"]')?.value || idOp.toString().replace('sub-', '');
@@ -2406,48 +3483,35 @@ window.subirRespaldoAlmacen = function(input, idOp) {
         let correoCliente = ctx.querySelector('input[name="CorreosCliente"]')?.value || "";
         let to = "", cc = "", asunto = "", cuerpo = "";
 
-        if (tipo === 'solicitud') {
-            document.getElementById('tipoCorreoTxt').innerText = "Enviando Solicitud al Proveedor";
-            to = correoProv;
-            cc = "";
-            if (!to) {
-                Swal.fire('Falta correo del proveedor', 'Guarda el correo operativo de la empresa de transporte antes de enviar.', 'warning');
-                return;
-            }
-            asunto = `SOLICITUD DE SERVICIO TRANSPORTE // BKG: ${booking}`;
-            cuerpo = `Estimado equipo de ${empresa}, buenos días:\n\nFavor confirmar servicio de transporte para la siguiente carga:\n\nBooking: N° ${booking}\nDepósito Retiro Vacío: ${deposito}\nFecha de Presentación: ${fecha} Hrs.\nPlanta: ${planta}${interplantaMsg}\nPuerto: ${puerto} - ${terminal}\n\nQuedamos atentos a su confirmación y datos del conductor.\n\nSaludos Cordiales,\nOperaciones Atilson Cargo`;
-            
-        } else if (tipo === 'preliminar') {
-            document.getElementById('tipoCorreoTxt').innerText = "Enviando Asignación Preliminar al Cliente";
-            to = correoCliente; 
-            cc = "";
-            if (!to) {
-                Swal.fire('Falta correo del cliente', 'El cliente no tiene correo registrado. Agrégalo en el maestro de Clientes antes de enviar.', 'warning');
-                return;
-            }
-            asunto = `ASIGNACIÓN PRELIMINAR // BKG: ${booking}`;
-            cuerpo = `Estimado Cliente, buenos días:\n\nLe enviamos los datos del conductor asignado (Booking: N° ${booking}):\n\nConductor: ${conductor}\nRUT: ${rutCond}\nTeléfono: ${telefono}\nPatente: ${patente}\nFecha de Presentación: ${fecha}\nDepósito Retiro Vacío: ${deposito}\nPuerto: ${puerto} - ${terminal}\n\n*El N° de contenedor se enviará en la asignación completa.*\n\nSaludos Cordiales,\nOperaciones Atilson Cargo`;
-            
-        } else if (tipo === 'completa') {
-            let contenedor = obtenerValor("NumeroContenedor", "") || (formGeneral && formGeneral.querySelector('input[name="NumeroContenedor"]')?.value) || "[S/N CONTENEDOR]";
-            let sello      = obtenerValor("NumeroSello", "") || (formGeneral && formGeneral.querySelector('input[name="NumeroSello"]')?.value) || "[S/N SELLO]";
-
-            if (contenedor === "[S/N CONTENEDOR]" || sello === "[S/N SELLO]") { Swal.fire('Datos Faltantes', 'Debes guardar primero el N° de Contenedor y Sello antes de generar el envío definitivo.', 'error'); return; }
-            document.getElementById('tipoCorreoTxt').innerText = "Enviando Asignación Completa al Cliente";
-            to = correoCliente; cc = "";
-            asunto = `ASIGNACIÓN COMPLETA // BKG: ${booking} // CONTENEDOR: ${contenedor}`;
-            cuerpo = `Estimado Cliente, buenos días:\n\nLe enviamos la asignación completa para su embarque:\n\nBooking: N° ${booking}\nContenedor: ${contenedor}\nSello: ${sello}\n\nDatos de Transporte:\nConductor: ${conductor}\nRUT: ${rutCond}\nTeléfono: ${telefono}\nPatente: ${patente}\nFecha de Presentación: ${fecha}\nDepósito Retiro Vacío: ${deposito}\nPuerto: ${puerto} - ${terminal}\n\nSaludos Cordiales,\nOperaciones Atilson Cargo`;
-            
+        if (tipo === 'solicitud' || tipo === 'preliminar' || tipo === 'completa') {
+            // 18-nov: el borrador lo arma el servidor con los datos guardados: tipo de unidad, carga,
+            // tarifa pactada, Google Maps de la planta, chofer y patentes, contenedor, sello y tara.
+            // Asuntos «SOLICITUD DE SERVICIO TRANSPORTE <EMPRESA> // BK» y «ASIGNACIÓN DE TRANSPORTE».
+            // El campo oculto IdUnidadTecnica está en el <form>, fuera del div #ter-form-…: antes no se
+            // encontraba y el correo salía siempre con el contenedor principal (sin la tara del panel).
+            const formPanel = (formTerrestre.closest && formTerrestre.closest('form')) || formTerrestre;
+            const idUnidadCorreo = formPanel.querySelector('input[name="IdUnidadTecnica"]')?.value || '';
+            const urlBorrador = `?handler=BorradorCorreoTransporte&id=${encodeURIComponent(idOperacionReal)}&tipo=${tipo}` + (idUnidadCorreo ? `&idUnidadTecnica=${encodeURIComponent(idUnidadCorreo)}` : '') + (correoCliente ? `&correoCliente=${encodeURIComponent(correoCliente)}` : '');
+            fetch(urlBorrador, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(r => r.json())
+                .then(bor => {
+                    if (!bor.success) { Swal.fire('No se puede generar el correo', bor.message || 'Revisa los datos guardados.', 'warning'); return; }
+                    const sinTara = tipo === 'completa' && /TARA: NO INFORMADA/.test(bor.cuerpo || '');
+                    document.getElementById('tipoCorreoTxt').innerText = bor.titulo + (bor.adjunto ? ` · adjunto: ${bor.adjunto}` : '') + (sinTara ? ' · ⚠ este contenedor no tiene tara guardada' : '');
+                    mostrarCorreoGenerado(bor.para || '', bor.cc || '', bor.asunto || '', bor.cuerpo || '', idUnidadCorreo);
+                })
+                .catch(() => Swal.fire('Error', 'No se pudo preparar el borrador del correo.', 'error'));
+            return;
         } else if (tipo === 'guiaAgencia' || tipo === 'instructivoAgencia' || tipo === 'bookingAgencia' || tipo === 'capturaAgencia' || tipo === 'librevenAgencia') {
             let destStembex = correoAgencia;
             to = destStembex; cc = "";
             let nombreDocEmail = ""; let docParam = "";
             
-            if (tipo === 'guiaAgencia') { nombreDocEmail = "Guía de Despacho"; docParam = "guia"; document.getElementById('tipoCorreoTxt').innerText = `Enviando Guía de Despacho a Agencia`; asunto = `GUÍA DE DESPACHO N°BOOKING ${booking} // ${naveStr} // ${tipoCont} // ${puerto} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // CARGOFLOW DEMO SPA`; cuerpo = `Buenas tardes, equipo Stembex Zeal\n\nSe adjunta Guía de Despacho.\nPor favor proceder con visado de unidad.\n\nGracias!`; }
-            else if (tipo === 'instructivoAgencia') { nombreDocEmail = "Instructivo de Embarque"; docParam = "instructivo"; document.getElementById('tipoCorreoTxt').innerText = `Enviando Instructivo a Agencia`; let numInst = formDoc?.querySelector('input[name="docUpdates.InstructivoCliente"]')?.value?.trim() || ""; if (!numInst) { Swal.fire('Falta N° de instructivo', 'Guarda el número de instructivo antes de enviar este correo.', 'warning'); return; } asunto = `INSTRUCTIVO N°${numInst} // ${naveStr} // ${booking} // ${clienteAsociado} // ${puerto} - ${puertoPod || 'POD PENDIENTE'} // ${navieraStr} // CARGOFLOW DEMO SPA`; cuerpo = `Buenas tardes,\n\nSe adjunta instructivo de embarque en mención del asunto para proceder con la coordinación del respectivo proceso documental del embarque.\n\nINST: ${numInst}`; }
-            else if (tipo === 'bookingAgencia') { nombreDocEmail = "Booking Atilson"; docParam = "booking"; document.getElementById('tipoCorreoTxt').innerText = `Enviando Booking a Agencia`; asunto = `CONFIRMACIÓN N°BOOKING ${booking} // ${naveStr} // ${tipoCont} // ${puerto} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // CARGOFLOW DEMO SPA`; cuerpo = `Estimado Cliente, junto con saludar se adjunta confirmación de embarque, notar detalle:\n\nBOOKING: ${booking}\nNAVIERA: ${navieraStr}\nNAVE: ${naveStr}\nTIPO CONTENEDOR: ${tipoCont}\nTEMP: ${tempStr}\nPOL: ${puerto}\nPOD: ${puertoPod || 'POD PENDIENTE'}\nDEPÓSITO RETIRO VACÍO: ${deposito}\nTERMINAL: ${terminal}\n\nSTACKING: ${stackingDate}\nCORTE DOCUMENTAL: ${cutOffDate}\nLATE ARRIVAL: ${lateArrivalDate}`; }
-            else if (tipo === 'capturaAgencia') { nombreDocEmail = "Captura AGA"; docParam = "capturaAga"; document.getElementById('tipoCorreoTxt').innerText = `Enviando Captura AGA a Agencia`; asunto = `CAPTURA AGA N°${booking} // ${naveStr} // ${tipoCont} // ${puerto} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // CARGOFLOW DEMO SPA`; cuerpo = `Buenas tardes,\n\nSe adjunta captura AGA en mención del asunto para proceder con la coordinación del respectivo proceso documental del embarque.\n\nCAPTURA: ${booking}`; }
-            else if (tipo === 'librevenAgencia') { nombreDocEmail = "Certificado de Libre Venta"; docParam = "libreven"; document.getElementById('tipoCorreoTxt').innerText = `Enviando Libre Venta a Agencia`; asunto = `LIBRE VENTA N°BOOKING ${booking} // ${naveStr} // ${tipoCont} // ${puerto} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // CARGOFLOW DEMO SPA`; cuerpo = `Buenas tardes, equipo Stembex Zeal\n\nSe adjunta Certificado de Libre Venta.\nPor favor proceder con su revisión e ingreso.\n\nGracias!`; }
+            if (tipo === 'guiaAgencia') { nombreDocEmail = "Guía de Despacho"; docParam = "guia"; document.getElementById('tipoCorreoTxt').innerText = `Enviando Guía de Despacho a Agencia`; asunto = `GUÍA DE DESPACHO N°BOOKING ${booking} // ${naveStr} // ${tipoCont} // ${puerto} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // ATILSON CARGO SPA`; cuerpo = `${saludoHora(true)}, equipo Stembex Zeal\n\nSe adjunta Guía de Despacho.\nPor favor proceder con visado de unidad.\n\nGracias!`; }
+            else if (tipo === 'instructivoAgencia') { nombreDocEmail = "Instructivo de Embarque"; docParam = "instructivo"; document.getElementById('tipoCorreoTxt').innerText = `Enviando Instructivo a Agencia`; let numInst = formDoc?.querySelector('input[name="docUpdates.InstructivoCliente"]')?.value?.trim() || ""; if (!numInst) { Swal.fire('Falta N° de instructivo', 'Guarda el número de instructivo antes de enviar este correo.', 'warning'); return; } asunto = `INSTRUCTIVO N°${numInst} // ${naveStr} // ${booking} // ${clienteAsociado} // ${puerto} - ${puertoPod || 'POD PENDIENTE'} // ${navieraStr} // ATILSON CARGO SPA`; cuerpo = `${saludoHora(true)},\n\nSe adjunta instructivo de embarque en mención del asunto para proceder con la coordinación del respectivo proceso documental del embarque.\n\nINST: ${numInst}`; }
+            else if (tipo === 'bookingAgencia') { nombreDocEmail = "Booking Atilson"; docParam = "booking"; document.getElementById('tipoCorreoTxt').innerText = `Enviando Booking a Agencia`; asunto = `CONFIRMACIÓN N°BOOKING ${booking} // ${naveStr} // ${tipoCont} // ${puerto} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // ATILSON CARGO SPA`; cuerpo = `Estimado Cliente, junto con saludar se adjunta confirmación de embarque, notar detalle:\n\nBOOKING: ${booking}\nNAVIERA: ${navieraStr}\nNAVE: ${naveStr}\nTIPO CONTENEDOR: ${tipoCont}\nTEMP: ${tempStr}\nPOL: ${puerto}\nPOD: ${puertoPod || 'POD PENDIENTE'}\nDEPÓSITO RETIRO VACÍO: ${deposito}\nTERMINAL: ${terminal}\n\nSTACKING: ${stackingDate}\nCORTE DOCUMENTAL: ${cutOffDate}\nLATE ARRIVAL: ${lateArrivalDate}`; }
+            else if (tipo === 'capturaAgencia') { nombreDocEmail = "Captura AGA"; docParam = "capturaAga"; document.getElementById('tipoCorreoTxt').innerText = `Enviando Captura AGA a Agencia`; asunto = `CAPTURA AGA N°${booking} // ${naveStr} // ${tipoCont} // ${puerto} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // ATILSON CARGO SPA`; cuerpo = `${saludoHora(true)},\n\nSe adjunta captura AGA en mención del asunto para proceder con la coordinación del respectivo proceso documental del embarque.\n\nCAPTURA: ${booking}`; }
+            else if (tipo === 'librevenAgencia') { nombreDocEmail = "Certificado de Libre Venta"; docParam = "libreven"; document.getElementById('tipoCorreoTxt').innerText = `Enviando Libre Venta a Agencia`; asunto = `LIBRE VENTA N°BOOKING ${booking} // ${naveStr} // ${tipoCont} // ${puerto} - ${puertoPod || 'POD PENDIENTE'} // ${clienteAsociado} // ${navieraStr} // ATILSON CARGO SPA`; cuerpo = `${saludoHora(true)}, equipo Stembex Zeal\n\nSe adjunta Certificado de Libre Venta.\nPor favor proceder con su revisión e ingreso.\n\nGracias!`; }
 
             const baseOrigin = window.location.origin;
             const linkProceso = `${baseOrigin}/Operaciones/Index?handler=RespuestaAgencia&id=${idOperacionReal}&estado=proceso&tipoDoc=${docParam}`;
@@ -2504,28 +3568,32 @@ window.subirRespaldoAlmacen = function(input, idOp) {
             let nombreDocEmail = tipo === 'dhlCliente' ? "DHL" : "Full Set";
             document.getElementById('tipoCorreoTxt').innerText = `Enviando ${nombreDocEmail} al Cliente`;
             to = correoCliente; cc = "";
-            asunto = `ENVÍO ${nombreDocEmail.toUpperCase()} // BKG: ${booking}`;
-            cuerpo = `Estimado Cliente, buenos días:\n\nJunto con saludar, le hacemos entrega de los documentos correspondientes a su embarque (Booking: ${booking}).\n\nQuedamos atentos a cualquier consulta.\n\nSaludos Cordiales,\nOperaciones Atilson Cargo`;
+            asunto = `ENVÍO ${nombreDocEmail.toUpperCase()} // BK: ${String(booking).toUpperCase()}`;
+            cuerpo = `Estimado Cliente, ${saludoHora()}:\n\nJunto con saludar, le hacemos entrega de los documentos correspondientes a su embarque (Booking: ${booking}).\n\nQuedamos atentos a cualquier consulta.\n\nSaludos Cordiales,\nOperaciones Atilson Cargo`;
         }
 
-        let inputTo = document.getElementById('emailToPreview'); let inputCc = document.getElementById('emailCcPreview'); let inputAsunto = document.getElementById('emailAsuntoPreview'); let inputCuerpo = document.getElementById('emailCuerpoPreview');
-        [inputTo, inputCc, inputAsunto, inputCuerpo].forEach(inp => { if (inp) { inp.removeAttribute('readonly'); inp.removeAttribute('disabled'); } });
+        mostrarCorreoGenerado(to, cc, asunto, cuerpo, '');
 
-        inputTo.value = to; inputCc.value = cc; inputAsunto.value = asunto; inputCuerpo.value = cuerpo;
+        function mostrarCorreoGenerado(to, cc, asunto, cuerpo, idUnidadCorreo) {
+            let inputTo = document.getElementById('emailToPreview'); let inputCc = document.getElementById('emailCcPreview'); let inputAsunto = document.getElementById('emailAsuntoPreview'); let inputCuerpo = document.getElementById('emailCuerpoPreview');
+            [inputTo, inputCc, inputAsunto, inputCuerpo].forEach(inp => { if (inp) { inp.removeAttribute('readonly'); inp.removeAttribute('disabled'); } });
 
-        let btnEnviar = document.getElementById('btnEnviarCorreoGenerado');
-        if (btnEnviar) { btnEnviar.setAttribute('data-id', idOperacionReal); btnEnviar.setAttribute('data-context', idOp); btnEnviar.setAttribute('data-tipo', tipo); }
+            inputTo.value = to; inputCc.value = cc; inputAsunto.value = asunto; inputCuerpo.value = cuerpo;
 
-        if (document.activeElement) document.activeElement.blur();
+            let btnEnviar = document.getElementById('btnEnviarCorreoGenerado');
+            if (btnEnviar) { btnEnviar.setAttribute('data-id', idOperacionReal); btnEnviar.setAttribute('data-context', idOp); btnEnviar.setAttribute('data-tipo', tipo); btnEnviar.setAttribute('data-id-unidad', idUnidadCorreo || ''); }
 
-        let megaModalEl = document.getElementById('megaModal');
-        if (megaModalEl && megaModalEl.classList.contains('show')) { let megaModalObj = bootstrap.Modal.getInstance(megaModalEl); if (megaModalObj) megaModalObj.hide(); }
+            if (document.activeElement) document.activeElement.blur();
 
-        setTimeout(() => {
-            let emailModalElement = document.getElementById('modalGeneradorCorreos');
-            let emailModal = bootstrap.Modal.getInstance(emailModalElement) || new bootstrap.Modal(emailModalElement, { focus: false });
-            emailModal.show();
-        }, 400);
+            let megaModalEl = document.getElementById('megaModal');
+            if (megaModalEl && megaModalEl.classList.contains('show')) { let megaModalObj = bootstrap.Modal.getInstance(megaModalEl); if (megaModalObj) megaModalObj.hide(); }
+
+            setTimeout(() => {
+                let emailModalElement = document.getElementById('modalGeneradorCorreos');
+                let emailModal = bootstrap.Modal.getInstance(emailModalElement) || new bootstrap.Modal(emailModalElement, { focus: false });
+                emailModal.show();
+            }, 400);
+        }
     };
 
     // (movido a wwwroot/js/operaciones-common.js: window.copiarCorreoPreview — auditoría oct-2026, dedup JS)
@@ -2537,10 +3605,13 @@ window.subirRespaldoAlmacen = function(input, idOp) {
         let htmlAttr = document.getElementById('btnEnviarCorreoGenerado').getAttribute('data-html-body'); let cuerpo = htmlAttr || document.getElementById('emailCuerpoPreview').value;
         let token = document.querySelector('input[name="__RequestVerificationToken"]').value;
 
+        if (tipo === 'solicitud' && cuerpo.indexOf('[INGRESAR TARIFA PACTADA]') >= 0) { Swal.fire('Falta la tarifa pactada', 'Escribe la tarifa pactada con el transportista en el correo (reemplaza «[INGRESAR TARIFA PACTADA]») antes de enviar.', 'warning'); return; }
         let formData = new FormData(); formData.append('id', idOp); formData.append('correoDestino', to); formData.append('copiaCc', cc); formData.append('asunto', asunto); formData.append('cuerpoHtml', cuerpo); formData.append('tipoCorreo', tipo);
+        const idUnidadEnvio = this.getAttribute('data-id-unidad'); if (idUnidadEnvio) formData.append('idUnidadTecnica', idUnidadEnvio);
 
         Swal.fire({ title: 'Enviando Correo...', text: 'Procesando notificación y guardando en bitácora...', allowOutsideClick: false, didOpen: () => { Swal.showLoading(); } });
 
+        let autoguardado = Promise.resolve();
         fetch('?handler=EnviarCorreoTransporte', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
         .then(res => res.json()).then(data => {
             if (data.success) {
@@ -2584,16 +3655,21 @@ window.subirRespaldoAlmacen = function(input, idOp) {
                         if (formContainer) {
                             let formEl = formContainer.closest('form');
                             if (formEl) {
-                                if (typeof window.sincronizarLogsAntesDeGuardar === 'function') { window.sincronizarLogsAntesDeGuardar(formEl); }
-                                let formDataSave = new FormData(formEl);
-                                fetch(handlerGuardado, { method: 'POST', body: formDataSave, headers: { 'X-Requested-With': 'XMLHttpRequest' } }).catch(e => console.warn("Aviso auto-guardado:", e));
+                                if (formEl.classList.contains('doc-corp')) {
+                                    autoguardado = Promise.resolve(window.guardarTramitesDocumental(formEl, true)).catch(e => console.warn('Aviso auto-guardado:', e));
+                                } else {
+                                    if (typeof window.sincronizarLogsAntesDeGuardar === 'function') { window.sincronizarLogsAntesDeGuardar(formEl); }
+                                    let formDataSave = new FormData(formEl);
+                                    autoguardado = fetch(handlerGuardado, { method: 'POST', body: formDataSave, headers: { 'X-Requested-With': 'XMLHttpRequest' } }).catch(e => console.warn("Aviso auto-guardado:", e));
+                                }
                             }
                         }
                     }
                 } catch (innerError) { console.warn("Hubo un error gráfico, pero el envío se completó:", innerError); }
 
-                Swal.fire({ icon: 'success', title: '¡Enviado y Guardado!', text: 'El correo fue enviado exitosamente. Archivos y progreso guardados.', confirmButtonColor: '#10b981' })
-                .then(() => { let modalObj = bootstrap.Modal.getInstance(document.getElementById('modalGeneradorCorreos')); if (modalObj) modalObj.hide(); location.reload(); });
+                bootstrap.Modal.getInstance(document.getElementById('modalGeneradorCorreos'))?.hide();
+                Swal.fire({ icon: 'success', title: '¡Enviado y guardado!', text: 'El correo fue enviado y el avance quedó registrado.', confirmButtonColor: '#10b981' });
+                autoguardado.finally(() => actualizarDetalle(null));
             } else { Swal.fire('Error', data.message || 'No se pudo procesar el envío.', 'error'); }
         }).catch((err) => { console.error(err); Swal.fire('Error de Sistema', 'Error interno: ' + err.message, 'error'); });
     });
@@ -2634,14 +3710,30 @@ window.subirRespaldoAlmacen = function(input, idOp) {
             title: `Enviar Certificado ${nombreCert}`, text: `Se enviará el certificado del Booking ${booking} al cliente para su revisión y aprobación.`, input: 'email', inputValue: correoPredefinido, inputPlaceholder: 'correo@cliente.com', showCancelButton: true, confirmButtonText: '<i class="bi bi-send-fill"></i> Enviar a Cliente', cancelButtonText: 'Cancelar', confirmButtonColor: '#6d2d9e', target: document.body
         }).then((result) => {
             if (result.isConfirmed && result.value) {
-                let token = document.querySelector('input[name="__RequestVerificationToken"]').value; let formData = new FormData(); formData.append('idOperacion', idOp); formData.append('tipo', tipo); formData.append('correoDestino', result.value);
+                const form = document.getElementById('doc-global-form-' + idOp);
+                const idOperacionReal = form?.querySelector('input[name="IdOperacion"]')?.value
+                    || new URLSearchParams(window.location.search).get('id')
+                    || idOp.replace(/^v3-/, '').replace(/^sub-/, '');
+                const idUnidadReal = form?.querySelector('input[name="IdUnidadTecnica"]')?.value
+                    || idOp.match(/sub-(\d+)/)?.[1] || '';
+                const token = Array.from(document.querySelectorAll('input[name="__RequestVerificationToken"]')).map(x => x.value).find(x => x?.length > 20) || '';
+                if (!token) { Swal.fire('Sesión', 'No se encontró el token de seguridad. Recarga el detalle.', 'warning'); return; }
+                const formData = new FormData();
+                formData.append('idOperacion', idOperacionReal);
+                if (idUnidadReal) formData.append('idUnidadTecnica', idUnidadReal);
+                formData.append('tipo', tipo);
+                formData.append('correoDestino', result.value);
 
                 Swal.fire({ title: 'Enviando...', text: 'Procesando notificación y guardando en bitácora...', allowOutsideClick: false, target: document.body, didOpen: () => { Swal.showLoading(); } });
 
                 fetch('?handler=EnviarCertificadoCliente', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
                 .then(res => res.json()).then(data => {
                     if (data.success) {
-                        Swal.fire({ title: '¡Enviado!', text: 'El certificado fue enviado exitosamente.', icon: 'success', target: document.body });
+                        (typeof window.refrescarDocumentalSinRecarga === 'function'
+                            ? window.refrescarDocumentalSinRecarga(String(idOperacionReal))
+                            : Promise.resolve())
+                            .then(() => Swal.fire({ title: '¡Enviado!', text: 'El cliente recibirá un enlace seguro para aprobar o solicitar cambios.', icon: 'success', toast: true, position: 'top-end', timer: 2200, showConfirmButton: false, target: document.body }))
+                            .catch(error => Swal.fire('Correo enviado', 'Se envió al cliente, pero la vista no pudo actualizarse: ' + error.message, 'warning'));
 
                         let stepper = document.getElementById(`stepper-${tipo}-${idOp}`) || modalCtx()?.querySelector(`#stepper-${tipo}-${idOp}`);
                         if(stepper) { let steps = stepper.querySelectorAll('.step-item, .pro-step'); if(steps.length > 0) { steps[0].classList.remove('rejected'); steps[0].classList.add('completed'); let circle = steps[0].querySelector('.step-circle, .pro-step-icon'); if(circle) circle.innerHTML = '<i class="bi bi-check-lg" style="font-size:14px;"></i>'; } }
@@ -2668,7 +3760,7 @@ window.subirRespaldoAlmacen = function(input, idOp) {
         const correoPredefinido = detalleOpData().correoAgencia || "";
         Swal.fire({
             title: 'Enviar Certificado Sanitario a Aga-Sern',
-            html: `<div style="text-align:left; font-size:13px;"><p style="color:#64748b; margin:0 0 14px;"><strong style="color:#0f172a;">BKG: ${booking}</strong> — Se enviará el certificado sanitario a la agencia Sernapesca.</p><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Destinatario (Aga-Sern)</label><input type="text" id="swal-san-email" class="swal2-input" style="margin:0 0 12px; width:100%; font-size:12px;" value="${correoPredefinido}" /><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Asunto</label><input type="text" id="swal-san-asunto" class="swal2-input" style="margin:0 0 12px; width:100%; font-weight:700;" value="[ATILSON CARGO] Certificado Sanitario — BKG: ${booking}" /><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Mensaje adicional (opcional)</label><textarea id="swal-san-msg" class="swal2-textarea" style="margin:0; width:100%; font-size:12px; height:70px;" placeholder="Ej: Adjuntamos certificado sanitario para su revisión..."></textarea></div>`,
+            html: `<div style="text-align:left; font-size:13px;"><p style="color:#64748b; margin:0 0 14px;"><strong style="color:#0f172a;">BK: ${booking}</strong> — Se enviará el certificado sanitario a la agencia Sernapesca.</p><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Destinatario (Aga-Sern)</label><input type="text" id="swal-san-email" class="swal2-input" style="margin:0 0 12px; width:100%; font-size:12px;" value="${correoPredefinido}" /><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Asunto</label><input type="text" id="swal-san-asunto" class="swal2-input" style="margin:0 0 12px; width:100%; font-weight:700;" value="[ATILSON CARGO] Certificado Sanitario — BKG: ${booking}" /><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Mensaje adicional (opcional)</label><textarea id="swal-san-msg" class="swal2-textarea" style="margin:0; width:100%; font-size:12px; height:70px;" placeholder="Ej: Adjuntamos certificado sanitario para su revisión..."></textarea></div>`,
             showCancelButton: true, confirmButtonText: '<i class="bi bi-send-fill"></i> Enviar a Aga-Sern', cancelButtonText: 'Cancelar', confirmButtonColor: '#0284c7', cancelButtonColor: '#64748b', width: 500, target: document.body,
             preConfirm: () => {
                 const email = document.getElementById('swal-san-email').value.trim();
@@ -2699,7 +3791,7 @@ window.subirRespaldoAlmacen = function(input, idOp) {
                     const formEl = formContainer ? formContainer.closest('form') : null;
                     if (formEl) {
                         if (typeof window.sincronizarLogsAntesDeGuardar === 'function') { window.sincronizarLogsAntesDeGuardar(formEl); }
-                        const formDataSave = formDataDocumentalCompleto(formEl); fetch('/Operaciones/Index?handler=QuickEditDocumental', { method: 'POST', body: formDataSave, headers: { 'X-Requested-With': 'XMLHttpRequest' } }).catch(e => console.warn("Aviso auto-guardado Sernapesca:", e));
+                        const formDataSave = formDataDocumentalCompleto(formEl); fetch('/Operaciones/Index?handler=QuickEditDocumental', { method: 'POST', body: formDataSave, headers: { 'X-Requested-With': 'XMLHttpRequest' } }).catch(e => console.warn("Aviso auto-guardado Sernapesca:", e)).finally(() => actualizarDetalle(null));
                     }
                     Swal.fire({ icon: 'success', title: '¡Enviado!', text: `Correo enviado a ${result.value.email}`, confirmButtonColor: '#10b981', target: document.body });
                 } else { Swal.fire({ icon: 'error', title: 'Error', text: data.message, target: document.body }); }
@@ -2710,8 +3802,8 @@ window.subirRespaldoAlmacen = function(input, idOp) {
     window.abrirModalEnvioNaviera = function(idOp, booking, naviera) {
         const navieraUpper = (naviera || '').toUpperCase();
         const navieras = [
-            { nombre: 'Wan Hai',  email: 'wanhai.docs1@demo.cl,wanhai.docs2@demo.cl',         detectar: ['WAN HAI', 'WAN-HAI'] },
-            { nombre: 'Yang Ming',  email: 'yangming.docs1@demo.cl,yangming.docs2@demo.cl',      detectar: ['YANG MING', 'YM']    },
+            { nombre: 'Wan Hai',  email: 'jcovarrubia@navepac.com,docexpo@navepac.com',         detectar: ['WAN HAI', 'WAN-HAI'] },
+            { nombre: 'Yang Ming',  email: 'digcentral@agunsa.cl,luis.sotoc@agunsa.com',      detectar: ['YANG MING', 'YM']    },
         ];
 
         let emailAutodetectado = ''; navieras.forEach(n => { if (n.detectar.some(k => navieraUpper.includes(k))) emailAutodetectado = n.email; });
@@ -2719,7 +3811,7 @@ window.subirRespaldoAlmacen = function(input, idOp) {
 
         Swal.fire({
             title: 'Enviar evidencia a naviera',
-            html: `<div style="text-align:left; font-size:13px;"><p style="color:#64748b; margin:0 0 14px;"><strong style="color:#0f172a;">BKG: ${booking}</strong> — se enviará el archivo de evidencia adjunto.</p><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px; display:block; margin-bottom:5px;">Destinatario</label><select id="swal-naviera-select" class="swal2-input" style="margin:0 0 12px; width:100%; font-size:12px; font-weight:700;" onchange="onNavieraSelectChange(this)">${opcionesHtml}</select><div id="swal-custom-email-wrapper" style="display:none;"><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Correo personalizado</label><input type="email" id="swal-custom-email" class="swal2-input" style="margin:0 0 12px; width:100%;" placeholder="correo@naviera.com" /></div><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px; display:block; margin-bottom:5px;">Asunto</label><input type="text" id="swal-asunto-naviera" class="swal2-input" style="margin:0 0 12px; width:100%; font-weight:700;" value="[ATILSON CARGO] Evidencia Envío Documentos — BKG: ${booking}" /><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px; display:block; margin-bottom:5px;">Mensaje adicional (opcional)</label><textarea id="swal-msg-naviera" class="swal2-textarea" style="margin:0; width:100%; font-size:12px; height:80px;" placeholder="Ej: Adjuntamos evidencia de envío..."></textarea></div>`,
+            html: `<div style="text-align:left; font-size:13px;"><p style="color:#64748b; margin:0 0 14px;"><strong style="color:#0f172a;">BK: ${booking}</strong> — se enviará el archivo de evidencia adjunto.</p><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px; display:block; margin-bottom:5px;">Destinatario</label><select id="swal-naviera-select" class="swal2-input" style="margin:0 0 12px; width:100%; font-size:12px; font-weight:700;" onchange="onNavieraSelectChange(this)">${opcionesHtml}</select><div id="swal-custom-email-wrapper" style="display:none;"><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Correo personalizado</label><input type="email" id="swal-custom-email" class="swal2-input" style="margin:0 0 12px; width:100%;" placeholder="correo@naviera.com" /></div><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px; display:block; margin-bottom:5px;">Asunto</label><input type="text" id="swal-asunto-naviera" class="swal2-input" style="margin:0 0 12px; width:100%; font-weight:700;" value="[ATILSON CARGO] Evidencia Envío Documentos — BKG: ${booking}" /><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px; display:block; margin-bottom:5px;">Mensaje adicional (opcional)</label><textarea id="swal-msg-naviera" class="swal2-textarea" style="margin:0; width:100%; font-size:12px; height:80px;" placeholder="Ej: Adjuntamos evidencia de envío..."></textarea></div>`,
             showCancelButton: true, confirmButtonText: '<i class="bi bi-send-fill"></i> Enviar correo', cancelButtonText: 'Cancelar', confirmButtonColor: '#0f172a', cancelButtonColor: '#64748b', width: 500, target: document.body,
             preConfirm: () => {
                 const select = document.getElementById('swal-naviera-select'); let email = select.value;
@@ -2807,10 +3899,12 @@ window.handleTipoTramite = function(idOp, tipoModificado) {
         if (btnSani) btnSani.style.display = sernaActivo ? 'flex' : 'none';
         const btnCap = ctx.querySelector(`#sidebar-btn-cap-${baseId}`);
         if (btnCap) btnCap.style.display = sernaActivo ? 'flex' : 'none';
+                const btnSub = ctx.querySelector(`#btn-sub-${baseId}`);
+                if (btnSub) btnSub.style.display = sernaActivo ? 'flex' : 'none';
 
         const panelActivoActual = ctx.querySelector(`.pro-pane-${baseId}[style*="display: block"]`);
         if (!sagActivo && panelActivoActual && panelActivoActual.id === `pane-fito-${baseId}`) openProTab(baseId, 'aduana');
-        if (!sernaActivo && panelActivoActual && (panelActivoActual.id === `pane-sani-${baseId}` || panelActivoActual.id === `pane-cap-${baseId}`)) openProTab(baseId, 'aduana');
+        if (!sernaActivo && panelActivoActual && (panelActivoActual.id === `pane-sani-${baseId}` || panelActivoActual.id === `pane-cap-${baseId}` || panelActivoActual.id === `pane-sub-${baseId}`)) openProTab(baseId, 'aduana');
 
         togglePanelPro(`v3-fit-wrapper-${baseId}`, sagActivo);
         togglePanelPro(`v3-san-wrapper-${baseId}`, sernaActivo);
@@ -2911,54 +4005,60 @@ window.toggleExclusionTramites = function(idBase, origen) {
             fetch('?handler=ActualizarModalidadCert', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
             .then(res => res.json()).then(data => {
                 if (data.success) {
-                    Swal.fire({ icon: 'success', title: 'Modalidad actualizada', toast: true, position: 'top-end', timer: 1200, showConfirmButton: false });
-                    setTimeout(() => window.location.reload(), 700);
+                    actualizarPanelDocumentalEnVivo(idOp, 'Modalidad actualizada');
                 } else {
-                    Swal.fire('No se pudo cambiar', data.message || 'Error desconocido.', 'warning').then(() => window.location.reload());
+                    actualizarPanelDocumentalEnVivo(idOp).then(() => Swal.fire('No se pudo cambiar',
+                        data.message || 'Error desconocido.', 'warning'));
                 }
-            }).catch(() => { Swal.fire('Error', 'Fallo de conexión.', 'error'); window.location.reload(); });
-        };
-
-        window.guardarCertOrigenContenedor = function(idOp, idUnidad, containerId) {
-            const ctx = modalCtx() || document;
-            const container = ctx.querySelector(`#${containerId}`);
-            if (!container) return;
-            const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
-            const formData = new FormData();
-            formData.append('IdOperacion', idOp);
-            // Principal = null: omitir el campo permite el binding int? de Razor.
-            if (idUnidad !== null && idUnidad !== undefined && idUnidad !== '') formData.append('IdUnidadTecnica', idUnidad);
-            formData.append('CertKey', 'ori'); formData.append('EnviarFinanzas', 'true'); formData.append('SinNumero', 'false');
-            container.querySelectorAll('[data-field]').forEach(el => formData.append(`docUpdates.${el.getAttribute('data-field')}`, el.value));
-            const fileEl = container.querySelector('[data-field-file]');
-            if (fileEl && fileEl.files.length > 0) formData.append('UploadCertA1', fileEl.files[0]);
-
-            fetch('?handler=GuardarCertificado', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
-            .then(r => r.json()).then(data => {
-                if (data.success) { Swal.fire({ icon: 'success', title: 'Guardado', toast: true, position: 'top-end', timer: 1200, showConfirmButton: false }); setTimeout(() => window.location.reload(), 700); }
-                else Swal.fire('Atención', data.message || 'No se pudo guardar.', 'warning');
             }).catch(() => Swal.fire('Error', 'Fallo de conexión.', 'error'));
         };
 
-        window.guardarCertContenedor = function(idOp, idUnidad, certKey, containerId) {
-            const ctx = modalCtx() || document;
-            const container = ctx.querySelector(`#${containerId}`);
+        // Certificado «Por contenedor» (30-nov): mismas reglas que la vista por booking.
+        // «Guardar borrador» no bloquea; «Enviar a Finanzas» confirma y bloquea esa ficha.
+        window.guardarCertContenedor = function(idOp, idUnidad, certKey, containerId, enviarFinanzas, btn) {
+            const container = document.getElementById(containerId);
             if (!container) return;
             const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
-            const formData = new FormData();
-            formData.append('IdOperacion', idOp);
-            // Principal = null: omitir el campo permite el binding int? de Razor.
-            if (idUnidad !== null && idUnidad !== undefined && idUnidad !== '') formData.append('IdUnidadTecnica', idUnidad);
-            formData.append('CertKey', certKey); formData.append('EnviarFinanzas', 'true'); formData.append('SinNumero', 'false');
-            container.querySelectorAll('[data-field]').forEach(el => formData.append(`docUpdates.${el.getAttribute('data-field')}`, el.value));
-            const fileEl = container.querySelector('[data-field-file]');
-            if (fileEl && fileEl.files.length > 0) formData.append('UploadCertA1', fileEl.files[0]);
+            const numero = container.querySelector('[data-field^="Num"]');
+            const botones = Array.from(btn?.closest('.doc-unidad')?.querySelectorAll('button') || []);
 
-            fetch('?handler=GuardarCertificado', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
-            .then(r => r.json()).then(data => {
-                if (data.success) { Swal.fire({ icon: 'success', title: 'Guardado', toast: true, position: 'top-end', timer: 1200, showConfirmButton: false }); setTimeout(() => window.location.reload(), 700); }
-                else Swal.fire('Atención', data.message || 'No se pudo guardar.', 'warning');
-            }).catch(() => Swal.fire('Error', 'Fallo de conexión.', 'error'));
+            const guardar = sinNumero => {
+                const formData = new FormData();
+                formData.append('IdOperacion', idOp);
+                // Principal = null: omitir el campo permite el binding int? de Razor.
+                if (idUnidad !== null && idUnidad !== undefined && idUnidad !== '') formData.append('IdUnidadTecnica', idUnidad);
+                formData.append('CertKey', certKey);
+                formData.append('EnviarFinanzas', enviarFinanzas ? 'true' : 'false');
+                formData.append('SinNumero', sinNumero ? 'true' : 'false');
+                container.querySelectorAll('[data-field]').forEach(el => formData.append(`docUpdates.${el.getAttribute('data-field')}`, el.value));
+                const fileEl = container.querySelector('[data-field-file]');
+                if (fileEl && fileEl.files.length > 0) formData.append('UploadCertA1', fileEl.files[0]);
+
+                botones.forEach(x => x.disabled = true);
+                fetch('?handler=GuardarCertificado', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
+                .then(r => r.json()).then(data => {
+                    if (!data.success) { Swal.fire('Atención', data.message || 'No se pudo guardar.', 'warning'); return; }
+                    // La ficha ya está guardada: no restaurar sus campos como «pendientes».
+                    container.querySelectorAll('input, select').forEach(el => {
+                        if (el.type === 'file') el.value = '';
+                        else if (el.tagName === 'SELECT') Array.from(el.options).forEach(o => o.defaultSelected = o.selected);
+                        else el.defaultValue = el.value;
+                    });
+                    return actualizarPanelDocumentalEnVivo(idOp, enviarFinanzas ? 'Certificado enviado a Finanzas' : 'Borrador guardado');
+                }).catch(() => Swal.fire('Error', 'Fallo de conexión.', 'error'))
+                .finally(() => botones.forEach(x => { if (x.isConnected) x.disabled = false; }));
+            };
+
+            if (!enviarFinanzas) { guardar(false); return; }
+            const sinNumero = !!numero && !numero.value.trim();
+            Swal.fire({
+                icon: 'question',
+                title: sinNumero ? 'Enviar sin número de documento' : 'Confirmar envío a Finanzas',
+                text: (sinNumero ? 'No hay N° ingresado; se enviará marcado como «Sin número». ' : '') +
+                    'La ficha de este contenedor quedará bloqueada. Para corregirla se requiere autorización de Finanzas.',
+                showCancelButton: true, confirmButtonText: 'Enviar a Finanzas', cancelButtonText: 'Volver',
+                confirmButtonColor: '#173d5d', target: document.body
+            }).then(r => { if (r.isConfirmed) guardar(sinNumero); });
         };
 
         
@@ -2974,7 +4074,7 @@ window.toggleExclusionTramites = function(idBase, origen) {
             const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
             fetch('?handler=GuardarDocBase', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
                 .then(res => res.json()).then(data => {
-                    if (data.success) { Swal.fire({ icon: 'success', title: 'Guardado', toast: true, position: 'top-end', timer: 1200, showConfirmButton: false }); setTimeout(() => window.location.reload(), 700); }
+                    if (data.success) { if (inputFile) inputFile.value = ''; actualizarPanelDocumentalEnVivo(detalleOpData().id, 'Documento guardado'); }
                     else { Swal.fire('Atención', data.message || 'No se pudo guardar.', 'warning'); }
                 }).catch(() => Swal.fire('Error', 'Fallo de conexión.', 'error'));
         };
@@ -3044,6 +4144,34 @@ window.toggleExclusionTramites = function(idBase, origen) {
         // ===== Fase 6: funciones de soporte para _PanelDocumental / _PanelTransporte =====
         // Faltaban porque Detalle.cshtml se armó copiando solo una parte del script de Index.
 
+        // (30-nov) Los guardados automáticos (marcar SAG/Sernapesca, registrar un envío) mandaban
+        // la pestaña completa: guardaban cambios a medio escribir y subían archivos elegidos sin
+        // confirmar. Ahora envían solo los requerimientos y, si corresponde, el historial.
+        window.guardarTramitesDocumental = function(formEl, conHistorial) {
+            const datos = new FormData();
+            ['__RequestVerificationToken', 'IdOperacion', 'IdUnidadTecnica'].forEach(nombre => {
+                const campo = formEl.querySelector(`input[name="${nombre}"]`);
+                if (campo) datos.append(nombre, campo.value);
+            });
+            ['AplicaSag', 'AplicaSernapesca'].forEach(nombre => {
+                const casilla = formEl.querySelector(`input[type="checkbox"][name="docUpdates.${nombre}"]`);
+                if (casilla) datos.append(`docUpdates.${nombre}`, casilla.checked ? 'true' : 'false');
+            });
+            if (conHistorial) {
+                const logs = { ori: 'Origen', fit: 'Fitosanitario', san: 'Sanitario', cap: 'Captura', factura: 'Factura',
+                    instructivo: 'Instructivo', packing: 'Packing', extra: 'CertExtra', libreven: 'LibreVenta', guia: 'Guia',
+                    booking: 'BookingAtilson', dhl: 'Dhl', capturaAga: 'CapturaAga' };
+                Object.entries(logs).forEach(([tipo, nombre]) => {
+                    const log = formEl.querySelector(`[id^="log-${tipo}-txt-"]`);
+                    // Solo historiales con movimientos reales (no el texto «Sin actividad»).
+                    if (!log || !log.querySelector(':scope > div')) return;
+                    datos.append(`docUpdates.Log${nombre}`, log.innerHTML.trim());
+                });
+            }
+            return fetch('?handler=QuickEditDocumental', { method: 'POST', body: datos, headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(r => r.json()).then(r => { if (!r.success) throw new Error(r.message || 'No se pudo guardar.'); return r; });
+        };
+
         window.handleTipoTramite = function(idOp, tipoModificado) {
             const ctx = modalCtx() || document;
             let baseId = idOp.replace('v3-', '').replace('sub-', '');
@@ -3063,10 +4191,12 @@ window.toggleExclusionTramites = function(idBase, origen) {
                 if (btnSani) btnSani.style.display = sernaActivo ? 'flex' : 'none';
                 const btnCap = ctx.querySelector(`#sidebar-btn-cap-${baseId}`);
                 if (btnCap) btnCap.style.display = sernaActivo ? 'flex' : 'none';
+                const btnSub = ctx.querySelector(`#btn-sub-${baseId}`);
+                if (btnSub) btnSub.style.display = sernaActivo ? 'flex' : 'none';
 
                 const panelActivoActual = ctx.querySelector(`.pro-pane-${baseId}[style*="display: block"]`);
                 if (!sagActivo && panelActivoActual && panelActivoActual.id === `pane-fito-${baseId}`) openProTab(baseId, 'aduana');
-                if (!sernaActivo && panelActivoActual && (panelActivoActual.id === `pane-sani-${baseId}` || panelActivoActual.id === `pane-cap-${baseId}`)) openProTab(baseId, 'aduana');
+                if (!sernaActivo && panelActivoActual && (panelActivoActual.id === `pane-sani-${baseId}` || panelActivoActual.id === `pane-cap-${baseId}` || panelActivoActual.id === `pane-sub-${baseId}`)) openProTab(baseId, 'aduana');
 
                 togglePanelPro(`v3-fit-wrapper-${baseId}`, sagActivo);
                 togglePanelPro(`v3-san-wrapper-${baseId}`, sernaActivo);
@@ -3076,9 +4206,9 @@ window.toggleExclusionTramites = function(idBase, origen) {
                 if (formContainer) {
                     const formEl = formContainer.closest('form');
                     if (formEl) {
-                        const formDataSave = formDataDocumentalCompleto(formEl);
-                        fetch('?handler=QuickEditDocumental', { method: 'POST', body: formDataSave, headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-                        .catch(e => console.warn("Aviso auto-guardado Trámites:", e));
+                        window.guardarTramitesDocumental(formEl, false)
+                            .then(() => formEl.querySelector('.edit-mode') ? null : window.refrescarDocumentalSinRecarga?.(baseId))
+                            .catch(e => Swal.fire('No se pudo guardar el requerimiento', e.message, 'warning'));
                     }
                 }
                 return;
@@ -3205,11 +4335,11 @@ window.toggleExclusionTramites = function(idBase, origen) {
                     div.style.cssText = 'border-left:2px solid #10b981; padding:6px; margin-bottom:6px; background:#f8fafc; border-top:1px solid #f1f5f9; border-right:1px solid #f1f5f9; border-bottom:1px solid #f1f5f9;';
                     div.innerHTML = `<div class="d-flex justify-content-between align-items-center mb-1"><span style="font-weight:800; color:#0f172a; text-transform:uppercase; font-size:10px;">ARCHIVO ADJUNTO</span><span style="color:#64748b; font-size:9px;">${fecha} ${hora}</span></div><div style="color:#475569; font-size:10px; margin-bottom:3px;">Por: <strong>${usuario}</strong></div><div style="color:#1e293b; font-size:11px; line-height:1.2;">Se adjuntó el documento: <em>${escapeHtmlAtilson(nombreArchivo)}</em></div><span class="badge mt-2 d-inline-block" style="font-size:8px; background:#dcfce7; color:#16a34a; border:1px solid #bbf7d0;">PENDIENTE GUARDADO</span>`;
                     logEl.insertBefore(div, logEl.firstChild);
-                    Swal.fire({ icon: 'success', title: 'Archivo Registrado', toast: true, position: 'top-end', timer: 1500, showConfirmButton: false });
+                    Swal.fire({ icon: 'success', title: 'Archivo seleccionado · falta guardar', toast: true, position: 'top-end', timer: 1500, showConfirmButton: false });
                 }
                 if (tipo === 'san' || tipo === 'cap') {
                     let ctx = modalCtx() || document;
-                    let btnCli1 = ctx.querySelector(`#btn-enviar-cli-${tipo}-v3-${idOp}`); let btnCli2 = ctx.querySelector(`#btn-enviar-cli-${tipo}-main-v3-${idOp}`); let btnCli3 = ctx.querySelector(`#btn-enviar-cli-${tipo}-sub-${idOp}`); let btnCli4 = ctx.querySelector(`#btn-enviar-cli-${tipo}-sub-v3-${idOp}`);
+                    let btnCli1 = ctx.querySelector(`#btn-enviar-cli-${tipo}-v3-${String(idOp).replace(/^v3-/, '')}`); let btnCli2 = ctx.querySelector(`#btn-enviar-cli-${tipo}-main-v3-${String(idOp).replace(/^v3-/, '')}`); let btnCli3 = ctx.querySelector(`#btn-enviar-cli-${tipo}-sub-${idOp}`); let btnCli4 = ctx.querySelector(`#btn-enviar-cli-${tipo}-sub-v3-${String(idOp).replace(/^v3-/, '')}`);
                     if (btnCli1) btnCli1.style.setProperty('display', 'inline-flex', 'important');
                     if (btnCli2) btnCli2.style.setProperty('display', 'inline-flex', 'important');
                     if (btnCli3) btnCli3.style.setProperty('display', 'inline-flex', 'important');
@@ -3226,14 +4356,26 @@ window.toggleExclusionTramites = function(idBase, origen) {
                         title: `Enviar Certificado ${nombreCert}`, text: `Se enviará el certificado del Booking ${booking} al cliente para su revisión y aprobación.`, input: 'email', inputValue: correoPredefinido, inputPlaceholder: 'correo@cliente.com', showCancelButton: true, confirmButtonText: '<i class="bi bi-send-fill"></i> Enviar a Cliente', cancelButtonText: 'Cancelar', confirmButtonColor: '#6d2d9e'
                     }).then((result) => {
                         if (result.isConfirmed && result.value) {
-                            let token = document.querySelector('input[name="__RequestVerificationToken"]').value; let formData = new FormData(); formData.append('idOperacion', idOp); formData.append('tipo', tipo); formData.append('correoDestino', result.value);
+                            const form = document.getElementById('doc-global-form-' + idOp);
+                const idOperacionReal = form?.querySelector('input[name="IdOperacion"]')?.value
+                    || new URLSearchParams(window.location.search).get('id')
+                    || idOp.replace(/^v3-/, '').replace(/^sub-/, '');
+                const idUnidadReal = form?.querySelector('input[name="IdUnidadTecnica"]')?.value
+                    || idOp.match(/sub-(\d+)/)?.[1] || '';
+                const token = Array.from(document.querySelectorAll('input[name="__RequestVerificationToken"]')).map(x => x.value).find(x => x?.length > 20) || '';
+                if (!token) { Swal.fire('Sesión', 'No se encontró el token de seguridad. Recarga el detalle.', 'warning'); return; }
+                const formData = new FormData();
+                formData.append('idOperacion', idOperacionReal);
+                if (idUnidadReal) formData.append('idUnidadTecnica', idUnidadReal);
+                formData.append('tipo', tipo);
+                formData.append('correoDestino', result.value);
 
                             Swal.fire({ title: 'Enviando...', text: 'Procesando notificación y guardando en bitácora...', allowOutsideClick: false, didOpen: () => { Swal.showLoading(); } });
 
                             fetch('?handler=EnviarCertificadoCliente', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: formData })
                             .then(res => res.json()).then(data => {
                                 if (data.success) {
-                                    Swal.fire({ title: '¡Enviado!', text: 'El certificado fue enviado exitosamente.', icon: 'success' });
+                                    actualizarPanelDocumentalEnVivo(String(idOperacionReal), 'Certificado enviado al cliente');
                                     let stepper = document.getElementById(`stepper-${tipo}-${idOp}`);
                                     if (stepper) { let steps = stepper.querySelectorAll('.step-item, .pro-step'); if (steps.length > 0) { steps[0].classList.remove('rejected'); steps[0].classList.add('completed'); let circle = steps[0].querySelector('.step-circle, .pro-step-icon'); if (circle) circle.innerHTML = '<i class="bi bi-check-lg" style="font-size:14px;"></i>'; } }
                                     let btnEnviarCli = document.getElementById(`btn-enviar-cli-${tipo}-${idOp}`);
@@ -3257,7 +4399,7 @@ window.toggleExclusionTramites = function(idBase, origen) {
                     const correoPredefinido = detalleOpData().correoAgencia || "";
                     Swal.fire({
                         title: 'Enviar Certificado Sanitario a Aga-Sern',
-                        html: `<div style="text-align:left; font-size:13px;"><p style="color:#64748b; margin:0 0 14px;"><strong style="color:#0f172a;">BKG: ${booking}</strong> — Se enviará el certificado sanitario a la agencia Sernapesca.</p><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Destinatario (Aga-Sern)</label><input type="text" id="swal-san-email-det" class="swal2-input" style="margin:0 0 12px; width:100%; font-size:12px;" value="${correoPredefinido}" /><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Asunto</label><input type="text" id="swal-san-asunto-det" class="swal2-input" style="margin:0 0 12px; width:100%; font-weight:700;" value="[ATILSON CARGO] Certificado Sanitario — BKG: ${booking}" /><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Mensaje adicional (opcional)</label><textarea id="swal-san-msg-det" class="swal2-textarea" style="margin:0; width:100%; font-size:12px; height:70px;" placeholder="Ej: Adjuntamos certificado sanitario para su revisión..."></textarea></div>`,
+                        html: `<div style="text-align:left; font-size:13px;"><p style="color:#64748b; margin:0 0 14px;"><strong style="color:#0f172a;">BK: ${booking}</strong> — Se enviará el certificado sanitario a la agencia Sernapesca.</p><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Destinatario (Aga-Sern)</label><input type="text" id="swal-san-email-det" class="swal2-input" style="margin:0 0 12px; width:100%; font-size:12px;" value="${correoPredefinido}" /><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Asunto</label><input type="text" id="swal-san-asunto-det" class="swal2-input" style="margin:0 0 12px; width:100%; font-weight:700;" value="[ATILSON CARGO] Certificado Sanitario — BKG: ${booking}" /><label style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; display:block; margin-bottom:5px;">Mensaje adicional (opcional)</label><textarea id="swal-san-msg-det" class="swal2-textarea" style="margin:0; width:100%; font-size:12px; height:70px;" placeholder="Ej: Adjuntamos certificado sanitario para su revisión..."></textarea></div>`,
                         showCancelButton: true, confirmButtonText: '<i class="bi bi-send-fill"></i> Enviar a Aga-Sern', cancelButtonText: 'Cancelar', confirmButtonColor: '#0284c7', cancelButtonColor: '#64748b', width: 500,
                         preConfirm: () => {
                             const email = document.getElementById('swal-san-email-det').value.trim();
@@ -3287,9 +4429,9 @@ window.toggleExclusionTramites = function(idBase, origen) {
                                 const formContainer = document.getElementById(`doc-global-form-${idOp}`) || document.getElementById(`doc-base-form-${idOp}`);
                                 const formEl = formContainer ? formContainer.closest('form') : null;
                                 if (formEl) {
-                                    if (typeof window.sincronizarLogsAntesDeGuardar === 'function') window.sincronizarLogsAntesDeGuardar(formEl);
-                                    const formDataSave = formDataDocumentalCompleto(formEl);
-                                    fetch('?handler=QuickEditDocumental', { method: 'POST', body: formDataSave, headers: { 'X-Requested-With': 'XMLHttpRequest' } }).catch(e => console.warn("Aviso auto-guardado Sernapesca:", e));
+                                    Promise.resolve(window.guardarTramitesDocumental(formEl, true))
+                                        .catch(e => console.warn('Aviso auto-guardado Sernapesca:', e))
+                                        .finally(() => actualizarDetalle(null));
                                 }
                                 Swal.fire({ icon: 'success', title: '¡Enviado!', text: `Correo enviado a ${result.value.email}`, confirmButtonColor: '#10b981' });
                             } else { Swal.fire({ icon: 'error', title: 'Error', text: data.message }); }
@@ -3374,6 +4516,7 @@ window.toggleExclusionTramites = function(idBase, origen) {
 (function () {
     const aplicar = () => document.querySelectorAll('.doc-corp input[id^="chkCan-"]').forEach(c => toggleExclusionTramites(c.id.replace('chkCan-', '')));
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', aplicar); else aplicar();
+    window.aplicarExclusionTramites = aplicar;
 })();
 
 // Nave / Viaje de la pestaña Marítimo (nov-2026): select del maestro de itinerarios,
@@ -3397,4 +4540,5 @@ window.toggleExclusionTramites = function(idBase, origen) {
         });
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', enlazar); else enlazar();
+    window.enlazarNavesDetalle = enlazar;
 })();

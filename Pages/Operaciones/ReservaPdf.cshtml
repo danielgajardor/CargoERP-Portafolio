@@ -18,8 +18,8 @@
         _ => "TBA"
     };
 
-    string tipoCargaStr = op.IdTipoCarga == 2 ? "REEFER" : "DRY";
-    string unidadPrincipal = op.TipoContenedor ?? "40' HC";
+    // 18-nov: el equipo no repite la carga («20' DRY STD» y no «20' DRY STD DRY»).
+    string unidadPrincipal = AtilsonCargoSpa.Services.CorreoComun.Equipo(op.TipoContenedor ?? "40' HC", op.IdTipoCarga);
     bool esReefer = op.IdTipoCarga == 2 || (op.Unidadestecnicas != null && op.Unidadestecnicas.Any(u => u.IdTipoCarga == 2));
 }
 
@@ -563,22 +563,18 @@
                     </div>
                     <div class="milestone-row">
                         <span class="milestone-tag">OUT</span>
-                        <span class="milestone-date">@(op.CutOffMatriz?.ToString("dd/MM/yyyy HH:mm") ?? "—")</span>
+                        <span class="milestone-date">@(op.LateArrival?.ToString("dd/MM/yyyy HH:mm") ?? "—")</span>
                     </div>
                 </div>
                 <div class="milestone-col center">
-                    <div class="milestone-col-title">Cut-Off Documental</div>
+                    <div class="milestone-col-title">Corte Documental</div>
                     <div class="milestone-row">
                         <span class="milestone-tag">Fecha Límite</span>
                         <span class="milestone-date">@(op.CutOffMatriz?.ToString("dd/MM/yyyy HH:mm") ?? "—")</span>
                     </div>
                 </div>
                 <div class="milestone-col">
-                    <div class="milestone-col-title">Late Arrival</div>
-                    <div class="milestone-row">
-                        <span class="milestone-tag">LAR</span>
-                        <span class="milestone-date">@(op.LateArrival?.ToString("dd/MM/yyyy HH:mm") ?? "—")</span>
-                    </div>
+                    <div class="milestone-col-title">Late Arrival extendido</div>
                     <div class="milestone-row">
                         <span class="milestone-tag">ELAR</span>
                         <span class="milestone-date">@(op.ElarDate?.ToString("dd/MM/yyyy HH:mm") ?? "—")</span>
@@ -615,7 +611,7 @@
                     <tbody>
                         <tr>
                             <td>01</td>
-                            <td>@unidadPrincipal @tipoCargaStr</td>
+                            <td>@unidadPrincipal</td>
                             <td>
                                 @if (op.IdTipoCarga == 2)
                                 {
@@ -635,7 +631,7 @@
                             {
                                 <tr>
                                     <td>01</td>
-                                    <td>@u.TipoContenedor @(u.IdTipoCarga == 2 ? "REEFER" : "DRY")</td>
+                                    <td>@AtilsonCargoSpa.Services.CorreoComun.Equipo(u.TipoContenedor ?? op.TipoContenedor, u.IdTipoCarga ?? op.IdTipoCarga)</td>
                                     <td>
                                         @if (u.IdTipoCarga == 2)
                                         {
@@ -688,7 +684,7 @@
             <div class="footer">
                 <div class="footer-left">
                     Documento generado automáticamente por la plataforma de operaciones.<br>
-                    Fechas sujetas a normativas de la naviera. Consultas: <strong>www.cargoflow-demo.cl</strong>
+                    Fechas sujetas a normativas de la naviera. Consultas: <strong>www.atilson.com</strong>
                 </div>
                 <div class="footer-badge">Atilson Cargo SpA</div>
             </div>

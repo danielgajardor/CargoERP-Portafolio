@@ -178,7 +178,7 @@
         <div>
             <div class="brand-title">ATILSON</div>
             <div class="brand-subtitle">Global Logistics Solutions</div>
-            <div class="text-muted" style="font-size: 10px; margin-top: 2px;">www.cargoflow-demo.cl | +56 9 0000 0000</div>
+            <div class="text-muted" style="font-size: 10px; margin-top: 2px;">www.atilson.com | +569 89012691</div>
         </div>
         <div class="text-end">
             <div class="doc-badge">SET DE COBRO / LIQUIDACIÓN</div>
@@ -218,7 +218,7 @@
                         <td class="text-center font-monospace text-muted">@(string.IsNullOrEmpty(tx.NumeroDocumento) ? "POR EMITIR" : $"FACT. N° {tx.NumeroDocumento}")</td>
                         <td class="text-center" style="color: @(estaPagado ? "#059669" : "#dc2626"); font-size: 10px; font-weight: 800;">@(estaPagado ? "PAGADO" : "PENDIENTE")</td>
                         <td class="text-center">@tx.Moneda</td>
-                        <td class="text-end font-monospace">@tx.Moneda $@tx.MontoNeto.ToString(tx.Moneda == "USD" ? "N2" : "N0")</td>
+                        <td class="text-end font-monospace">@tx.Moneda $@tx.MontoNeto.MontoFmt(tx.Moneda == "USD" ? "N2" : "N0")</td>
                     </tr>
                 }
             }
@@ -251,7 +251,7 @@
                         <td class="text-center font-monospace text-muted">@(string.IsNullOrEmpty(ex.NumeroDocumento) ? "POR EMITIR" : $"NC N° {ex.NumeroDocumento}")</td>
                         <td class="text-center" style="color: @(estaPagado ? "#059669" : "#dc2626"); font-size: 10px; font-weight: 800;">@(estaPagado ? "PAGADO" : "PENDIENTE")</td>
                         <td class="text-center">@ex.Moneda</td>
-                        <td class="text-end font-monospace text-danger">@ex.Moneda $@ex.MontoNeto.ToString(ex.Moneda == "USD" ? "N2" : "N0")</td>
+                        <td class="text-end font-monospace text-danger">@ex.Moneda $@ex.MontoNeto.MontoFmt(ex.Moneda == "USD" ? "N2" : "N0")</td>
                     </tr>
                 }
             }
@@ -266,8 +266,8 @@
         <div class="col-6">
             <div class="p-3 border rounded-2" style="background-color: var(--bg-light); font-size: 10px;">
                 <span class="fw-bold d-block mb-1 text-dark">INSTRUCCIONES DE PAGO / TRANSFERENCIA:</span>
-                <span>Titular: <strong>CARGOFLOW DEMO SPA</strong></span><br />
-                <span>RUT: <strong>11.111.111-1</strong></span><br />
+                <span>Titular: <strong>ATILSON CARGO SPA</strong></span><br />
+                <span>RUT: <strong>77.892.100-K</strong></span><br />
                 <span>Banco: <strong>Banco de Chile / Cuenta Corriente</strong></span><br />
                 <span class="text-muted mt-1 d-block">Indicar número de Booking en el comprobante.</span>
             </div>
@@ -277,11 +277,11 @@
                 @if (Model.GranTotalUSD > 0)
                 {
                     <div class="w-100">
-                        <div class="d-flex justify-content-between mb-1" style="font-size: 10px; color: #cbd5e1;"><span>TOTAL FACTURADO USD:</span><span class="font-monospace">USD $@Model.GranTotalUSD.ToString("N2")</span></div>
-                        <div class="d-flex justify-content-between mb-2" style="font-size: 10px; color: #94a3b8;"><span>ABONOS / PAGADO:</span><span class="font-monospace">USD $@Model.TotalPagadoUSD.ToString("N2")</span></div>
+                        <div class="d-flex justify-content-between mb-1" style="font-size: 10px; color: #cbd5e1;"><span>TOTAL FACTURADO USD:</span><span class="font-monospace">USD $@Model.GranTotalUSD.MontoFmt("N2")</span></div>
+                        <div class="d-flex justify-content-between mb-2" style="font-size: 10px; color: #94a3b8;"><span>ABONOS / PAGADO:</span><span class="font-monospace">USD $@Model.TotalPagadoUSD.MontoFmt("N2")</span></div>
                         <div class="d-flex justify-content-between align-items-center pt-2 border-top" style="border-color: rgba(255,255,255,0.15) !important;">
                             <span class="fw-bold" style="font-size: 11px; letter-spacing: 1px; color: #f8fafc;">SALDO PENDIENTE USD:</span>
-                            <span class="font-monospace fw-bold fs-5" style="color: @(Model.SaldoPendienteUSD > 0 ? "#f87171" : "#34d399");">USD $@Model.SaldoPendienteUSD.ToString("N2")</span>
+                            <span class="font-monospace fw-bold fs-5" style="color: @(Model.SaldoPendienteUSD > 0 ? "#f87171" : "#34d399");">USD $@Model.SaldoPendienteUSD.MontoFmt("N2")</span>
                         </div>
                     </div>
                 }
@@ -301,6 +301,6 @@
     </div>
     <div class="text-center text-muted mt-4 pt-3 border-top" style="font-size: 9px;">
         Documento generado automáticamente por el Módulo Financiero de Atilson Cargo SpA.<br />
-        Autorizado por Finanzas y Cobranzas. Para consultas: cobranzas@cargoflow-demo.cl
+        Autorizado por Finanzas y Cobranzas. Para consultas: cobranzas@atilson.com
     </div>
 </div>

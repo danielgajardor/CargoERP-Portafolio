@@ -148,26 +148,35 @@
                         <label class="cot-label" for="itTransbordo">Transbordo</label>
                         <input id="itTransbordo" name="Input.Transbordo" class="form-control text-uppercase" maxlength="150" value="@Model.Input.Transbordo" placeholder="Vacío = directo" />
                     </div>
+                    @* 17-nov: Late y Extra Late de la nave (informativos, iguales para todas sus operaciones). *@
+                    <div class="col-12">
+                        <div class="it-stk it-late">
+                            <div class="it-stk__tit"><i class="bi bi-hourglass-split me-1"></i> Late / Extra Late <span class="cot-muted">(opcional · informativo: fecha límite que da la naviera para toda la nave, tenga o no Late cada operación)</span></div>
+                            <div class="row g-2">
+                                <div class="col-sm-6">
+                                    <label class="cot-label" for="itLate">Late Arrival · fecha y hora</label>
+                                    <input id="itLate" type="datetime-local" name="Input.FechaLate" class="form-control" value="@Model.Input.FechaLate" />
+                                </div>
+                                <div class="col-sm-6">
+                                    <label class="cot-label" for="itExtraLate">Extra Late Arrival · fecha y hora</label>
+                                    <input id="itExtraLate" type="datetime-local" name="Input.FechaExtraLate" class="form-control" value="@Model.Input.FechaExtraLate" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                     @* 13-nov: stacking de la salida (opcional; las navieras no siempre lo informan). *@
                     <div class="col-12">
                         <div class="it-stk">
-                            <div class="it-stk__tit"><i class="bi bi-box-arrow-in-down me-1"></i> Stacking <span class="cot-muted">(opcional · se copia a los bookings de esta nave según su carga Dry o Reefer)</span></div>
+                            @* 17-nov: un solo stacking por nave, igual para todos sus bookings (Dry y Reefer). *@
+                            <div class="it-stk__tit"><i class="bi bi-box-arrow-in-down me-1"></i> Stacking <span class="cot-muted">(opcional · uno por nave: se copia igual a todos los bookings de esta salida)</span></div>
                             <div class="row g-2">
-                                <div class="col-sm-6 col-lg-3">
-                                    <label class="cot-label" for="itStkDryIni">Dry · apertura</label>
+                                <div class="col-sm-6">
+                                    <label class="cot-label" for="itStkDryIni">Apertura</label>
                                     <input id="itStkDryIni" type="datetime-local" name="Input.StackingInicioDry" class="form-control" value="@Model.Input.StackingInicioDry" />
                                 </div>
-                                <div class="col-sm-6 col-lg-3">
-                                    <label class="cot-label" for="itStkDryFin">Dry · cierre</label>
+                                <div class="col-sm-6">
+                                    <label class="cot-label" for="itStkDryFin">Cierre</label>
                                     <input id="itStkDryFin" type="datetime-local" name="Input.StackingFinDry" class="form-control" value="@Model.Input.StackingFinDry" />
-                                </div>
-                                <div class="col-sm-6 col-lg-3">
-                                    <label class="cot-label" for="itStkRfIni">Reefer · apertura</label>
-                                    <input id="itStkRfIni" type="datetime-local" name="Input.StackingInicioReefer" class="form-control" value="@Model.Input.StackingInicioReefer" />
-                                </div>
-                                <div class="col-sm-6 col-lg-3">
-                                    <label class="cot-label" for="itStkRfFin">Reefer · cierre</label>
-                                    <input id="itStkRfFin" type="datetime-local" name="Input.StackingFinReefer" class="form-control" value="@Model.Input.StackingFinReefer" />
                                 </div>
                             </div>
                         </div>
@@ -249,6 +258,9 @@
             <label class="form-check-label" for="chkPasadas">Incluir zarpadas</label>
         </div>
         <button type="submit" class="btn btn-atilson-outline"><i class="bi bi-funnel me-1"></i>Filtrar</button>
+        <a asp-page="/App/Naves/Index" class="btn btn-atilson-outline" title="Ir al maestro de naves">
+            <i class="bi bi-ship me-1" aria-hidden="true"></i>Naves
+        </a>
         @if (hayFiltros)
         {
             <a asp-page="./Itinerarios" class="btn btn-link cot-link-btn">Limpiar</a>
@@ -294,7 +306,7 @@
                                 <th scope="col">ETD</th>
                                 <th scope="col">ETA</th>
                                 <th scope="col">Tránsito</th>
-                                <th scope="col">Corte doc. / stacking</th>
+                                <th scope="col">Corte doc. / stacking / late</th>
                                 <th scope="col">Zarpe efectivo</th>
                                 <th scope="col">Arribo efectivo</th>
                                 <th scope="col">Estado</th>
@@ -329,7 +341,7 @@
                                     <td class="it-date">
                                         @(s.CorteDocumental?.ToString("dd'/'MM HH:mm", cl) ?? "—")
                                         @{ var stkLineas = AtilsonCargoSpa.Services.FechasNave.Resumen(s.StackingInicioDry, s.StackingFinDry, s.StackingInicioReefer, s.StackingFinReefer); }
-                                        <span class="it-stk-cel" title="Stacking Dry: @(s.StackingInicioDry?.ToString("dd'/'MM HH:mm", cl) ?? "—") a @(s.StackingFinDry?.ToString("dd'/'MM HH:mm", cl) ?? "—") · Reefer: @(s.StackingInicioReefer?.ToString("dd'/'MM HH:mm", cl) ?? "—") a @(s.StackingFinReefer?.ToString("dd'/'MM HH:mm", cl) ?? "—")">
+                                        <span class="it-stk-cel" title="Stacking: @((s.StackingInicioDry ?? s.StackingInicioReefer)?.ToString("dd'/'MM HH:mm", cl) ?? "—") a @((s.StackingFinDry ?? s.StackingFinReefer)?.ToString("dd'/'MM HH:mm", cl) ?? "—")">
                                             @if (stkLineas.Count == 0)
                                             {
                                                 <span>Sin stacking</span>
@@ -337,6 +349,15 @@
                                             @foreach (var l in stkLineas)
                                             {
                                                 <span class="it-stk-l"><b>@l.Tipo</b> <span class="it-stk-r">@l.Rango</span></span>
+                                            }
+                                            @* 17-nov: Late y Extra Late de la nave (informativos). *@
+                                            @if (s.FechaLate != null)
+                                            {
+                                                <span class="it-stk-l it-late-l" title="Late Arrival de la nave (informativo)"><b>Late</b> <span class="it-stk-r">@s.FechaLate.Value.ToString("dd'/'MM HH:mm", cl)</span></span>
+                                            }
+                                            @if (s.FechaExtraLate != null)
+                                            {
+                                                <span class="it-stk-l it-late-l" title="Extra Late Arrival de la nave (informativo)"><b>X-Late</b> <span class="it-stk-r">@s.FechaExtraLate.Value.ToString("dd'/'MM HH:mm", cl)</span></span>
                                             }
                                         </span>
                                     </td>
@@ -495,6 +516,8 @@
     .it-stk-l { display:block; }
     .it-stk-l b { font-weight:800; color:#6d2d9e; margin-right:2px; }
     .it-stk-r { white-space:nowrap; }
+    .it-late { border-color: #fcd9b6; background: #fffaf5; }
+    .it-late-l b { color:#c2410c; }
     .it-quien { display:block; font-size:10px; color:#94a3b8; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .it-dest { margin-top:10px; font-size:12px; color:#475569; }
     .it-dest ul { margin:6px 0 0; padding-left:0; list-style:none; max-height:180px; overflow:auto; border:1px solid #e2e8f0; border-radius:8px; }
@@ -522,7 +545,7 @@
     .it-table .it-c-naviera { width: 136px; }
     .it-table .it-c-fecha { width: 100px; }
     .it-table .it-c-transito { width: 82px; }
-    .it-table .it-c-corte { width: 104px; }
+    .it-table .it-c-corte { width: 116px; }
     .it-table .it-c-zarpe { width: 116px; }
     .it-table .it-c-estado { width: 128px; }
     .it-table .it-c-acciones { width: 122px; }

@@ -80,22 +80,334 @@ const etiquetasTarifaFila = {
     EventoReferencia: 'Evento de referencia', HorasDesdeEvento: 'Horas desde evento',
     HorasHastaEvento: 'Horas hasta evento', GrupoConcepto: 'Grupo de concepto',
     DiasLibres: 'Días libres', DiasLibresOrigen: 'Días libres origen',
-    DiasLibresDestino: 'Días libres destino', HorasLibresPlanta: 'Horas libres planta',
+    DiasLibresDestino: 'Días libres destino', TipoDiasLibresDestino: 'Tipo días libres destino', HorasLibresPlanta: 'Horas libres planta',
     HorasLibresPuerto: 'Horas libres puerto', Clasificacion: 'Clasificación',
     TipoCarga: 'Tipo de carga', EstadoContenedor: 'Estado del contenedor',
     TipoEmision: 'Tipo de emisión BL', TipoEmisionOtro: 'Otra emisión BL',
     LateArrivalSinCosto: 'Late Arrival sin costo',
     ExtraLateSinCosto: 'Extra Late sin costo',
     CorreccionBlSinCosto: 'Corrección BL sin costo',
-    Commodity: 'Commodity', Plug: 'Plug'
+    Commodity: 'Commodity', Plug: 'Plug', CostoLateArrival: 'Late Arrival USD',
+    CostoCorrectorBL: 'Corrección B/L USD', ValorBL: 'Valor B/L',
+    ProfitHandling: 'Profit / Handling', ZonaPlanta: 'Planta',
+    Clasificacion: 'Clasificación / empresa', RebateUsd: 'Rebate (Collect)'
 };
+function irARecargosMaritimos(evento, idNaviera = null, grupoConcepto = null) {
+    if (evento) { evento.preventDefault(); evento.stopPropagation(); }
+    cerrarEditorTarifaFila();
+    const tabProveedor = document.querySelector('[data-bs-target="#panel-proveedores"]');
+    const tabMaritimo = document.querySelector('[data-bs-target="#prov-maritimo"]');
+    const tabOtros = document.querySelector('[data-bs-target="#prov-mar-otros"]');
+    if (tabProveedor && window.bootstrap?.Tab) bootstrap.Tab.getOrCreateInstance(tabProveedor).show();
+    if (tabMaritimo && window.bootstrap?.Tab) bootstrap.Tab.getOrCreateInstance(tabMaritimo).show();
+    if (tabOtros && window.bootstrap?.Tab) bootstrap.Tab.getOrCreateInstance(tabOtros).show();
+
+    if (idNaviera != null && grupoConcepto) {
+        // Desde un flete sin recargo, abrir directamente el formulario ÚNICO de
+        // Marítimo > Otros y preseleccionar la naviera, sin copiar ni crear datos.
+        const filaForm = document.getElementById('form-prov-mar-otros');
+        if (filaForm) {
+            if (filaForm.classList.contains('d-none')) toggleNuevaTarifaForm('form-prov-mar-otros');
+            const form = filaForm.querySelector('form');
+            const setSelect = (name, value) => {
+                const el = form?.querySelector('[name="' + name + '"]');
+                if (!el) return;
+                el.value = String(value);
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+            };
+            setSelect('NuevaTarifaMaritimoExtra.IdNaviera', idNaviera);
+            setSelect('NuevaTarifaMaritimoExtra.GrupoConcepto', grupoConcepto);
+            if (window.jQuery) {
+                form?.querySelectorAll('select.select2-hidden-accessible').forEach(el =>
+                    jQuery(el).trigger('change.select2'));
+            }
+            const campoConcepto = form?.querySelector('[name="NuevaTarifaMaritimoExtra.Concepto"]');
+            if (campoConcepto && !campoConcepto.value.trim()) {
+                const nombres = {
+                    LATE_ARRIVAL_DRY: 'LATE ARRIVAL DRY',
+                    LATE_ARRIVAL_REEFER: 'LATE ARRIVAL REEFER',
+                    CORRECCION_BL: 'CORRECCIÓN DE B/L'
+                };
+                campoConcepto.value = nombres[grupoConcepto] || '';
+            }
+            filaForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+        }
+    }
+    if (idNaviera != null) {
+        const grupo = document.getElementById('marextra-' + idNaviera);
+        if (grupo && window.bootstrap?.Collapse) {
+            bootstrap.Collapse.getOrCreateInstance(grupo, { toggle: false }).show();
+            grupo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+        }
+    }
+    if (tabOtros) tabOtros.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+// Las observaciones extensas no deben ensanchar las filas de fletes.
+function prepararDesglosesMaritimos() {
+    const raiz = document.querySelector('#prov-maritimo');
+    if (!raiz) return;
+    let indice = 0;
+    raiz.querySelectorAll('tr').forEach(fila => {
+        if (fila.classList.contains('main-row') || fila.classList.contains('detail-row')) return;
+        const notas = Array.from(fila.querySelectorAll('.tarifa-ultima-observacion, .tarifa-comentario-vigente'));
+        if (!notas.length) return;
+        const celdaOrigen = notas[0].closest('td');
+        if (!celdaOrigen || !fila.parentElement) return;
+        const id = 'faf-flete-notas-' + (++indice);
+        const detalle = document.createElement('tr');
+        detalle.id = id;
+        detalle.className = 'faf-flete-desglose-row';
+        detalle.hidden = true;
+        const td = document.createElement('td');
+        td.colSpan = fila.cells.length;
+        const contenido = document.createElement('div');
+        contenido.className = 'faf-flete-desglose faf-flete-desglose-notas';
+        const titulo = document.createElement('div');
+        titulo.className = 'faf-flete-desglose-titulo';
+        titulo.textContent = 'Observaciones del flete';
+        contenido.append(titulo);
+        notas.forEach(nota => contenido.append(nota));
+        td.append(contenido);
+        detalle.append(td);
+        fila.after(detalle);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'faf-flete-nota-indicador';
+        btn.setAttribute('aria-controls', id);
+        btn.setAttribute('aria-expanded', 'false');
+        btn.innerHTML = '<i class="bi bi-chat-left-text"></i> Observación';
+        btn.addEventListener('click', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            const abierto = detalle.hidden;
+            detalle.hidden = !abierto;
+            btn.setAttribute('aria-expanded', String(abierto));
+        });
+        celdaOrigen.append(btn);
+    });
+}
+document.addEventListener('DOMContentLoaded', prepararDesglosesMaritimos);
+
+function abrirInfoRecargosNaviera(evento, idDetalle) {
+    if (evento) { evento.preventDefault(); evento.stopPropagation(); }
+    const fila = document.getElementById(idDetalle);
+    if (!fila) return;
+    if (window.bootstrap?.Collapse)
+        bootstrap.Collapse.getOrCreateInstance(fila, { toggle: false }).show();
+    const info = fila.querySelector('.faf-naviera-recargos');
+    if (info) {
+        info.open = true;
+        info.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+}
+// Toda fecha vencida colorea suavemente la fila sin ocultarla ni inhabilitar la edición.
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.tarifa-vigencia-estado.estado-vencida').forEach(el => {
+        const fila = el.closest('tr');
+        if (fila && !fila.classList.contains('main-row')) fila.classList.add('tarifa-fila-vencida');
+    });
+});
+
+
+// Ventanas en horas relativas al ETD: negativo = antes del zarpe,
+// positivo = después. "Hasta" es excluyente para que 0–48 y 48+ no se solapen.
+const FAF_REGLAS_RECARGO = {
+    antes48: { desde: -48, hasta: 0, texto: 'Desde 48 horas antes del ETD hasta el zarpe.' },
+    antesMas48: { desde: '', hasta: -48, texto: 'Más de 48 horas antes del ETD.' },
+    despues48: { desde: 0, hasta: 48, texto: 'Desde el ETD hasta antes de 48 horas después del zarpe.' },
+    despuesMas48: { desde: 48, hasta: '', texto: 'Desde 48 horas después del ETD.' },
+    sinHoras: { desde: '', hasta: '', texto: '' }
+};
+// Nombres internos normalizados. El campo Concepto no se duplica con el
+// selector: solo se escribe libremente cuando la categoría es "Otro".
+const FAF_NOMBRES_RECARGO = {
+    LATE_ARRIVAL_DRY: 'LATE ARRIVAL DRY',
+    LATE_ARRIVAL_REEFER: 'LATE ARRIVAL REEFER',
+    LATE_ARRIVAL_GENERICO: 'LATE ARRIVAL',
+    EXTRA_LATE_ARRIVAL: 'EXTRA LATE ARRIVAL',
+    ROLEO: 'ROLEO',
+    CANCELACION: 'CANCELACIÓN',
+    NO_SHOW: 'NO SHOW',
+    CORRECCION_BL: 'CORRECCIÓN DE B/L'
+};
+const FAF_SUFFIX_RECARGO = {
+    antes48: ' — ÚLTIMAS 48 H ANTES DEL ETD',
+    antesMas48: ' — MÁS DE 48 H ANTES DEL ETD',
+    despues48: ' — PRIMERAS 48 H DESPUÉS DEL ETD',
+    despuesMas48: ' — DESDE 48 H DESPUÉS DEL ETD'
+};
+function prepararReglaRecargo(form) {
+    if (!form || form.dataset.reglaRecargoLista === '1') return;
+    const sel = form.querySelector('[data-preset-recargo]');
+    if (!sel) return;
+    form.dataset.reglaRecargoLista = '1';
+    const encontrar = campo => form.querySelector(
+        '[name="NuevaTarifaMaritimoExtra.' + campo + '"], [name="f_' + campo + '"]');
+    const evento = encontrar('EventoReferencia');
+    const desde = encontrar('HorasDesdeEvento');
+    const hasta = encontrar('HorasHastaEvento');
+    const condicion = encontrar('CondicionAplicacion');
+    const grupo = encontrar('GrupoConcepto');
+    const unidad = encontrar('Unidad');
+    const equipo = encontrar('TipoContenedor');
+    const nombre = encontrar('Concepto');
+    const contenedorNombre = nombre?.closest('.faf-recargo-nombre');
+    const resumenTipo = form.querySelector('[data-faf-tipo-resumen]');
+    const etiquetaNombre = form.querySelector('[data-faf-nombre-label]');
+    const ayudaNombre = form.querySelector('[data-faf-nombre-ayuda]');
+    const avanzadas = form.querySelector('[data-faf-recargo-avanzadas]');
+    const resumen = form.querySelector('[data-resumen-recargo]');
+    const esNuevo = !!form.closest('#form-prov-mar-otros');
+    if (!evento || !desde || !hasta || !condicion) return;
+    const refrescarSelect = el => {
+        if (el && window.jQuery && jQuery(el).hasClass('select2-hidden-accessible'))
+            jQuery(el).trigger('change.select2');
+    };
+    function nombreAutomatico() {
+        if (!esNuevo || !nombre || !grupo) return;
+        const base = FAF_NOMBRES_RECARGO[grupo.value];
+        if (base) {
+            const generar = base + (FAF_SUFFIX_RECARGO[sel.value] || '');
+            nombre.value = generar.slice(0, 100);
+            nombre.dataset.nombreAutomatico = nombre.value;
+            nombre.readOnly = true;
+            nombre.classList.add('faf-recargo-nombre-auto');
+            contenedorNombre?.classList.add('faf-recargo-nombre-oculto');
+            if (resumenTipo) resumenTipo.textContent = 'Concepto automático: ' + nombre.value;
+            if (etiquetaNombre) etiquetaNombre.textContent = 'Concepto asignado automáticamente';
+            if (ayudaNombre) ayudaNombre.textContent = 'Se genera a partir del tipo de recargo y la regla seleccionada. No necesitas escribirlo.';
+        } else {
+            if (nombre.dataset.nombreAutomatico &&
+                nombre.value === nombre.dataset.nombreAutomatico) nombre.value = '';
+            nombre.dataset.nombreAutomatico = '';
+            nombre.readOnly = false;
+            nombre.classList.remove('faf-recargo-nombre-auto');
+            contenedorNombre?.classList.remove('faf-recargo-nombre-oculto');
+            if (resumenTipo) resumenTipo.textContent = 'Recargo personalizado: escribe su nombre en el campo siguiente.';
+            if (etiquetaNombre) etiquetaNombre.textContent = 'Nombre del recargo (obligatorio para «Otro»)';
+            if (ayudaNombre) ayudaNombre.textContent = 'Escribe el concepto tal como lo utiliza la naviera, por ejemplo: cambio de puerto o cargo administrativo.';
+        }
+    }
+    function describir() {
+        const ini = desde.value.trim(), fin = hasta.value.trim();
+        if (!resumen) return;
+        if (!ini && !fin) {
+            resumen.textContent = condicion.value.trim()
+                ? 'Condición particular registrada. No hay ventana horaria automática.'
+                : 'No se seleccionó una regla horaria: este cargo no tiene un límite de horas configurado.';
+        } else if (evento.value !== 'ETD') {
+            resumen.textContent = 'Para una regla por horas, selecciona ETD como evento de referencia.';
+        } else if (FAF_REGLAS_RECARGO[sel.value]?.texto) {
+            resumen.textContent = FAF_REGLAS_RECARGO[sel.value].texto;
+        } else {
+            resumen.textContent = 'Ventana respecto del ETD: ' +
+                (ini ? ini + ' h' : 'sin inicio') + ' → ' +
+                (fin ? fin + ' h' : 'sin límite final') +
+                '. Horas negativas = ANTES; positivas = DESPUÉS del ETD.';
+        }
+    }
+    sel.addEventListener('change', () => {
+        const regla = FAF_REGLAS_RECARGO[sel.value];
+        if (regla || sel.value === '') {
+            evento.value = sel.value && sel.value !== 'sinHoras' ? 'ETD' : '';
+            refrescarSelect(evento);
+            desde.value = regla?.desde ?? '';
+            hasta.value = regla?.hasta ?? '';
+            if (regla?.texto) {
+                condicion.value = regla.texto;
+                condicion.dataset.fafCondicionAuto = regla.texto;
+            } else if (condicion.dataset.fafCondicionAuto &&
+                       condicion.value === condicion.dataset.fafCondicionAuto) {
+                condicion.value = '';
+                condicion.dataset.fafCondicionAuto = '';
+            }
+        }
+        if (avanzadas) avanzadas.open =
+            sel.value === 'personalizado' || sel.value === 'sinHoras';
+        nombreAutomatico();
+        describir();
+    });
+    [desde, hasta, evento].forEach(el => {
+        el.addEventListener('input', () => {
+            sel.value = 'personalizado';
+            if (avanzadas) avanzadas.open = true;
+            nombreAutomatico();
+            describir();
+        });
+    });
+    condicion.addEventListener('input', describir);
+    if (grupo) grupo.addEventListener('change', () => {
+        if (grupo.value === 'CORRECCION_BL' && unidad && !unidad.value.trim())
+            unidad.value = 'Por B/L';
+        if (esNuevo && equipo) {
+            if (grupo.value === 'LATE_ARRIVAL_DRY') equipo.value = 'Dry';
+            else if (grupo.value === 'LATE_ARRIVAL_REEFER') equipo.value = 'Reefer';
+            else if (grupo.value === 'LATE_ARRIVAL_GENERICO') equipo.value = 'All';
+            else if (grupo.value === 'CORRECCION_BL' && !equipo.value) equipo.value = 'All';
+            refrescarSelect(equipo);
+        }
+        nombreAutomatico();
+        describir();
+    });
+    form.addEventListener('submit', ev => {
+        nombreAutomatico(); // asegurar que el nombre se corresponde con el selector
+        const ini = desde.value.trim(), fin = hasta.value.trim();
+        const tieneHoras = ini !== '' || fin !== '';
+        let error = '';
+        if (esNuevo && (!nombre || !nombre.value.trim()))
+            error = 'Escribe el nombre del recargo al elegir «Otro».';
+        else if (tieneHoras && evento.value !== 'ETD')
+            error = 'Selecciona ETD como evento de referencia para la regla horaria.';
+        else if (ini && fin && Number(ini) >= Number(fin))
+            error = 'La hora inicial debe ser menor que la final.';
+        else if (grupo?.value === 'CORRECCION_BL' && !tieneHoras &&
+                 /(?:48|24|72)\s*(?:H|HORAS)/i.test(condicion.value) &&
+                 /ETD|ZARPE/i.test(condicion.value))
+            error = 'La condición señala horas del ETD pero no tiene ventana. Selecciona una regla horaria.';
+        if (error) {
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+            alert(error);
+            if (avanzadas && tieneHoras) avanzadas.open = true;
+            (esNuevo && !nombre?.value.trim() ? nombre : tieneHoras ? evento : sel)?.focus();
+        }
+    }, true);
+    nombreAutomatico();
+    describir();
+}
+document.addEventListener('DOMContentLoaded', function () {
+    prepararReglaRecargo(document.querySelector('#form-prov-mar-otros form'));
+});
+function agregarPresetRecargoEditor(form, grid) {
+    const panel = document.createElement('div');
+    panel.className = 'tarifa-editor-regla faf-recargo-config';
+    panel.innerHTML = `<div class="faf-recargo-config-head">
+        <div><strong>Regla horaria de este recargo</strong>
+            <small>ETD = zarpe; −48 h significa antes y +48 h significa después.</small></div>
+        <div class="faf-recargo-regla-select">
+            <label for="faf-regla-editor">Aplicar un tramo</label>
+            <select id="faf-regla-editor" class="form-select form-select-sm no-select2" data-preset-recargo>
+                <option value="personalizado">Conservar ventana actual / personalizar</option>
+                <option value="antes48">48 h ANTES del ETD</option>
+                <option value="antesMas48">Más de 48 h ANTES del ETD</option>
+                <option value="despues48">Primeras 48 h DESPUÉS del ETD</option>
+                <option value="despuesMas48">Desde 48 h DESPUÉS del ETD</option>
+                <option value="sinHoras">Sin horario (condición especial)</option>
+            </select>
+        </div>
+    </div><div class="faf-recargo-ejemplo" data-resumen-recargo></div>`;
+    grid.after(panel);
+    prepararReglaRecargo(form);
+}
 function cerrarEditorTarifaFila() {
     document.querySelectorAll('.tarifa-inline-editor').forEach(el => el.remove());
     document.querySelectorAll('.tarifa-editando').forEach(el => el.classList.remove('tarifa-editando'));
 }
-async function abrirEditorTarifaFila(tipo, id) {
+async function abrirEditorTarifaFila(tipo, id, botonOrigen = null) {
     cerrarEditorTarifaFila();
-    const boton = ultimoBotonTarifa;
+    const boton = botonOrigen || ultimoBotonTarifa;
     const fila = boton?.closest('tr');
     const insertarDespues = fila || boton?.closest('.faf-card, .tab-pane, .table-container');
     if (!insertarDespues) {
@@ -107,12 +419,19 @@ async function abrirEditorTarifaFila(tipo, id) {
         const respuesta = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
         if (!respuesta.ok) throw new Error('No se pudieron leer los datos de esta tarifa.');
         const datos = await respuesta.json();
+        if (!Array.isArray(datos.campos) || datos.campos.length === 0)
+            throw new Error('Esta tarifa no tiene campos editables disponibles.');
 
         const contenedor = document.createElement('div');
         contenedor.className = 'tarifa-editor-contenido';
         const titulo = document.createElement('div');
         titulo.className = 'tarifa-editor-titulo';
-        titulo.textContent = 'Editar tarifa en la fila · ' + tipo;
+        const nombresFamilia = { Maritimo: 'Flete marítimo', MaritimoExtra: 'Recargo naviera',
+            Cliente: 'Tarifa de cliente', Terrestre: 'Costo terrestre', Gate: 'Gate',
+            Documental: 'Costo documental', Courier: 'Courier', Collect: 'Acuerdo Collect',
+            TarifaBl: 'Emisión de B/L', Almacenamiento: 'Almacenamiento',
+            DetalleAlmacenamiento: 'Concepto de almacenamiento' };
+        titulo.textContent = 'Editar · ' + (nombresFamilia[tipo] || tipo);
         contenedor.append(titulo);
 
         const form = document.createElement('form');
@@ -138,48 +457,76 @@ async function abrirEditorTarifaFila(tipo, id) {
             texto.textContent = etiquetasTarifaFila[c.nombre] || c.nombre;
             grupo.append(texto);
             let control;
-            if (c.nombre === 'Moneda' || c.tipo === 'bool' || c.nombre === 'TipoEmision' ||
-                c.nombre === 'CorreccionBlSinCosto') {
+            const opcionesSeleccion = {
+                Moneda: [['USD','USD'],['CLP','CLP']],
+                TipoEmision: [['ORIGINALES','Originales'],['DESTINO','Destino'],['SEA_WAYBILL','Seawaybill'],
+                    ['TELEX_RELEASE','Telex Release'],['EXPRESS_RELEASE','Express Release'],['OTRO','Otro']],
+                CorreccionBlSinCosto: [['','Con costo'],['ANTES_ZARPE','Antes del zarpe'],
+                    ['24H','Hasta 24h'],['48H','Hasta 48h']],
+                TipoDiasLibresDestino: [['','Sin especificar'],['DEMURRAGE','Demurrage'],
+                    ['DETENTION','Detention'],['COMBINADO','Combinado (Dem + Det)']],
+                GrupoConcepto: [['','Sin categoría'],['LATE_ARRIVAL_DRY','Late Arrival Dry'],
+                    ['LATE_ARRIVAL_REEFER','Late Arrival Reefer'],['LATE_ARRIVAL_GENERICO','Late Arrival General'],
+                    ['EXTRA_LATE_ARRIVAL','Extra Late Arrival'],['CORRECCION_BL','Corrección B/L'],
+                    ['ROLEO','Roleo'],['CANCELACION','Cancelación'],['NO_SHOW','No Show']],
+                TipoContenedor: [['','Todos los equipos'],['All','Todos'],['Dry','Dry'],['Reefer','Reefer']],
+                Unidad: [['','Por asignar'],['Por B/L','Por B/L'],['Por Contenedor','Por contenedor'],
+                    ['Por Booking','Por booking'],['Por TEU','Por TEU']],
+                TipoMovimiento: [['IN','Gate In'],['OUT','Gate Out']],
+                EventoReferencia: [['','Sin evento'],['ETD','ETD / Zarpe']]
+            };
+            const opcionesDelCampo = opcionesSeleccion[c.nombre];
+            if (opcionesDelCampo || c.tipo === 'bool') {
                 control = document.createElement('select');
-                const opciones = c.nombre === 'Moneda' ? [['CLP','CLP'],['USD','USD']]
-                    : c.nombre === 'TipoEmision' ? [
-                        ['ORIGINALES','Originales'],['DESTINO','Destino'],['SEA_WAYBILL','Seawaybill'],
-                        ['TELEX_RELEASE','Telex Release'],['EXPRESS_RELEASE','Express Release'],['OTRO','Otro']]
-                    : c.nombre === 'CorreccionBlSinCosto' ? [
-                        ['','Con costo'],['ANTES_ZARPE','Antes del zarpe'],['24H','Hasta 24h'],['48H','Hasta 48h']]
-                    : [['true','Sí'],['false','No']];
-                opciones.forEach(([valor,etiqueta]) => {
+                const opciones = opcionesDelCampo || [['true','Sí'],['false','No']];
+                // Conservar los códigos históricos propios de cada naviera, sin reemplazarlos
+                // por el primer valor si no aparecen entre las opciones estándar.
+                if (c.valor && !opciones.some(([valor]) => valor === String(c.valor))) {
+                    opciones.unshift([String(c.valor), String(c.valor) + ' (actual)']);
+                }
+                opciones.forEach(([valor, etiqueta]) => {
                     const opt = document.createElement('option');
                     opt.value = valor; opt.textContent = etiqueta;
                     control.append(opt);
                 });
-                control.value = c.valor || (c.tipo === 'bool' ? 'false' : 'CLP');
+                control.value = c.valor ?? (c.tipo === 'bool' ? 'false' : '');
             } else if (c.nombre === 'Comentarios' || c.nombre === 'CondicionAplicacion') {
                 control = document.createElement('textarea');
                 control.rows = 2;
                 control.value = c.valor || '';
             } else {
                 control = document.createElement('input');
-                control.type = c.tipo === 'fecha' ? 'date' : 'text';
-                if (c.tipo === 'numero') prepararInputMonto(control);
+                const esMonto = c.tipo === 'numero' &&
+                    (RE_CAMPO_MONTO.test(c.nombre) && !RE_CAMPO_NO_MONTO.test(c.nombre));
+                control.type = c.tipo === 'fecha' ? 'date' : (c.tipo === 'numero' && !esMonto ? 'number' : 'text');
+                if (c.tipo === 'numero') {
+                    if (esMonto) prepararInputMonto(control);
+                    else {
+                        control.step = '1';
+                        control.inputMode = 'numeric';
+                    }
+                }
                 control.value = c.valor ?? '';
             }
             control.name = 'f_' + c.nombre;
-            control.className = 'form-control form-control-sm';
+            control.classList.add('form-control', 'form-control-sm');
+            if (c.tipo === 'numero' && !RE_CAMPO_NO_MONTO.test(c.nombre) && RE_CAMPO_MONTO.test(c.nombre))
+                control.classList.add('input-monto-cl');
             control.autocomplete = 'off';
             grupo.append(control);
             grid.append(grupo);
         });
         form.append(grid);
+        if (tipo === 'MaritimoExtra') agregarPresetRecargoEditor(form, grid);
         const motivo = document.createElement('label');
         motivo.className = 'tarifa-editor-motivo';
         const textoMotivo = document.createElement('span');
-        textoMotivo.textContent = 'Motivo del cambio (obligatorio · historial de auditoría)';
-        const comentario = document.createElement('input');
-        comentario.name = 'motivo'; comentario.type = 'text';
+        textoMotivo.textContent = 'Observación / motivo del cambio (se mostrará en el historial y junto a la tarifa)';
+        const comentario = document.createElement('textarea');
+        comentario.name = 'motivo'; comentario.rows = 2;
         comentario.className = 'form-control form-control-sm';
-        comentario.placeholder = 'Describe por qué se modifica esta tarifa';
-        comentario.required = true; comentario.minLength = 4;
+        comentario.placeholder = 'Ej.: Tarifa actualizada según negociación del 24/11. También puedes guardar una observación sin cambiar importes.';
+        comentario.required = true; comentario.minLength = 4; comentario.maxLength = 450;
         motivo.append(textoMotivo, comentario);
         form.append(motivo);
         const acciones = document.createElement('div');
@@ -212,7 +559,9 @@ async function abrirEditorTarifaFila(tipo, id) {
             const editor = document.createElement('tr');
             editor.className = 'tarifa-inline-editor';
             const celda = document.createElement('td');
-            celda.colSpan = Math.max(1, fila.children.length);
+            // Un desglose de recargos usa una sola celda con colspan=9/10;
+            // el editor debe conservar ese ancho y no quedar encajonado.
+            celda.colSpan = Math.max(1, fila.cells?.length || 0, fila.cells?.[0]?.colSpan || 0);
             celda.append(contenedor);
             editor.append(celda);
             fila.insertAdjacentElement('afterend', editor);
@@ -263,8 +612,7 @@ document.addEventListener('DOMContentLoaded', function () {
 document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('.info-mod-icon').forEach(icono => {
         const fila = icono.closest('tr');
-        const botonHistorial = fila?.querySelector('button[onclick*="abrirModalHistorial"]');
-        if (!botonHistorial) return;
+        const botonHistorial = fila?.querySelector('[onclick*="abrirModalHistorial"]') || icono;
         const match = botonHistorial.getAttribute('onclick')?.match(/abrirModalHistorial\('([^']+)',\s*(\d+)\)/);
         if (!match) return;
         const tipo = match[1], id = Number(match[2]);
@@ -272,7 +620,8 @@ document.addEventListener('DOMContentLoaded', function () {
         icono.style.cursor = 'pointer';
         icono.setAttribute('role', 'button');
         icono.setAttribute('tabindex', '0');
-        icono.addEventListener('click', () => abrirModalHistorial(tipo, id));
+        if (!icono.hasAttribute('onclick'))
+            icono.addEventListener('click', e => { e.stopPropagation(); abrirModalHistorial(tipo, id); });
         icono.addEventListener('keydown', e => {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrirModalHistorial(tipo, id); }
         });
@@ -284,9 +633,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (!res.ok) return;
                 const historial = await res.json();
                 const ultimo = historial[0];
-                const titulo = ultimo ? 'Último cambio: ' + ultimo.campo + ' · '
+                const titulo = ultimo ? 'Última edición: ' + ultimo.campo + ' · '
                     + (ultimo.valorAnterior ?? '—') + ' → ' + (ultimo.valorNuevo ?? '—')
                     + ' · ' + ultimo.usuario + ' · ' + ultimo.fecha
+                    + (ultimo.comentario && ultimo.comentario !== '(Sin comentario)' ? ' · Obs.: ' + ultimo.comentario : '')
                     : 'Sin cambios registrados. Clic para ver historial.';
                 icono.dataset.historialCargado = '1';
                 icono.setAttribute('title', titulo);
@@ -549,10 +899,10 @@ document.addEventListener('DOMContentLoaded', function () {
         function abrirModalHistorial(tipoEntidad, idRegistro) {
             const body = document.getElementById('historialComercialBody');
             body.innerHTML = '<div class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Cargando historial...</div>';
-            new bootstrap.Modal(document.getElementById('modalHistorialComercial')).show();
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('modalHistorialComercial')).show();
 
-            fetch(`?handler=Historial&tipoEntidad=${encodeURIComponent(tipoEntidad)}&idRegistro=${idRegistro}`)
-                .then(res => res.json())
+            fetch(`?handler=Historial&tipoEntidad=${encodeURIComponent(tipoEntidad)}&idRegistro=${idRegistro}`, { cache: 'no-store', credentials: 'same-origin' })
+                .then(res => { if (!res.ok) throw new Error('No se pudo consultar el historial (HTTP ' + res.status + ').'); return res.json(); })
                 .then(data => {
                     if (!data || data.length === 0) {
                         body.innerHTML = '<div class="text-center text-muted py-4"><i class="bi bi-inbox fs-2 d-block mb-2 opacity-25"></i>Sin cambios registrados aún.</div>';
@@ -560,7 +910,27 @@ document.addEventListener('DOMContentLoaded', function () {
                     }
                     let html = '<div class="d-flex flex-column gap-2">';
                     const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                    data.forEach(h => {
+                    const comentariosVistos = new Set();
+                    const notas = data.filter(h => {
+                        const nota = String(h.comentario ?? '').trim();
+                        if (!nota || nota === '(Sin comentario)') return false;
+                        const clave = [h.usuario, h.fecha, nota].join('|');
+                        if (comentariosVistos.has(clave)) return false;
+                        comentariosVistos.add(clave);
+                        return true;
+                    });
+                    if (notas.length > 0) {
+                        html += '<section class="tarifa-historial-notas"><div class="fw-bold mb-1" style="font-size:12px;"><i class="bi bi-chat-left-text me-2"></i>Observaciones registradas</div>';
+                        notas.forEach(n => {
+                            html += '<div class="tarifa-historial-nota"><span>' + esc(n.comentario) +
+                                '</span><small>' + esc(n.usuario) + ' · ' + esc(n.fecha) + '</small></div>';
+                        });
+                        html += '</section>';
+                    }
+                    const cambiosCampos = data.filter(h => h.campo !== 'Observación');
+                    if (cambiosCampos.length > 0)
+                        html += '<div class="fw-bold small text-secondary my-1"><i class="bi bi-clock-history me-1"></i>Cambios de valores y condiciones</div>';
+                    cambiosCampos.forEach(h => {
                         h = { usuario: esc(h.usuario), fecha: esc(h.fecha), campo: esc(h.campo), valorAnterior: h.valorAnterior == null ? null : esc(h.valorAnterior), valorNuevo: h.valorNuevo == null ? null : esc(h.valorNuevo), comentario: h.comentario ? esc(h.comentario) : 'Sin comentario' };
                         html += `<div class="border rounded p-3 bg-white shadow-sm">
                                     <div class="d-flex justify-content-between align-items-center mb-2">
@@ -769,7 +1139,7 @@ function validarVentaDocumental(form) {
     var hon = leerMontoCl((form.querySelector('[name="VentaDocHonorarios"]') || {}).value || '');
     var dus = leerMontoCl((form.querySelector('[name="VentaDocDus"]') || {}).value || '');
     if (!(hon > 0) && !(dus > 0)) {
-        var msg = 'Ingresa el valor de Honorarios (+ IVA) y/o del DUS (sin IVA).';
+        var msg = 'Ingresa el valor de Servicio de embarque (+ IVA) y/o de Honorarios agente de aduana (sin IVA).';
         if (window.Swal) Swal.fire({ icon: 'warning', title: 'Venta documental', text: msg, confirmButtonColor: '#0f172a' }); else alert(msg);
         return false;
     }

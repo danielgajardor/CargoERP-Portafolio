@@ -79,6 +79,8 @@ namespace AtilsonCargoSpa.Pages.PortalCliente
 
             var doc = op.OperacionesDocumentales.OrderBy(x => x.IdUnidadTecnica.HasValue).ThenBy(x => x.Id).FirstOrDefault();
             if (doc != null) doc.EstadoDocumental = "CAMBIOS B/L";
+            _context.DocumentosAdicionalesOperacion.Add(AtilsonCargoSpa.Helpers.EventosDocumentales.Crear(op.Id, doc?.IdUnidadTecnica,
+                AtilsonCargoSpa.Helpers.EventosDocumentales.MatrizCambios, $"El cliente pidió cambios: {comentario.Trim()}", "Cliente (Portal)"));
 
             RegistrarHitoCliente(op, $"El cliente ha RECHAZADO el Borrador de B/L desde el Portal y solicita los siguientes cambios: \"{comentario.Trim()}\"");
 

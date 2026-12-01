@@ -21,7 +21,11 @@ namespace AtilsonCargoSpa.Filters
             {
                 var claves = VistasCatalogo.ClavesDePagina(context.ActionDescriptor.ViewEnginePath);
                 bool consultaAuxiliar = HttpMethods.IsGet(context.HttpContext.Request.Method) && !string.IsNullOrEmpty(context.HandlerMethod?.Name);
-                if (claves != null && !consultaAuxiliar && !claves.Any(c => PermisosEquipo.PuedeVer(user, c)))
+                // Latidos de presencia permitidos para internos que solo tienen acceso al Chat.
+                bool latidoPresencia = context.ActionDescriptor.ViewEnginePath == "/App/Directorio"
+                    && HttpMethods.IsPost(context.HttpContext.Request.Method)
+                    && context.HandlerMethod?.Name == "Latido";
+                if (claves != null && !consultaAuxiliar && !latidoPresencia && !claves.Any(c => PermisosEquipo.PuedeVer(user, c)))
                 {
                     context.Result = new RedirectResult("/App/Dashboard?sinAcceso=1");
                     return;

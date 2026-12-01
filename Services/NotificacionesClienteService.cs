@@ -150,10 +150,20 @@ namespace AtilsonCargoSpa.Services
         private static string H(string? s) => WebUtility.HtmlEncode(s ?? "");
 
         /// <summary>Correo con el resumen de avisos nuevos para un usuario del portal.</summary>
+        // 17-nov: el N° de booking siempre en mayúscula en los avisos (los antiguos se guardaron tal
+        // cual se escribió en la operación). Cubre «Booking X», «Booking: X», «Bookings: X, Y» y
+        // «Nuevo booking registrado · X».
+        private static readonly System.Text.RegularExpressions.Regex RxBooking = new(
+            @"(\bBookings?:?\s+|Nuevo booking registrado · )(?!Atilson\b)([^\s,·]+(?:,\s*[^\s,·]+)*)",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        public static string BookingEnMayuscula(string? texto) =>
+            string.IsNullOrEmpty(texto) ? (texto ?? "") : RxBooking.Replace(texto, m => m.Groups[1].Value + m.Groups[2].Value.ToUpperInvariant());
+
         public (string Asunto, string Html) CorreoResumen(string nombre, IReadOnlyList<NotificacionCliente> avisos)
         {
             string asunto = avisos.Count == 1
-                ? $"[ATILSON CARGO] {avisos[0].Titulo}"
+                ? $"[ATILSON CARGO] {BookingEnMayuscula(avisos[0].Titulo)}"
                 : $"[ATILSON CARGO] {avisos.Count} novedades de tus operaciones";
             var sb = new StringBuilder();
             sb.Append("<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:0 auto;color:#1f1633;\">");
@@ -165,9 +175,9 @@ namespace AtilsonCargoSpa.Services
                 var t = Tipo(n.Tipo);
                 sb.Append("<div style=\"padding:14px 0;border-bottom:1px solid #f0edf6;\">");
                 sb.Append($"<div style=\"font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:{t.Color};\">{H(t.Nombre)}</div>");
-                sb.Append($"<div style=\"font-size:15px;font-weight:700;margin:3px 0 4px;\">{H(n.Titulo)}</div>");
+                sb.Append($"<div style=\"font-size:15px;font-weight:700;margin:3px 0 4px;\">{H(BookingEnMayuscula(n.Titulo))}</div>");
                 if (!string.IsNullOrWhiteSpace(n.Mensaje))
-                    sb.Append($"<div style=\"font-size:13.5px;line-height:1.55;color:#4b4462;white-space:pre-line;\">{H(n.Mensaje)}</div>");
+                    sb.Append($"<div style=\"font-size:13.5px;line-height:1.55;color:#4b4462;white-space:pre-line;\">{H(BookingEnMayuscula(n.Mensaje))}</div>");
                 sb.Append($"<div style=\"margin-top:8px;\"><a href=\"{H(EnlaceAbsoluto(n.Url))}\" style=\"color:#6d2d9e;font-weight:700;font-size:13px;text-decoration:none;\">Ver en el portal →</a></div>");
                 sb.Append("</div>");
             }

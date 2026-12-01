@@ -5,6 +5,7 @@
     ViewData["Title"] = "Directorio del equipo";
 }
 <link rel="stylesheet" href="~/css/perfil.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/directorio-premium.css" asp-append-version="true" />
 <style>
     .dir-barra { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
     .dir-buscar { position: relative; flex: 1 1 280px; max-width: 420px; }
@@ -31,75 +32,144 @@
     .dir-chat { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; border-radius: 999px; padding: 6px 14px; background: #f4f2fa; color: #443094; font-size: 13px; font-weight: 700; text-decoration: none; }
     .dir-chat:hover { background: #e9e5f7; color: #33246f; }
     .dir-tu { display: inline-block; margin-top: 12px; font-size: 12.5px; color: #5d5872; }
+    .dir-card[hidden] { display:none !important; }
+    .dir-estado {display:flex;align-items:center;gap:6px;font-size:12px;color:#5d5872;margin-top:7px}
+    .dir-estado i {font-size:9px;color:#94a3b8}
+    .dir-estado.en-linea i {color:#16a34a}
+    .dir-resumen {display:flex;flex-wrap:wrap;gap:12px;margin-bottom:18px}
+    .dir-resumen>div {padding:12px 20px;border:1px solid #e3dfee;background:#fff;border-radius:13px;min-width:120px}
+    .dir-resumen strong {font-size:25px;color:#1e1835;display:block}
+    .dir-resumen span {font-size:12px;color:#5d5872}
+    .dir-nombre {color:#1e1835;text-decoration:none}
+    .dir-nombre:hover {color:#443094;text-decoration:underline}
 </style>
 
-<div class="pf" style="max-width:none">
+<div class="pf dir-premium">
     <header class="pf-cabecera">
         <h1>Directorio del equipo</h1>
-        <p>@Model.Personas.Count personas. Cada uno completa su foto, cargo y teléfono en <a asp-page="/App/Perfil">Mi perfil</a>.</p>
+        <p>Conoce al equipo, consulta quién está conectado y comunícate directamente. Cada persona administra su foto, cargo y teléfono desde <a asp-page="/App/Perfil">Mi perfil</a>.</p>
     </header>
     @if (Model.FaltaScript)
     {
         <div class="pf-aviso error"><i class="bi bi-exclamation-triangle"></i><span>@PerfilUsuarioService.ScriptPendiente</span></div>
     }
-    <div class="dir-barra">
-        <label class="dir-buscar"><i class="bi bi-search" aria-hidden="true"></i><input type="search" id="dirBuscar" placeholder="Buscar por nombre, cargo o área" aria-label="Buscar en el directorio" /></label>
+    <div class="dir-resumen" aria-label="Actividad del equipo">
+        <div><i class="bi bi-people" aria-hidden="true"></i><div class="dir-resumen-info"><strong id="dirTotal">@Model.Personas.Count</strong><span>Personas del equipo</span></div></div>
+        <div class="online"><i class="bi bi-broadcast-pin" aria-hidden="true"></i><div class="dir-resumen-info"><strong id="dirEnLinea">@Model.TotalEnLinea</strong><span>En línea ahora</span></div></div>
+        <div class="offline"><i class="bi bi-clock-history" aria-hidden="true"></i><div class="dir-resumen-info"><strong id="dirDesconectados">@Model.TotalDesconectados</strong><span>Sin actividad reciente</span></div></div>
     </div>
+    <div class="dir-barra">
+        <label class="dir-buscar"><i class="bi bi-search" aria-hidden="true"></i><input type="search" id="dirBuscar" placeholder="Buscar por nombre, cargo, rol o correo…" aria-label="Buscar en el directorio" /></label>
+        <div class="dir-filtros" role="group" aria-label="Filtrar por conexión">
+            <button type="button" data-estado-filtro="todos" aria-pressed="true">Todos</button>
+            <button type="button" data-estado-filtro="linea" aria-pressed="false">En línea</button>
+            <button type="button" data-estado-filtro="otros" aria-pressed="false">No conectados</button>
+        </div>
+    </div>
+    @* 20-nov: todo el equipo junto (sin secciones por área); primero quienes están en línea. *@
     <div class="dir-grid" id="dirGrid">
         @foreach (var x in Model.Personas)
         {
             var u = x.Usuario; var p = x.Perfil;
-            <article class="dir-card" data-texto="@($"{u.NombreCompleto} {p?.Cargo} {u.Rol} {u.Correo}".ToLower())">
-                <div class="dir-av">
-                    @if (p?.FotoUrl != null) { <img src="@p.FotoUrl" alt="" loading="lazy" /> } else { <div class="ini" aria-hidden="true">@PerfilUsuarioService.Iniciales(u.NombreCompleto)</div> }
-                </div>
-                <div style="min-width:0">
-                    <h3>@u.NombreCompleto</h3>
-                    @if (!string.IsNullOrEmpty(p?.Cargo)) { <p class="cargo">@p.Cargo</p> }
-                    <p class="rol">@u.Rol</p>
-                    <div class="dir-contacto">
-                        <div class="dir-linea">
-                            <i class="bi bi-envelope" aria-hidden="true"></i>
-                            <a href="mailto:@u.Correo" title="Escribir a @u.Correo">@u.Correo</a>
-                            <button type="button" class="dir-copiar" data-copiar="@u.Correo" title="Copiar correo" aria-label="Copiar el correo de @u.NombreCompleto"><i class="bi bi-copy" aria-hidden="true"></i></button>
+            <article class="dir-card" data-usuario="@u.Id" data-en-linea="@(x.Estado.EnLinea ? "true" : "false")" data-texto="@($"{u.NombreCompleto} {p?.Cargo} {u.Rol} {u.Correo}".ToLowerInvariant())">
+                <div class="dir-card-cab">
+                    <div class="dir-av">
+                        @if (p?.FotoUrl != null) { <img src="@p.FotoUrl" alt="" loading="lazy" /> } else { <div class="ini" aria-hidden="true">@PerfilUsuarioService.Iniciales(u.NombreCompleto)</div> }
+                    </div>
+                    <div class="dir-card-id">
+                        <h3><a class="dir-nombre" asp-page="/App/PerfilEquipo" asp-route-id="@u.Id">@u.NombreCompleto</a>@if (u.Id == Model.IdYo) { <span class="dir-yo">Tú</span> }</h3>
+                        <p class="cargo">@(string.IsNullOrEmpty(p?.Cargo) ? u.Rol : p.Cargo)</p>
+                        @if (!string.IsNullOrEmpty(p?.Cargo) && !string.IsNullOrEmpty(u.Rol)) { <span class="rol">@u.Rol</span> }
+                        <div class="dir-estado @(x.Estado.EnLinea ? "en-linea" : "")" data-presencia="@u.Id">
+                            <i class="bi bi-circle-fill" aria-hidden="true"></i>
+                            <span>@(x.Estado.EnLinea ? "En línea" : x.Estado.UltimaActividad.HasValue ? "Última actividad: " + x.Estado.UltimaActividad.Value.ToString("dd-MM-yyyy HH:mm") : "Sin actividad registrada")</span>
                         </div>
+                    </div>
+                </div>
+                <div class="dir-contacto">
+                    <div class="dir-linea">
+                        <i class="bi bi-envelope" aria-hidden="true"></i>
+                        <a href="mailto:@u.Correo" title="Escribir a @u.Correo">@u.Correo</a>
+                        <button type="button" class="dir-copiar" data-copiar="@u.Correo" title="Copiar correo" aria-label="Copiar el correo de @u.NombreCompleto"><i class="bi bi-copy" aria-hidden="true"></i></button>
+                    </div>
+                    <div class="dir-linea @(string.IsNullOrEmpty(p?.Telefono) ? "dir-linea-vacia" : "")">
+                        <i class="bi bi-telephone" aria-hidden="true"></i>
                         @if (!string.IsNullOrEmpty(p?.Telefono))
                         {
-                            <div class="dir-linea">
-                                <i class="bi bi-telephone" aria-hidden="true"></i>
-                                <a href="tel:@System.Text.RegularExpressions.Regex.Replace(p.Telefono, @"[^\d+]", "")">@p.Telefono</a>
-                            </div>
+                            <a href="tel:@System.Text.RegularExpressions.Regex.Replace(p.Telefono, @"[^\d+]", "")">@p.Telefono</a>
+                        }
+                        else
+                        {
+                            <span>Sin teléfono registrado</span>
                         }
                     </div>
+                </div>
+                <div class="dir-acciones">
                     @if (u.Id == Model.IdYo)
                     {
-                        <span class="dir-tu">Eres tú</span>
+                        <a class="dir-btn dir-btn--sec" asp-page="/App/Perfil"><i class="bi bi-pencil-square" aria-hidden="true"></i> Editar mi perfil</a>
                     }
                     else
                     {
-                        <a class="dir-chat" asp-page="/App/Chat" asp-route-con="@u.Id"><i class="bi bi-chat-dots" aria-hidden="true"></i> Enviar mensaje</a>
+                        <a class="dir-btn dir-btn--pri" asp-page="/App/Chat" asp-route-con="@u.Id"><i class="bi bi-chat-dots" aria-hidden="true"></i> Mensaje</a>
+                        <a class="dir-btn dir-btn--sec" asp-page="/App/PerfilEquipo" asp-route-id="@u.Id"><i class="bi bi-person-vcard" aria-hidden="true"></i> Perfil</a>
                     }
                 </div>
             </article>
         }
     </div>
-    <p class="pf-intro mt-3" id="dirVacio" hidden>Nadie coincide con la búsqueda.</p>
+    <p class="dir-vacio mt-3" id="dirVacio" hidden><i class="bi bi-search me-2"></i>No encontramos personas con esos filtros.</p>
 </div>
 
 @section Scripts {
     <script>
         (function () {
             const buscar = document.getElementById('dirBuscar');
+            let filtroEstado = 'todos';
             function aplicar() {
                 const q = (buscar.value || '').trim().toLowerCase();
                 let n = 0;
                 document.querySelectorAll('#dirGrid .dir-card').forEach(c => {
-                    const ver = !q || c.dataset.texto.includes(q);
-                    c.hidden = !ver; if (ver) n++;
+                    const nombre = !q || c.dataset.texto.includes(q);
+                    const conectado = c.dataset.enLinea === 'true';
+                    const visible = nombre && (filtroEstado === 'todos' ||
+                        (filtroEstado === 'linea' && conectado) ||
+                        (filtroEstado === 'otros' && !conectado));
+                    c.hidden = !visible; if (visible) n++;
                 });
                 document.getElementById('dirVacio').hidden = n > 0;
             }
             buscar.addEventListener('input', aplicar);
+            document.querySelectorAll('[data-estado-filtro]').forEach(b => b.addEventListener('click', () => {
+                filtroEstado = b.dataset.estadoFiltro;
+                document.querySelectorAll('[data-estado-filtro]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+                aplicar();
+            }));
+            // Refrescar únicamente indicadores de presencia, sin reconstruir las tarjetas.
+            async function actualizarEstados() {
+                if (document.hidden) return;
+                try {
+                    const respuesta = await fetch('/App/Directorio?handler=Estados', { credentials:'same-origin' });
+                    if (!respuesta.ok) return;
+                    const data = await respuesta.json();
+                    document.getElementById('dirTotal').textContent = data.total;
+                    document.getElementById('dirEnLinea').textContent = data.enLinea;
+                    document.getElementById('dirDesconectados').textContent = data.total - data.enLinea;
+                    data.estados.forEach(e => {
+                        const n = document.querySelector('[data-presencia="' + e.idUsuario + '"]');
+                        if (!n) return;
+                        n.classList.toggle('en-linea', e.enLinea);
+                        n.closest('.dir-card').dataset.enLinea = e.enLinea ? 'true' : 'false';
+                        const t = n.querySelector('span');
+                        t.textContent = e.enLinea ? 'En línea' : e.ultimaActividad
+                            ? 'Última actividad: ' + new Date(e.ultimaActividad).toLocaleString('es-CL',{dateStyle:'short',timeStyle:'short'})
+                            : 'Sin actividad registrada';
+                    });
+                    aplicar();
+                } catch (_) { /* mantenimiento de red */ }
+            }
+            setInterval(actualizarEstados, 30000);
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) actualizarEstados(); });
             // Copiar el correo al portapapeles, con confirmación en el mismo botón.
             document.querySelectorAll('.dir-copiar').forEach(b => b.addEventListener('click', async () => {
                 const icono = b.querySelector('i');

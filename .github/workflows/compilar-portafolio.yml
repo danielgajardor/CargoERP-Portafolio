@@ -1,0 +1,24 @@
+name: CargoERP Portafolio - Compilacion
+on:
+  push:
+    branches:
+      - master
+      - 'sync/**'
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restaurar dependencias
+        run: dotnet restore AtilsonCargoSpa.csproj
+      - name: Compilar Release
+        run: dotnet build AtilsonCargoSpa.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true

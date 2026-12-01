@@ -33,6 +33,10 @@ namespace AtilsonCargoSpa.Pages.App.Agencias
             [StringLength(100, ErrorMessage = "El correo admite hasta 100 caracteres.")]
             public string? Correo { get; set; }
 
+            // 18-nov: agente de aduana que factura «Honorarios Agente de Aduana».
+            [StringLength(150, ErrorMessage = "El agente de aduana admite hasta 150 caracteres.")]
+            public string? AgenteAduana { get; set; }
+
             public bool Activo { get; set; } = true;
 
             public long Version { get; set; }
@@ -64,6 +68,7 @@ namespace AtilsonCargoSpa.Pages.App.Agencias
                     Rut = a.Rut,
                     Contacto = a.Contacto,
                     Correo = a.CorreoContacto,
+                    AgenteAduana = a.AgenteAduana,
                     Activo = a.Activo == 1,
                     Version = VersionDe(a)
                 };
@@ -141,6 +146,7 @@ namespace AtilsonCargoSpa.Pages.App.Agencias
                     Rut = Form.Rut,
                     Contacto = Form.Contacto,
                     CorreoContacto = Form.Correo,
+                    AgenteAduana = string.IsNullOrWhiteSpace(Form.AgenteAduana) ? null : Form.AgenteAduana.Trim().ToUpperInvariant(),
                     Activo = Form.Activo ? 1 : 0,
                     FechaCreacion = ahora,
                     UsuarioCreador = usuario,
@@ -160,6 +166,8 @@ namespace AtilsonCargoSpa.Pages.App.Agencias
             cambios.Comparar("RUT", a.Rut, Form.Rut);
             cambios.Comparar("Contacto", a.Contacto, Form.Contacto);
             cambios.Comparar("Correo", a.CorreoContacto, Form.Correo);
+            string? agenteNuevo = string.IsNullOrWhiteSpace(Form.AgenteAduana) ? null : Form.AgenteAduana.Trim().ToUpperInvariant();
+            cambios.Comparar("Agente de aduana", a.AgenteAduana, agenteNuevo);
             cambios.Comparar("Estado", a.Activo == 1 ? "Activa" : "Inactiva", Form.Activo ? "Activa" : "Inactiva");
 
             if (!cambios.Hay)
@@ -172,6 +180,7 @@ namespace AtilsonCargoSpa.Pages.App.Agencias
             a.Rut = Form.Rut;
             a.Contacto = Form.Contacto;
             a.CorreoContacto = Form.Correo;
+            a.AgenteAduana = agenteNuevo;
             a.Activo = Form.Activo ? 1 : 0;
             a.FechaModificacion = ahora;
             a.UsuarioModificador = usuario;

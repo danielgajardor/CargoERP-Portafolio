@@ -352,13 +352,20 @@ var d = docsPorUnidad.TryGetValue(0, out var dMainUnit) ? dMainUnit : null;
                         bool contenedorCerrado = Model.OperacionCerradaPorRetiro(op);
                         bool hasAlertMatriz = !string.IsNullOrEmpty(alertMatrizHtml);
                         bool hasAlertStacking = !string.IsNullOrEmpty(alertStackingHtml);
-                        bool hasAlertTransporte = !string.IsNullOrEmpty(alertTransporteHtml);
+                        // 20-nov: los avisos informativos de logística (camión en planta, citación próxima,
+                        // logística en proceso) no pintan la fila en rojo y se pueden cerrar con la «x».
+                        bool transporteInformativa = AtilsonCargoSpa.Pages.Operaciones.IndexModel.SoloInformativas(alertTransporteHtml);
+                        if (transporteInformativa && Model.AlertasInfoDescartadas.Contains(op.Id)) alertTransporteHtml = "";
+                        bool hasAlertTransporte = !string.IsNullOrEmpty(alertTransporteHtml) && !transporteInformativa;
                         bool hasAlertDhl = !string.IsNullOrEmpty(alertDhlHtml);
                         bool hasAlertTransbordo = !string.IsNullOrEmpty(alertTransbordoHtml);
                         bool hasAlertArribo = !string.IsNullOrEmpty(alertArriboHtml);
                         bool hasAlertDevolucion = !string.IsNullOrEmpty(alertDevolucionHtml);
 
-                        bool isRowAlert = !contenedorCerrado && (hasAlertMatriz || (hasAlertStacking && !isIngresado) || hasAlertTransporte || hasAlertDhl || hasAlertTransbordo || hasAlertArribo || hasAlertDevolucion || alertasNave.Any());
+                        bool contratoSinTarifa = op.PropietarioContrato == "ATILSON"
+                            && op.TipoTarifaMaritima == "CONTRATO"
+                            && Model.HayTarifaPendiente(op, "Flete Marítimo");
+                        bool isRowAlert = !contenedorCerrado && (contratoSinTarifa || hasAlertMatriz || (hasAlertStacking && !isIngresado) || hasAlertTransporte || hasAlertDhl || hasAlertTransbordo || hasAlertArribo || hasAlertDevolucion || alertasNave.Any());
                         string filaAlertaClass = isRowAlert ? "row-alert" : (contenedorCerrado ? "row-closed-exito" : "");
 
                         bool matrizOk = d?.MatrizPresentada == true;
@@ -424,8 +431,13 @@ var d = docsPorUnidad.TryGetValue(0, out var dMainUnit) ? dMainUnit : null;
                             <td>
                                                                                                 <div class="d-flex justify-content-between align-items-start">
                                     <div class="icon-alert-wrapper mb-1">
-                                        <i class="bi bi-exclamation-triangle-fill icon-alert alert-icon-main" title="Haz clic para revisar las alertas" onclick="abrirOpcionesAlerta(this, event);" style="display: @(isRowAlert ? "inline-block" : "none");"></i>
+                                        @{ bool soloAvisoInfo = !isRowAlert && !contenedorCerrado && transporteInformativa && !string.IsNullOrEmpty(alertTransporteHtml); }
+                                        <i class="bi @(soloAvisoInfo ? "bi-info-circle-fill icon-alert-info" : "bi-exclamation-triangle-fill") icon-alert alert-icon-main" title="@(soloAvisoInfo ? "Aviso informativo: haz clic para verlo u ocultarlo" : "Haz clic para revisar las alertas")" onclick="abrirOpcionesAlerta(this, event);" style="display: @(isRowAlert || soloAvisoInfo ? "inline-block" : "none");"></i>
                                         <div class="alert-data-source d-none">
+                                            @if (contratoSinTarifa)
+                                            {
+                                                <div class="alert-item hover-contrato"><strong>Contrato pendiente de tarifa.</strong> Falta la tarifa marítima en Comercial para el booking @op.NumeroBooking. La operación continúa disponible.</div>
+                                            }
                                             @if (!string.IsNullOrEmpty(alertMatrizHtml))
                                             {
                                                 <div class="alert-item hover-matriz">@Html.Raw(alertMatrizHtml)</div>
@@ -436,7 +448,7 @@ var d = docsPorUnidad.TryGetValue(0, out var dMainUnit) ? dMainUnit : null;
                                             }
                                                                 @if (!string.IsNullOrEmpty(alertTransporteHtml))
                             {
-                                <div class="alert-item hover-transporte">@Html.Raw(alertTransporteHtml)</div>
+                                <div class="alert-item hover-transporte" data-informativa="@(transporteInformativa ? "true" : "false")">@Html.Raw(alertTransporteHtml)</div>
                             }
                             @if (!string.IsNullOrEmpty(alertDhlHtml))
                             {
@@ -496,6 +508,7 @@ var d = docsPorUnidad.TryGetValue(0, out var dMainUnit) ? dMainUnit : null;
                                         <span class="text-nowrap text-uppercase" style="font-size: 10px; font-weight: 700; color: #94a3b8;" title="N° Instructivo">@op.NumeroInstructivo</span>
                                     }
                                 </div>
+                                @* 20-nov: los estados documentales por certificado se ven en Operaciones › Documental (no en el Main Board). *@
                                 @* Traspaso Ops -> Finanzas (oct-2026) *@
                                 @if (tareaFinalizada)
                                 {
@@ -1074,9 +1087,20 @@ var d = docsPorUnidad.TryGetValue(0, out var dMainUnit) ? dMainUnit : null;
 
                     <div class="form-section p-3 mb-3">
                         <div class="section-title-sm mb-2">Notificación Comercial</div>
-                        <div class="mb-2">
-                            <label class="erp-label text-primary">Correo de Destino (Cliente)</label>
-                            <input type="email" name="correoCliente" id="fsCorreoCliente" class="form-control erp-input border-primary fw-bold" placeholder="Deje en blanco para no notificar al cliente" />
+                        @* 18-nov: el aviso ahora sí se envía, con vista previa y varios respaldos adjuntos. *@
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-6">
+                                <label class="erp-label text-primary">Correo de Destino (Cliente)</label>
+                                <input type="text" name="correoCliente" id="fsCorreoCliente" class="form-control erp-input border-primary fw-bold" placeholder="Deje en blanco para no notificar al cliente" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="erp-label">Respaldos adjuntos (opcional, varios)</label>
+                                <input type="file" name="AdjuntosAviso" id="fsAdjuntosAviso" class="form-control erp-input py-1" multiple accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls,.doc,.docx" />
+                            </div>
+                            <div class="col-12 d-flex justify-content-between align-items-center mt-2">
+                                <span class="text-muted" style="font-size: 11px;" id="fsAdjuntosTxt">Hasta 10 archivos de 10 MB. Separa varios correos con «;».</span>
+                                <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="fsBtnPrevisualizar"><i class="bi bi-eye me-1"></i> Previsualizar correo</button>
+                            </div>
                         </div>
                     </div>
 
@@ -1104,8 +1128,8 @@ var d = docsPorUnidad.TryGetValue(0, out var dMainUnit) ? dMainUnit : null;
                                 <label class="erp-label text-primary">Horas Libres Acordadas</label>
                                 <input type="number" id="fsHorasLibresPuerto" name="HorasLibresPuerto" value="3" class="form-control erp-input border-primary fw-bold" />
                             </div>
-                            <div class="col-md-3"><label class="erp-label">Llegada Puerto (IN)</label><input type="datetime-local" class="form-control erp-input fs-calc-puerto" id="fsLlegadaPuerto" name="LlegadaPuerto" required /></div>
-                            <div class="col-md-3"><label class="erp-label">Salida Puerto (OUT)</label><input type="datetime-local" class="form-control erp-input fs-calc-puerto" id="fsSalidaPuerto" name="SalidaPuerto" /></div>
+                            <div class="col-md-3"><label class="erp-label">Llegada Puerto (IN) <span class="text-muted fw-normal">· opcional</span></label><input type="datetime-local" class="form-control erp-input fs-calc-puerto" id="fsLlegadaPuerto" name="LlegadaPuerto" /></div>
+                            <div class="col-md-3"><label class="erp-label">Salida Puerto (OUT) <span class="text-muted fw-normal">· opcional</span></label><input type="datetime-local" class="form-control erp-input fs-calc-puerto" id="fsSalidaPuerto" name="SalidaPuerto" /></div>
                             <div class="col-md-3 d-flex align-items-end">
                                 <div class="w-100 p-2 rounded text-center border" id="fsSobreestadiaPuertoBox" style="background: var(--bg-soft);">
                                     <span class="mod-label mb-1">SOBREESTADÍA PUERTO</span><span class="fw-bold text-dark" id="fsSobreestadiaPuertoTxt" style="font-size: 13px;">0h 0m</span>
@@ -1292,6 +1316,5 @@ var d = docsPorUnidad.TryGetValue(0, out var dMainUnit) ? dMainUnit : null;
 
     <script src="~/js/operaciones-index.js" asp-append-version="true"></script>
     <script src="~/js/ciclo-nave.js" asp-append-version="true"></script>
-}
 }
     

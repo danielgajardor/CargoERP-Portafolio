@@ -1,0 +1,59 @@
+@page
+@model AtilsonCargoSpa.Pages.RecuperarClaveModel
+@{
+    Layout = null;
+}
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Recuperar acceso · ATILSON</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/css/marca-acceso.css" asp-append-version="true" />
+    <style>
+        body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px; background:#f5f6fa; font-family:Arial,sans-serif; color:#22283b; }
+        .rec-panel { width:min(100%,460px); background:white; border:1px solid #e2e5ed; border-radius:13px; box-shadow:0 12px 35px rgba(33,27,55,.08); padding:35px; }
+        .rec-mark { color:#4c3a72; font-size:12px; font-weight:800; letter-spacing:1.4px; }
+        h1 { font-size:25px; font-weight:750; margin:12px 0 9px; }
+        p { color:#69758c; font-size:13.5px; line-height:1.65; }
+        label { display:block; margin:22px 0 7px; font-weight:700; font-size:12px; }
+        input { width:100%; padding:12px 13px; border:1px solid #cfd6e1; border-radius:7px; font-size:14px; }
+        input:focus-visible { outline:2px solid #8171a8; outline-offset:2px; }
+        .rec-submit { margin-top:17px; width:100%; background:#302743; color:#fff; border:0; border-radius:7px; padding:12px; font-weight:700; }
+        .rec-submit:hover { background:#4b3b64; }
+        .rec-note { margin-top:20px; padding:12px 14px; border-radius:7px; background:#f1f5f9; font-size:12px; line-height:1.6; color:#46536b; }
+        .rec-alert { margin-top:18px; padding:12px; border-radius:7px; font-size:12.5px; background:#edf7f0; color:#176039; }
+        .rec-alert.error { background:#fff1f2; color:#991b1b; }
+        .rec-links { display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-top:23px; font-size:12.5px; }
+        a { color:#4c3a72; text-decoration:none; font-weight:700; }
+    </style>
+</head>
+<body>
+<main class="rec-panel">
+    <div class="rec-mark">ATILSON CARGO · SEGURIDAD</div>
+    <h1>Recuperar contraseña</h1>
+    <p>Indica el correo asociado a tu cuenta. Te enviaremos instrucciones para crear una contraseña nueva sin necesidad de conocer la anterior.</p>
+    @if (!string.IsNullOrWhiteSpace(Model.Aviso))
+    {
+        <div class="rec-alert" role="status">@Model.Aviso</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(Model.Error))
+    {
+        <div class="rec-alert error" role="alert">@Model.Error</div>
+    }
+    <form method="post">
+        @Html.AntiForgeryToken()
+        <label for="rec-correo">Correo de tu cuenta ATILSON</label>
+        <input id="rec-correo" type="email" name="Correo" autocomplete="email" maxlength="100" value="@Model.Correo" required placeholder="usuario@atilson.com" />
+        <button class="rec-submit" type="submit">Enviar instrucciones de recuperación</button>
+    </form>
+    <div class="rec-note">El enlace o código de recuperación tendrá una duración de 30 minutos. Por seguridad no confirmamos si una dirección tiene cuenta.</div>
+    <div class="rec-links">
+        <a href="/Login">Volver a iniciar sesión</a>
+        <a href="/RestablecerClave">Tengo un código de recuperación</a>
+    </div>
+</main>
+</body>
+</html>

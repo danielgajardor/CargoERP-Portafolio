@@ -1,0 +1,331 @@
+/* ATILSON · Vistas informativas operativas - noviembre 2026 */
+.opi{--opi-linea:#e5e7eb;--opi-texto:#172039;--opi-gris:#64748b;--opi-morado:#443094;max-width:1580px;margin:0 auto;color:var(--opi-texto)}
+.opi-cabecera{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.opi-eyebrow{font-size:10px;font-weight:800;letter-spacing:.12em;color:var(--opi-morado);margin:0 0 5px}
+.opi-eyebrow i{margin-right:5px}.opi-cabecera h1{font-size:26px;font-weight:800;letter-spacing:-.03em;margin:0 0 5px}
+.opi-cabecera p{font-size:13px;margin:0;color:var(--opi-gris)}
+.opi-sololectura{display:inline-flex;gap:7px;align-items:center;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:999px;padding:8px 13px;color:#5b21b6;font-size:11px;font-weight:800}
+.opi-nav{display:flex;flex-wrap:wrap;gap:5px;padding:5px;background:white;border:1px solid var(--opi-linea);border-radius:13px;width:max-content;max-width:100%;margin-bottom:15px}
+.opi-nav a{display:inline-flex;gap:7px;align-items:center;border-radius:9px;padding:9px 13px;font-size:12px;font-weight:700;color:#64748b;text-decoration:none;white-space:nowrap}
+.opi-nav a:hover{background:#f8fafc;color:#334155}.opi-nav a.activo{color:#fff;background:#172039}
+.opi-aviso{display:flex;gap:10px;align-items:flex-start;border-radius:11px;padding:12px 16px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;font-size:12px;line-height:1.6;margin-bottom:16px}
+.opi-aviso i{font-size:17px}.opi-barra{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;margin-bottom:15px}
+.opi-resumen{font-size:12px;color:var(--opi-gris)}.opi-resumen strong{color:var(--opi-texto);font-size:18px;margin-right:3px}
+.opi-filtro{display:flex;align-items:center;gap:8px;margin:0;flex-wrap:wrap}
+.opi-filtro label{color:var(--opi-gris)}.opi-filtro input{width:min(350px,65vw);height:37px;border-radius:9px;border:1px solid var(--opi-linea);padding:6px 11px;font-size:12px}
+.opi-filtro button,.opi-ver{display:inline-flex;gap:7px;align-items:center;background:var(--opi-morado);color:white;border:0;border-radius:9px;padding:9px 14px;font-size:12px;font-weight:700;text-decoration:none;cursor:pointer}
+.opi-filtro button:hover,.opi-ver:hover{background:#33246f;color:white}.opi-limpiar{font-size:12px;color:var(--opi-morado);padding:7px}
+.opi-lista{display:grid;grid-template-columns:1fr;gap:14px}
+.opi-operacion{background:#fff;border:1px solid var(--opi-linea);border-radius:15px;box-shadow:0 2px 12px #15203808;overflow:hidden}
+.opi-operacion-cab{display:flex;align-items:center;gap:18px;padding:17px 19px;border-bottom:1px solid var(--opi-linea);flex-wrap:wrap}
+.opi-booking{display:flex;flex-direction:column;gap:2px;min-width:195px;flex:1}
+.opi-booking-etiqueta{font-size:9px;color:var(--opi-gris);font-weight:800;letter-spacing:.08em}
+.opi-booking strong{font-size:17px;color:var(--opi-texto);overflow-wrap:anywhere}
+.opi-booking>span:last-child{font-size:11px;color:var(--opi-gris)}
+.opi-estado-op{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.opi-chip{display:inline-flex;align-items:center;gap:5px;align-self:flex-start;max-width:100%;padding:6px 9px;border-radius:7px;font-size:10px;font-weight:800;line-height:1.25;white-space:normal}
+.opi-chip-ok{background:#dcfce7;color:#166534;border:1px solid #86efac}
+.opi-chip-warning{background:#fef3c7;color:#92400e;border:1px solid #fde68a}
+.opi-chip-danger{background:#fee2e2;color:#991b1b;border:1px solid #fecaca}
+.opi-chip-info{background:#dbeafe;color:#1d4ed8;border:1px solid #bfdbfe}
+.opi-chip-neutral,.opi-chip-neutro{background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}
+.opi-datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:15px;padding:16px 19px}
+.opi-datos>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.opi-datos small{font-size:10px;font-weight:700;color:#64748b}.opi-datos small i{margin-right:4px;color:var(--opi-morado)}
+.opi-datos b{font-size:12px;font-weight:750;overflow-wrap:anywhere}.opi-datos span{color:var(--opi-gris);font-size:11px;overflow-wrap:anywhere}
+.opi-docs{background:#fbfaff;border-top:1px solid #ede9f5;padding:12px 19px 16px}
+.opi-docs-titulo{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11px;font-weight:800;color:#433872;margin-bottom:10px}
+.opi-docs-titulo i{margin-right:5px}
+.opi-multiples{font-size:10px;font-weight:700;color:#5b21b6}
+.opi-estado-grid{display:grid;grid-template-columns:repeat(5,minmax(145px,1fr));gap:8px}
+.opi-doc-estado{display:flex;flex-direction:column;gap:5px;background:#fff;border:1px solid #eeeaf4;border-radius:9px;padding:10px;min-width:0}
+.opi-doc-estado>span{font-size:10px;color:var(--opi-gris);font-weight:700}
+.opi-paginacion{display:flex;justify-content:center;align-items:center;gap:15px;margin:20px 0;font-size:12px;color:var(--opi-gris)}
+.opi-paginacion a{font-weight:750;text-decoration:none;color:var(--opi-morado);padding:8px 12px;border:1px solid #ddd6fe;border-radius:8px}
+.opi-vacio{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;background:white;border:1px dashed var(--opi-linea);border-radius:14px;padding:65px 15px;font-size:13px;color:var(--opi-gris)}
+.opi-vacio i{font-size:32px;color:#7c3aed}.opi-vacio strong{color:var(--opi-texto)}
+@media(max-width:1050px){.opi-estado-grid{grid-template-columns:repeat(3,minmax(145px,1fr))}}
+@media(max-width:650px){.opi-cabecera h1{font-size:22px}.opi-nav{width:100%;overflow:auto;flex-wrap:nowrap}.opi-barra{align-items:stretch}.opi-filtro{width:100%}.opi-filtro input{width:100%;flex:1}.opi-operacion-cab{gap:10px;padding:14px}.opi-datos{grid-template-columns:repeat(2,minmax(0,1fr));padding:14px}.opi-estado-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.opi-docs{padding:12px}}
+@media(max-width:380px){.opi-datos{grid-template-columns:1fr}.opi-estado-grid{grid-template-columns:1fr}}
+
+/* Tabla de servicio, por booking: una operación = una fila clicable */
+.opi-tabla-scroll{background:#fff;border:1px solid #e7e5ef;border-radius:14px;overflow-x:auto;box-shadow:0 2px 16px #17203908}
+.opi-tabla{border-collapse:separate;border-spacing:0;min-width:1150px;width:100%;table-layout:auto;text-align:left;font-size:11px;color:#334155}
+.opi-tabla-documental{min-width:1350px}.opi-tabla-maritimo{min-width:1150px}.opi-tabla-transporte{min-width:1250px}
+.opi-tabla thead{background:#f8f7fc;position:sticky;top:0;z-index:2}
+.opi-tabla thead th{font-size:10px;font-weight:850;letter-spacing:.045em;text-transform:uppercase;color:#74678c;padding:14px 13px;white-space:nowrap;border-bottom:1px solid #e5e0ee}
+.opi-tabla tbody tr{transition:background .12s ease;cursor:pointer}
+.opi-tabla tbody tr:nth-child(even){background:#fcfbfe}
+.opi-tabla tbody tr:hover,.opi-tabla tbody tr:focus-visible{background:#f5f1ff;outline:0}
+.opi-tabla tbody tr td{padding:13px;border-bottom:1px solid #efedf4;vertical-align:middle;min-width:90px}
+.opi-tabla tbody tr:last-child td{border-bottom:0}
+.opi-tabla tbody td strong{font-size:11.5px;font-weight:800;line-height:1.35;color:#243048;display:block;white-space:normal;overflow-wrap:anywhere}
+.opi-tabla tbody td small{display:block;font-size:10px;color:#718096;line-height:1.5;margin-top:5px;overflow-wrap:anywhere;max-width:250px}
+.opi-tabla tbody td .opi-bkg{font-size:12.5px;color:#472d80}
+.opi-tabla tbody td .opi-chip{font-size:10px;display:inline-flex;line-height:1.25;white-space:nowrap;font-weight:800}
+.opi-tabla tbody td .opi-chip-ok{background:#e7f8ed;color:#166534;border-color:#b5e8c8}
+.opi-tabla tbody td .opi-chip-warning{background:#fff5e7;color:#92400e;border-color:#ffe0a3}
+.opi-tabla tbody td .opi-chip-danger{background:#fff0ef;color:#b91c1c;border-color:#fecaca}
+.opi-tabla tbody td .opi-chip-neutral{background:#f4f5f8;color:#6b7280;border-color:#e5e7eb}
+.opi-status-simple{font-size:10px;font-weight:700;color:#475569;display:inline-flex;align-items:center;padding:5px 8px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc}
+.opi-modalidad{color:#6745ac;font-weight:800}
+.opi-celda-abrir{width:24px;min-width:24px!important;text-align:right;color:#7c4bbb!important}
+.opi-tabla tbody tr:hover .opi-celda-abrir{color:#3d2376!important}
+@media(max-width:700px){.opi-tabla-scroll{margin:0 -4px;border-radius:10px}.opi-tabla thead th{padding:11px}.opi-tabla tbody tr td{padding:11px}.opi-tabla{font-size:10.5px}}
+
+/* ===================================================================
+   20-nov · Vistas por servicio premium: acento por servicio, indicadores
+   con filtro, tramo completo, pasos de correos y certificados por columna.
+   =================================================================== */
+.opi--maritimo{--opi-acento:#0e7490;--opi-acento-2:#0891b2;--opi-acento-suave:#ecfeff;--opi-acento-borde:#a5f3fc}
+.opi--transporte{--opi-acento:#c2410c;--opi-acento-2:#ea580c;--opi-acento-suave:#fff7ed;--opi-acento-borde:#fed7aa}
+.opi--documental{--opi-acento:#5b21b6;--opi-acento-2:#7c3aed;--opi-acento-suave:#f5f3ff;--opi-acento-borde:#ddd6fe}
+
+.opi .opi-cabecera{align-items:flex-end;margin-bottom:16px}
+.opi-cabecera-titulo{display:flex;align-items:center;gap:15px;min-width:0}
+.opi-cabecera-icono{flex:0 0 52px;width:52px;height:52px;border-radius:15px;display:grid;place-items:center;font-size:23px;color:#fff;
+  background:linear-gradient(135deg,var(--opi-acento) 0%,var(--opi-acento-2) 100%);box-shadow:0 10px 24px -12px var(--opi-acento)}
+.opi .opi-eyebrow{color:var(--opi-acento);margin-bottom:3px}
+.opi .opi-cabecera h1{margin-bottom:3px}
+.opi .opi-sololectura{background:var(--opi-acento-suave);border-color:var(--opi-acento-borde);color:var(--opi-acento);font-weight:700}
+.opi .opi-nav a.activo{background:var(--opi-acento);color:#fff}
+
+/* Indicadores = filtros rápidos */
+.opi-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin-bottom:16px}
+.opi-kpi{display:flex;align-items:center;gap:11px;padding:12px 14px;background:#fff;border:1px solid var(--opi-linea);border-radius:13px;
+  text-decoration:none;color:var(--opi-texto);transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease;min-width:0}
+.opi-kpi:hover{border-color:var(--opi-acento-borde);box-shadow:0 6px 18px -12px rgba(23,32,57,.35);transform:translateY(-1px);color:var(--opi-texto)}
+.opi-kpi.activo{border-color:var(--opi-acento);box-shadow:0 0 0 3px var(--opi-acento-suave)}
+.opi-kpi-icono{flex:0 0 36px;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-size:16px}
+.opi-kpi-txt{display:flex;flex-direction:column;min-width:0;line-height:1.15}
+.opi-kpi-txt strong{font-size:20px;font-weight:800;letter-spacing:-.02em}
+.opi-kpi-txt small{font-size:11px;color:var(--opi-gris);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.opi-kpi--todas .opi-kpi-icono{background:var(--opi-acento-suave);color:var(--opi-acento)}
+.opi-kpi--ok .opi-kpi-icono{background:#dcfce7;color:#15803d}
+.opi-kpi--warning .opi-kpi-icono{background:#fef3c7;color:#b45309}
+.opi-kpi--danger .opi-kpi-icono{background:#fee2e2;color:#b91c1c}
+.opi-kpi--info .opi-kpi-icono{background:#dbeafe;color:#1d4ed8}
+
+/* Barra de búsqueda */
+.opi .opi-resumen{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.opi-filtro-activo{display:inline-flex;align-items:center;gap:4px;padding:4px 6px 4px 10px;border-radius:999px;background:var(--opi-acento-suave);
+  border:1px solid var(--opi-acento-borde);color:var(--opi-acento);font-size:11px;font-weight:700}
+.opi-filtro-activo a{color:inherit;display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;text-decoration:none}
+.opi-filtro-activo a:hover{background:#fff}
+.opi-buscador{position:relative;display:flex;align-items:center}
+.opi-buscador>i{position:absolute;left:12px;color:#94a3b8;font-size:13px;pointer-events:none}
+.opi .opi-buscador input{width:min(380px,70vw);height:38px;padding-left:34px;border-radius:10px;border:1px solid var(--opi-linea);font-size:12px}
+.opi .opi-buscador input:focus{outline:0;border-color:var(--opi-acento);box-shadow:0 0 0 3px var(--opi-acento-suave)}
+.opi .opi-filtro button{background:var(--opi-acento);height:38px}
+.opi .opi-filtro button:hover{filter:brightness(.92);background:var(--opi-acento)}
+.opi .opi-limpiar{color:var(--opi-acento)}
+
+/* Leyenda (Documental) */
+.opi-leyenda{display:flex;flex-wrap:wrap;gap:6px 18px;margin:-4px 0 12px;font-size:11px;color:var(--opi-gris)}
+.opi-leyenda span{display:inline-flex;align-items:center;gap:6px}
+.opi-punto{width:8px;height:8px;border-radius:50%;display:inline-block}
+.opi-punto--ok{background:#16a34a}.opi-punto--warning{background:#f59e0b}.opi-punto--danger{background:#dc2626}.opi-punto--neutral{background:#cbd5e1}
+
+/* Tabla: acento por servicio */
+.opi .opi-tabla thead{background:#f8fafc}
+.opi .opi-tabla thead th{color:#64748b}
+.opi .opi-tabla tbody tr:hover,.opi .opi-tabla tbody tr:focus-visible{background:var(--opi-acento-suave)}
+.opi .opi-tabla tbody tr{box-shadow:inset 3px 0 0 transparent}
+.opi .opi-tabla tbody tr:hover{box-shadow:inset 3px 0 0 var(--opi-acento)}
+.opi .opi-tabla tbody td a.opi-bkg{display:inline-block;font-size:12.5px;font-weight:800;color:var(--opi-acento);text-decoration:none}
+.opi .opi-tabla tbody td a.opi-bkg:hover{text-decoration:underline}
+.opi .opi-celda-abrir{color:var(--opi-acento)!important}
+.opi-tag{display:inline-block;margin-top:6px;padding:2px 7px;border-radius:5px;background:#f1f5f9;color:#475569;font-size:9.5px;font-weight:700;letter-spacing:.02em;white-space:nowrap}
+.opi-vacio-txt{font-size:11px;color:#94a3b8;font-style:italic}
+
+/* Marítimo */
+.opi-ruta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:800;color:#243048;font-size:11.5px}
+.opi-ruta i{color:var(--opi-acento);font-size:12px}
+.opi-cuenta{display:inline-block;margin-top:5px;padding:2px 8px;border-radius:999px;font-size:9.5px;font-weight:800;white-space:nowrap}
+.opi-cuenta--danger{background:#fee2e2;color:#b91c1c}.opi-cuenta--warning{background:#fef3c7;color:#92400e}
+.opi-cuenta--info{background:#e0f2fe;color:#075985}.opi-cuenta--ok{background:#dcfce7;color:#166534}.opi-cuenta--neutral{background:#f1f5f9;color:#64748b}
+
+/* Transporte: tramo vertical y pasos de correo */
+.opi-tramo{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;position:relative;min-width:170px}
+.opi-tramo li{display:flex;align-items:flex-start;gap:8px;position:relative}
+.opi-tramo li:not(:last-child)::after{content:"";position:absolute;left:9px;top:20px;bottom:-6px;width:2px;background:var(--opi-acento-borde)}
+.opi-tramo li>i{flex:0 0 20px;width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font-size:10.5px;
+  background:var(--opi-acento-suave);color:var(--opi-acento);border:1px solid var(--opi-acento-borde)}
+.opi-tramo li span{display:flex;flex-direction:column;font-size:11px;font-weight:700;color:#243048;line-height:1.25;min-width:0;overflow-wrap:anywhere}
+.opi-tramo li em{font-style:normal;font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
+.opi-pasos{list-style:none;margin:0;padding:0;display:flex;gap:0;min-width:250px}
+.opi-pasos li{flex:1 1 0;display:flex;flex-direction:column;align-items:center;text-align:center;position:relative;min-width:0}
+.opi-pasos li:not(:last-child)::after{content:"";position:absolute;top:11px;left:calc(50% + 13px);right:calc(-50% + 13px);height:2px;background:#e2e8f0}
+.opi-pasos li.hecho:not(:last-child)::after{background:#86efac}
+.opi-paso-marca{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;background:#f1f5f9;color:#94a3b8;border:2px solid #e2e8f0}
+.opi-pasos li.hecho .opi-paso-marca{background:#16a34a;color:#fff;border-color:#16a34a}
+.opi-paso-txt{display:flex;flex-direction:column;margin-top:5px;font-size:10.5px;font-weight:800;color:#334155;line-height:1.2}
+.opi-paso-txt small{font-size:9.5px!important;font-weight:600;color:#94a3b8!important;margin-top:2px!important}
+.opi-pasos li.hecho .opi-paso-txt small{color:#15803d!important}
+
+/* Documental: certificados por columna */
+.opi-th-cert{text-align:center}
+.opi-td-cert{text-align:center;min-width:104px!important}
+.opi-cert{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:999px;font-size:10px;font-weight:800;white-space:nowrap;border:1px solid}
+.opi-cert i{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.opi-cert--ok{background:#ecfdf3;color:#15803d;border-color:#bbf7d0}
+.opi-cert--warning{background:#fffbeb;color:#b45309;border-color:#fde68a}
+.opi-cert--danger{background:#fff1f2;color:#b91c1c;border-color:#fecdd3}
+.opi-cert--neutral{background:#f8fafc;color:#64748b;border-color:#e2e8f0}
+.opi-na{color:#cbd5e1;font-weight:800;font-size:14px}
+.opi .opi-td-cert small{max-width:none;text-align:center}
+.opi .opi-modalidad{display:inline-block;padding:3px 8px;border-radius:6px;font-size:10px;font-weight:800}
+.opi-modalidad--serna{background:#e0f2fe;color:#075985}
+.opi-modalidad--sag{background:#dcfce7;color:#166534}
+.opi-modalidad--ninguna{background:#f1f5f9;color:#64748b}
+.opi .opi-tabla-documental{min-width:1420px}
+.opi .opi-tabla-transporte{min-width:1320px}
+.opi .opi-tabla-maritimo{min-width:1260px}
+
+@media(max-width:650px){
+  .opi-cabecera-icono{flex-basis:44px;width:44px;height:44px;font-size:19px;border-radius:12px}
+  .opi-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .opi .opi-buscador,.opi .opi-buscador input{width:100%}
+  .opi .opi-buscador{flex:1}
+}
+
+/* =====================================================================
+   20-nov (2) · Misma estética del Main Board: el contenedor, la navegación,
+   el panel de búsqueda y la tabla usan las clases de operaciones-index*.css
+   (container-fluid, workspace-nav, filter-panel, table-container, table-exec).
+   Aquí solo se ajusta lo propio de cada vista.
+   ===================================================================== */
+.opi.container-fluid{max-width:none;margin:0;color:var(--txt-main)}
+.opi .opi-titulo-mb{font-size:24px;font-weight:900;color:var(--txt-main);margin:0;letter-spacing:-.5px}
+.opi .opi-titulo-sub{font-size:13px;font-weight:800;letter-spacing:.4px;color:var(--txt-muted)}
+.opi .opi-servicio-pill{display:inline-flex;align-items:center;gap:5px;margin-right:6px;padding:2px 9px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--opi-acento);background:var(--opi-acento-suave);border:1px solid var(--opi-acento-borde)}
+.opi .opi-sololectura{border-radius:8px;font-size:11px;padding:8px 12px}
+/* Indicadores: tarjetas con el mismo marco que el panel de filtros del Main Board */
+.opi .opi-kpis{margin-bottom:16px}
+.opi .opi-kpi{border-color:var(--opidx-line);border-radius:14px;box-shadow:var(--opidx-shadow)}
+.opi .opi-kpi:hover{border-color:var(--opidx-brand);transform:translateY(-1px)}
+.opi .opi-kpi.activo{border-color:var(--opi-acento);box-shadow:0 0 0 3px var(--opi-acento-suave),var(--opidx-shadow)}
+/* Panel de búsqueda */
+.opi .filter-panel .search-wrapper{max-width:560px}
+.opi .filter-panel .quick-filters{gap:10px}
+.opi .opi-resumen{font-size:12px;color:var(--txt-muted);white-space:nowrap}
+.opi .opi-resumen strong{font-size:16px;color:var(--txt-main);margin-right:3px}
+.opi .opi-limpiar-btn{display:inline-grid;place-items:center;width:32px;height:32px;border:1px solid var(--border-soft);border-radius:8px;background:#fff;text-decoration:none}
+.opi .opi-limpiar-btn:hover{background:var(--opidx-tint)}
+/* Tabla: table-exec del Main Board con anchos propios por vista */
+.opi .table-exec.opi-tabla{min-width:1180px;font-size:11px;color:#334155}
+.opi .table-exec.opi-tabla-transporte{min-width:1320px}
+.opi .table-exec.opi-tabla-maritimo{min-width:1260px}
+.opi .table-exec.opi-tabla-documental{min-width:1420px}
+.opi .table-exec td{vertical-align:middle}
+.opi .table-exec tbody tr:nth-child(even) td{background:transparent}
+.opi .table-exec tbody tr.row-main td:first-child{background:#fff}
+.opi .table-exec tbody tr.row-main:hover td{background:#f8fafc}
+.opi .table-exec tbody tr.row-main:hover td:first-child{background:#f8fafc;box-shadow:inset 3px 0 0 var(--opi-acento)}
+.opi .table-exec tbody tr{box-shadow:none!important}
+.opi .table-exec td strong{display:block;font-size:12px;font-weight:800;line-height:1.35;color:var(--txt-main);overflow-wrap:anywhere}
+.opi .table-exec td small{display:block;font-size:10.5px;font-weight:600;color:var(--txt-muted);line-height:1.45;margin-top:4px;overflow-wrap:anywhere;max-width:260px}
+.opi .table-exec td a.opi-bkg.booking-txt{display:inline-block;font-size:13px;font-weight:900;letter-spacing:-.3px;color:var(--atilson-dark);text-decoration:none;text-transform:uppercase}
+.opi .table-exec td a.opi-bkg.booking-txt:hover{color:var(--opidx-brand);text-decoration:underline}
+.opi .table-exec .opi-celda-abrir{color:var(--txt-muted)!important;text-align:right}
+.opi .table-exec tr:hover .opi-celda-abrir{color:var(--opidx-brand)!important}
+.opi .table-exec .opi-th-cert,.opi .table-exec .opi-td-cert{text-align:center}
+.opi .opi-tag{background:var(--bg-soft);border:1px solid var(--border-soft);color:var(--txt-muted)}
+.opi .opi-vacio.table-container{padding:60px 15px}
+.opi .opi-paginacion a{border-color:var(--border-soft);color:var(--txt-main);background:#fff}
+.opi .opi-paginacion a:hover{background:var(--opidx-tint);color:var(--opidx-brand)}
+@media(max-width:900px){.opi .filter-panel{flex-direction:column;align-items:stretch;gap:10px}.opi .filter-panel .quick-filters{border-left:0;padding-left:0}}
+
+/* =====================================================================
+   1-dic · Notas de Documental: tarjeta, icono por booking y panel.
+   ===================================================================== */
+.opi-kpi--notas .opi-kpi-icono{background:#fef3c7;color:#a16207}
+.opi-kpi--notas{position:relative}
+.opi-kpi-ir{margin-left:auto;font-size:18px;color:#8b7bab}
+.opi .opi-nota-btn{display:inline-flex;align-items:center;gap:4px;margin-left:7px;padding:2px 7px;vertical-align:middle;border:1px solid #e2e8f0;border-radius:7px;background:#fff;color:#7b8799;font-size:11px;font-weight:800;line-height:1.5;white-space:nowrap}
+.opi .opi-nota-btn.con-notas{border-color:#f3d58a;background:#fffbeb;color:#92600a}
+.opi .opi-nota-btn:hover,.opi .opi-nota-btn:focus-visible{border-color:var(--opi-acento);color:var(--opi-acento);outline:0}
+.opi-nota{position:relative;padding:8px 11px;border:1px solid #f1e3b0;border-left-width:4px;border-radius:9px;background:#fffdf4;text-align:left;color:#2f3647}
+.opi-nota--amarillo{border-color:#f3dd94;background:#fffbea}
+.opi-nota--azul{border-color:#b9d7f5;background:#f2f8ff}
+.opi-nota--verde{border-color:#bfe5c8;background:#f1fbf4}
+.opi-nota--rosa{border-color:#f4c4d6;background:#fff4f8}
+.opi-nota--lila{border-color:#d7caf0;background:#f8f5ff}
+.opi-nota b{display:block;font-size:12px;font-weight:800;margin-bottom:2px}
+.opi-nota p{margin:0;font-size:12px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+.opi-nota small{display:block;margin-top:6px;font-size:10.5px;color:#6b7488}
+.opi-nota__marcas{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:4px}
+.opi-nota__marcas:empty{display:none}
+.opi-nota__marca{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;background:rgba(71,85,105,.09);color:#475569;font-size:10px;font-weight:800}
+.opi-nota__marca.is-fijada{background:#fde68a;color:#854d0e}
+.opi-notas-modal .modal-title{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:800}
+.opi-notas-modal .modal-body{display:flex;flex-direction:column;gap:9px}
+.opi-notas-modal .modal-footer{justify-content:flex-start;gap:16px}
+.opi-notas-sub{margin:6px 0 0;font-size:11px;font-weight:800;text-transform:uppercase;color:#6b7488}
+.opi-notas-vacio{margin:0;padding:18px 0;text-align:center;font-size:12.5px;color:#6b7488}
+.opi-nota-abrir{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:#5b21b6;text-decoration:none;white-space:nowrap}
+.opi-nota-abrir:hover{text-decoration:underline}
+.opi .opi-volver{display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border:1px solid var(--opi-acento-borde);border-radius:8px;background:var(--opi-acento-suave);color:var(--opi-acento);font-size:11.5px;font-weight:800;text-decoration:none}
+/* Panel de notas: compacto, para ver muchas notas hacia abajo. */
+.opi.opi-notas .workspace-nav{margin-bottom:12px}
+.opi.opi-notas .opi-kpis{margin-bottom:10px}
+.opi.opi-notas .opi-kpi{padding:7px 12px}
+.opi.opi-notas .opi-kpi-icono{flex-basis:30px;width:30px;height:30px;font-size:14px}
+.opi.opi-notas .opi-kpi-txt{flex-direction:row;align-items:baseline;gap:7px}
+.opi.opi-notas .opi-kpi-txt strong{font-size:17px}
+.opi .filter-panel.opi-notas-filtros{flex-direction:column;align-items:stretch;gap:8px;padding:10px 14px;margin-bottom:10px}
+.opi-notas-barra{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.opi .opi-notas-filtros .search-wrapper{flex:1 1 280px;max-width:none}
+.opi .opi-notas-filtros .search-input{height:34px}
+.opi-notas-selectores{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:10px;align-items:end}
+.opi-notas-selectores label{display:flex;flex-direction:column;gap:2px;min-width:0;margin:0}
+.opi-notas-selectores label>span{font-size:9.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#6b7488}
+.opi-notas-selectores select,.opi-notas-selectores input{width:100%;height:32px;min-width:0;padding:0 9px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;color:#243048;font-size:12px;font-weight:600}
+.opi-notas-buscar{height:32px;padding:0 14px;border:0;border-radius:8px;background:#5b21b6;color:#fff;font-size:12px;font-weight:800}
+.opi .table-exec.opi-tabla-notas{min-width:900px;table-layout:fixed}
+.opi-tabla-notas th:nth-child(1){width:142px}
+.opi-tabla-notas th:nth-child(2){width:210px}
+.opi-tabla-notas th:nth-child(3){width:180px}
+.opi-tabla-notas th:nth-child(5){width:84px}
+.opi .opi-tabla.opi-tabla-notas thead th{padding-top:9px;padding-bottom:9px}
+.opi .table-exec.opi-tabla-notas tbody tr td{padding-top:5px;padding-bottom:5px;vertical-align:middle;height:auto}
+.opi .opi-tabla-notas tbody tr{cursor:default}
+.opi .opi-tabla-notas td strong{font-size:11.5px;line-height:1.3}
+.opi .opi-tabla-notas td.opi-nota-fecha strong{white-space:nowrap}
+.opi .opi-tabla-notas td small{max-width:none;margin-top:1px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.opi-nota-linea{display:flex;align-items:center;gap:6px;min-width:0}
+.opi .table-exec.opi-tabla-notas td a.opi-bkg.booking-txt{font-size:12.5px;line-height:1.3}
+.opi .opi-tabla-notas .opi-nota-linea .opi-tag{margin:0;white-space:nowrap}
+.opi .opi-tabla-notas .opi-nota-doc .opi-cert{margin-top:2px;padding-top:0;padding-bottom:0;font-size:10px;line-height:17px}
+.opi .opi-tabla-notas .opi-nota--fila{display:flex;align-items:flex-end;gap:8px;padding:4px 10px;border-radius:7px}
+.opi-nota--fila p{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.45;white-space:normal}
+.opi .opi-tabla-notas .opi-nota--fila p b{display:inline;margin:0}
+.opi-nota--fila .opi-nota__marca{margin-right:6px;padding:0 6px;line-height:16px;vertical-align:1px}
+.opi-nota--fila .opi-nota__texto{white-space:normal}
+.opi-nota--fila.is-abierta p{display:block;overflow:visible}
+.opi-nota--fila.is-abierta .opi-nota__texto{white-space:pre-line}
+.opi-nota__mas{flex:none;padding:0;border:0;background:none;color:#5b21b6;font-size:11px;font-weight:800;line-height:17px;white-space:nowrap}
+.opi-nota__mas[hidden]{display:none}
+.opi .opi-tabla-notas tr.is-archivada .opi-nota{opacity:.72}
+@media(max-width:1280px){
+  .opi-tabla-notas th:nth-child(1){width:140px}
+  .opi-tabla-notas th:nth-child(2){width:164px}
+  .opi-tabla-notas th:nth-child(3){width:132px}
+  .opi-tabla-notas th:nth-child(5){width:74px}
+  .opi .opi-tabla.opi-tabla-notas thead th{white-space:normal}
+}
+/* En el celular cada nota es una ficha: sin desplazamiento horizontal. */
+@media(max-width:700px){
+  .opi .table-exec.opi-tabla-notas{min-width:0;table-layout:auto}
+  .opi .opi-tabla-notas thead{display:none}
+  .opi .opi-tabla-notas,.opi .opi-tabla-notas tbody,.opi .opi-tabla-notas tr,.opi .opi-tabla-notas td{display:block;width:100%}
+  .opi .opi-tabla-notas tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;padding:8px 12px;border-bottom:1px solid var(--border-soft)}
+  .opi .table-exec.opi-tabla-notas tbody tr td{position:static;width:auto;min-width:0;padding:2px 0;border:0;background:transparent;box-shadow:none;text-align:left}
+  .opi .table-exec.opi-tabla-notas tbody tr.row-main td:first-child,
+  .opi .table-exec.opi-tabla-notas tbody tr.row-main:hover td:first-child{background:transparent;box-shadow:none}
+  .opi .table-exec.opi-tabla-notas tbody tr td.opi-nota-fecha{grid-area:1/1;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px}
+  .opi .table-exec.opi-tabla-notas tbody tr td.opi-celda-abrir{grid-area:1/2;text-align:right}
+  .opi .table-exec.opi-tabla-notas tbody tr td:not(.opi-nota-fecha):not(.opi-celda-abrir){grid-column:1/-1}
+  .opi .table-exec.opi-tabla-notas tbody tr td.opi-nota-doc{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .opi .opi-tabla-notas .opi-nota-doc .opi-cert{margin:0}
+}

@@ -1,0 +1,30 @@
+﻿@model AtilsonCargoSpa.Helpers.CentrosDetalle.Centro
+@* Encabezado y menú lateral de un centro (Marítimo / Transporte). Ver detalle-hub.js. *@
+<header class="dt-hub__cab">
+    <span class="dt-hub__icono"><i class="bi @Model.Icono" aria-hidden="true"></i></span>
+    <div class="dt-hub__nombre">
+        <h2>@Model.Titulo</h2>
+        <p>@Model.Subtitulo</p>
+    </div>
+    <div class="dt-hub__avance" role="img" aria-label="@Model.Listos.Count de @Model.Total puntos listos">
+        <span><strong>@Model.Listos.Count de @Model.Total</strong> listos</span>
+        <span class="dt-hub__barra"><span style="width:@((Model.Total == 0 ? 0 : Model.Listos.Count * 100 / Model.Total))%"></span></span>
+    </div>
+</header>
+<nav class="dt-hub__menu" aria-label="Secciones de @Model.Titulo">
+    @foreach (var grupo in Model.Secciones.GroupBy(s => s.Grupo))
+    {
+        <span class="dt-hub__grupo">@grupo.Key</span>
+        foreach (var s in grupo)
+        {
+            <button type="button" class="dt-hub__btn" data-hub-ir="@s.Clave" data-hub-nombre="@s.Nombre" data-hub-icono="@s.Icono">
+                <span class="dt-hub__punto is-@s.Clase" aria-hidden="true"></span>
+                <span class="dt-hub__txt"><span class="dt-hub__seccion">@s.Nombre</span><small class="is-@s.Clase">@s.Estado</small></span>
+                <i class="bi bi-chevron-right dt-hub__ir" aria-hidden="true"></i>
+            </button>
+        }
+    }
+    <div class="dt-hub__leyenda" aria-hidden="true">
+        <span><i class="is-ok"></i>Listo</span><span><i class="is-warning"></i>Por confirmar / enviar</span><span><i class="is-danger"></i>Falta</span>
+    </div>
+</nav>

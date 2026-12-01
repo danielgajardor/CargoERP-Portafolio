@@ -29,6 +29,9 @@ namespace AtilsonCargoSpa.Services
             public string? StackingInicioReefer { get; set; }
             public string? StackingFinReefer { get; set; }
             public bool TraeStacking { get; set; }
+            // 17-nov: Late y Extra Late de la nave (informativos, yyyy-MM-ddTHH:mm).
+            public string? FechaLate { get; set; }
+            public string? FechaExtraLate { get; set; }
             public string? Transbordo { get; set; }
             public string? Observaciones { get; set; }
         }
@@ -102,6 +105,8 @@ namespace AtilsonCargoSpa.Services
                 it.IdNaviera, Nave = it.NaveViaje, it.IdPuertoOrigen, it.IdPuertoDestino,
                 Etd = FechaHoraTexto(it.Etd, it.HoraEtd), Eta = FechaHoraTexto(it.Eta, it.HoraEta),
                 Corte = it.CorteDocumental?.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture),
+                Late = it.FechaLate?.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture),
+                ExtraLate = it.FechaExtraLate?.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture),
                 it.Transbordo, it.Observaciones
             };
             var fechasAntes = nueva ? FechasNave.FotoSalida.Vacia : FechasNave.De(it);
@@ -115,12 +120,14 @@ namespace AtilsonCargoSpa.Services
             it.HoraEtd = horaEtd;
             it.HoraEta = horaEta;
             it.CorteDocumental = LeerFechaHora(r.CorteDocumental);
+            it.FechaLate = LeerFechaHora(r.FechaLate);
+            it.FechaExtraLate = LeerFechaHora(r.FechaExtraLate);
             if (r.TraeStacking)
             {
-                it.StackingInicioDry = LeerFechaHora(r.StackingInicioDry);
-                it.StackingFinDry = LeerFechaHora(r.StackingFinDry);
-                it.StackingInicioReefer = LeerFechaHora(r.StackingInicioReefer);
-                it.StackingFinReefer = LeerFechaHora(r.StackingFinReefer);
+                // 17-nov: un solo stacking por salida (llega en los campos «Dry»; si una pantalla
+                // antigua manda solo Reefer, se toma ese). Queda igual para Dry y Reefer.
+                it.StackingInicio = LeerFechaHora(r.StackingInicioDry) ?? LeerFechaHora(r.StackingInicioReefer);
+                it.StackingFin = LeerFechaHora(r.StackingFinDry) ?? LeerFechaHora(r.StackingFinReefer);
             }
             it.Transbordo = string.IsNullOrWhiteSpace(r.Transbordo) ? null : r.Transbordo.Trim().ToUpper();
             it.Observaciones = string.IsNullOrWhiteSpace(r.Observaciones) ? null : r.Observaciones.Trim();
@@ -168,11 +175,11 @@ namespace AtilsonCargoSpa.Services
                 cambios.Comparar("ETD", antes.Etd, FechaHoraTexto(it.Etd, it.HoraEtd));
                 cambios.Comparar("ETA", antes.Eta, FechaHoraTexto(it.Eta, it.HoraEta));
                 cambios.Comparar("Corte documental", antes.Corte, it.CorteDocumental?.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture));
+                cambios.Comparar("Late", antes.Late, it.FechaLate?.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture));
+                cambios.Comparar("Extra Late", antes.ExtraLate, it.FechaExtraLate?.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture));
                 string? Tx(DateTime? d) => d?.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture);
-                cambios.Comparar("Stacking Dry apertura", Tx(fechasAntes.IniDry), Tx(it.StackingInicioDry));
-                cambios.Comparar("Stacking Dry cierre", Tx(fechasAntes.FinDry), Tx(it.StackingFinDry));
-                cambios.Comparar("Stacking Reefer apertura", Tx(fechasAntes.IniRf), Tx(it.StackingInicioReefer));
-                cambios.Comparar("Stacking Reefer cierre", Tx(fechasAntes.FinRf), Tx(it.StackingFinReefer));
+                cambios.Comparar("Stacking apertura", Tx(fechasAntes.IniDry), Tx(it.StackingInicio));
+                cambios.Comparar("Stacking cierre", Tx(fechasAntes.FinDry), Tx(it.StackingFin));
                 cambios.Comparar("Transbordo", antes.Transbordo, it.Transbordo);
                 cambios.Comparar("Observaciones", antes.Observaciones, it.Observaciones);
                 if (cambios.Hay)

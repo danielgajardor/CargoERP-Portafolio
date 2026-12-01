@@ -23,6 +23,8 @@ namespace AtilsonCargoSpa.Services
             public bool Ok { get; init; }
             public string? Mensaje { get; init; }
             public List<string> Repetidos { get; init; } = new();
+            /// <summary>16-nov: los repetidos son del N° de factura de la línea (no del respaldo de origen).</summary>
+            public bool FacturaRepetida { get; init; }
             public TransaccionesFinanciera? Linea { get; init; }
             public static Resultado Error(string m) => new() { Ok = false, Mensaje = m };
         }
@@ -95,6 +97,24 @@ namespace AtilsonCargoSpa.Services
                 FechaModificacion = ahora,
                 UsuarioModificador = usuario ?? "Finanzas"
             };
+            // 16-nov: el N° de factura del concepto pasa por la revisión de facturas repetidas
+            // (mismo booking y concepto, otro cliente, o el mismo N° en otro booking del proveedor).
+            if (!string.IsNullOrWhiteSpace(linea.NumeroDocumento))
+            {
+                var bloqueos = new List<string>();
+                var avisos = new List<string>();
+                foreach (var doc in linea.NumeroDocumento.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    var rev = await FacturasDuplicadas.RevisarAsync(db, new[] { linea }, doc);
+                    bloqueos.AddRange(rev.Bloqueos.Select(b => $"{doc}: {b}"));
+                    avisos.AddRange(rev.Avisos.Select(a => $"{doc}: {a}"));
+                }
+                if (bloqueos.Count > 0)
+                    return Resultado.Error("Ese N° de documento ya está registrado: " + string.Join(" · ", bloqueos.Distinct().Take(4)));
+                if (avisos.Count > 0 && !confirmarRespaldoRepetido)
+                    return new Resultado { Ok = false, Mensaje = "El N° de documento ya está registrado en otra línea.", Repetidos = avisos.Distinct().Take(8).ToList(), FacturaRepetida = true };
+            }
+
             db.TransaccionesFinancieras.Add(linea);
             return new Resultado { Ok = true, Linea = linea };
         }

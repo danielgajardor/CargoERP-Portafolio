@@ -190,7 +190,7 @@
                 </div>
                 <div>
                     <h5 class="footer-title">Contacto</h5>
-                    <p class="footer-link mb-1"><i class="bi bi-geo-alt footer-icon"></i> Av. Demo 1234 Of. 101, Valparaíso</p>
+                    <p class="footer-link mb-1"><i class="bi bi-geo-alt footer-icon"></i> A Prat 814 Of. 503, Valparaíso</p>
                     <a href="mailto:@Sitio.CorreoContacto" class="footer-link mb-1"><i class="bi bi-envelope footer-icon"></i> @Sitio.CorreoContacto</a>
                     @if (Sitio.Telefono != null)
                     {
@@ -253,6 +253,16 @@
             <span class="flot-tip">¿Te ayudo? Pregúntame</span>
         </button>
     </div>
+
+    @if (Context.Items.ContainsKey(AtilsonCargoSpa.Helpers.SitioPublicoAcceso.ClaveVistaPrevia))
+    {
+        @* 16-nov: sitio oculto al público (SitioWeb:Visible = false); el equipo con sesión lo ve como vista previa. *@
+        <div id="sitioVistaPrevia" role="status" style="position:fixed;left:16px;bottom:16px;z-index:2000;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 32px);padding:9px 14px;border-radius:999px;background:#1f1633;color:#fff;font:600 12.5px/1.3 system-ui,-apple-system,'Segoe UI',sans-serif;box-shadow:0 10px 28px rgba(31,22,51,.35);">
+            <i class="bi bi-eye-slash-fill" style="color:#c4b5fd;"></i>
+            <span>Vista previa del equipo · el sitio web está oculto al público</span>
+            <a href="/App/Dashboard" style="color:#c4b5fd;font-weight:800;text-decoration:none;margin-left:4px;white-space:nowrap;">Ir al sistema →</a>
+        </div>
+    }
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/publico.js" asp-append-version="true"></script>

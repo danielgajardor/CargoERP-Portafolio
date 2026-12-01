@@ -11,8 +11,11 @@
 <link rel="stylesheet" href="~/css/detalle-premium.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/documental-panel.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/emision-bl.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/detalle-corporativo.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/documental-experience.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/detalle-hub.css" asp-append-version="true" />
 
-<div class="container-fluid py-4 dt-premium" style="max-width: 1500px;" data-op-id="@Model.Op.Id">
+<div class="container-fluid py-4 dt-premium dt-corporate" data-op-id="@Model.Op.Id">
 
     <!-- Datos ocultos requeridos por abrirGeneradorCorreos() (función genérica reusada del modal) -->
     <div class="atilson-banner d-none">
@@ -28,6 +31,7 @@
          data-id="@Model.Op.Id"
          data-booking="@Model.Op.NumeroBooking"
          data-correo-cliente="@(Model.Op.IdClienteNavigation?.Correo ?? "")"
+         data-numero-booking="@(Model.Op.NumeroBooking ?? "")"
          data-numero-contenedor="@(Model.Op.NumeroContenedor ?? "")"
          data-numero-sello="@(Model.Op.NumeroSello ?? "")"
          data-aplica-sernapesca="@(Model.Op.OperacionesDocumentales.FirstOrDefault(x => x.IdUnidadTecnica == null)?.AplicaSernapesca == true ? "true" : "false")"
@@ -79,16 +83,13 @@
         int pctTerHead = (int)Math.Round(pctsTerHead.Average());
         bool completeTerHead = pctTerHead >= 100;
 
-        int docTotalHead = 2; int docHechosHead = 0;
-        if (dHead != null)
-        {
-            if (dHead.IdAgenciaAduana.HasValue) docHechosHead++;
-            if (!string.IsNullOrWhiteSpace(dHead.DusDin) || !string.IsNullOrWhiteSpace(dHead.Din)) docHechosHead++;
-            if (dHead.AplicaSag == true) { docTotalHead++; if (!string.IsNullOrWhiteSpace(dHead.CertFitosanitario)) docHechosHead++; }
-            if (dHead.AplicaSernapesca == true) { docTotalHead++; if (!string.IsNullOrWhiteSpace(dHead.CertSanitario)) docHechosHead++; }
-        }
-        int pctDocHead = (int)Math.Round(docHechosHead * 100.0 / docTotalHead);
-        bool completeDocHead = pctDocHead >= 100;
+        // 20-nov: el avance documental usa los mismos estados que la lista de certificados (verde = 1,
+        // naranja = ½, rojo = 0): DUS/DIN, Origen (exportación), Fito (SAG), Sanitario y Captura (Sernapesca).
+        // Antes bastaba escribir el número del certificado, aunque estuviera rechazado o sin respaldo.
+        bool esImpoHead = new[] { 8, 9, 10, 11, 12, 13, 14 }.Contains(opHead.IdTipoServicio ?? 0);
+        var avanceDocHead = AtilsonCargoSpa.Helpers.AvanceOperacionHelper.Documental(opHead, esImpoHead);
+        int pctDocHead = avanceDocHead.Pct;
+        bool completeDocHead = avanceDocHead.Completo;
 
         bool clienteGestionaDirectoHead = opHead.GestionaGate == "Cliente gestiona directo";
         int gateTotalHead = clienteGestionaDirectoHead ? 2 : 3;
@@ -109,7 +110,10 @@
         ViewData["DtPctGate"] = pctGateHead;
     }
 
-    <partial name="_DetalleHero" model="Model" />
+    <div id="dt-hero-vivo">
+        <partial name="_DetalleHero" model="Model" />
+        <partial name="_DetalleAsistente" model="Model" />
+    </div>
 
     <ul class="nav modern-tabs" id="detalleTabs" role="tablist">
         @if (Model.ReqMaritimo)
@@ -123,6 +127,10 @@
         @if (Model.ReqDocumental)
         {
             <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#det-documental" type="button"><span class="tab-progress-ring" id="ring-doc-@opHead.Id" style="--pct:@pctDocHead;" data-complete="@(completeDocHead ? "true" : "false")"></span><i class="bi bi-file-earmark-check me-1"></i> Documental</button></li>
+        }
+        @if (Model.ReqMaritimo || Model.ReqDocumental)
+        {
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#det-matriz-bl" type="button"><i class="bi bi-file-earmark-richtext me-1"></i> Matriz / B/L</button></li>
         }
         <li class="nav-item"><button class="nav-link @(!Model.ReqMaritimo ? "active" : "")" data-bs-toggle="tab" data-bs-target="#det-gate" type="button"><span class="tab-progress-ring" id="ring-gate-@opHead.Id" style="--pct:@pctGateHead;" data-complete="@(completeGateHead ? "true" : "false")"></span><i class="bi bi-box-arrow-right me-1"></i> Gate Out / In</button></li>
         <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#det-almacenamiento" type="button"><span class="tab-progress-ring" id="ring-almacen-@opHead.Id" style="--pct:@pctAlmacenHead;" data-complete="@(completeAlmacenHead ? "true" : "false")"></span><i class="bi bi-boxes me-1"></i> Almacenamiento</button></li>
@@ -140,8 +148,9 @@
             var t = op.OperacionesTerrestres.FirstOrDefault(x => x.IdUnidadTecnica == null);
             var estRespMar = Model.ObtenerEstadoConcepto(op, "Flete Marítimo");
             var tiposBlSeleccionados = (op.TipoEmisionBl ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
-            bool matrizOk = op.OperacionesDocumentales.FirstOrDefault()?.MatrizPresentada == true;
-            var d = op.OperacionesDocumentales.FirstOrDefault();
+            // 20-nov: la ficha principal (sin contenedor), la misma donde guarda «Guardar Matriz y B/L».
+            var d = op.OperacionesDocumentales.FirstOrDefault(x => x.IdUnidadTecnica == null) ?? op.OperacionesDocumentales.OrderBy(x => x.Id).FirstOrDefault();
+            bool matrizOk = d?.MatrizPresentada == true;
             string estDoc = d?.EstadoDocumental ?? "";
             bool solNaviera = d?.MatrizPresentada == true;
             bool blAprobado = estDoc == "B/L APROBADO" || d?.MatrizPresentada == true;
@@ -161,16 +170,32 @@
             matrizBlCompleto = matrizBlCompleto && emisionCompletaDet;
             string resumenEmisionDet = AtilsonCargoSpa.Helpers.EmisionBlHelper.Resumen(op);
 
+            // Mensaje exclusivamente visual: indicar lo que falta realmente, sin
+            // cambiar reglas de validación ni estados de operación/documental.
+            var faltantesMatrizBlDet = new List<string>();
+            if (!matrizOk) faltantesMatrizBlDet.Add("confirmar matriz");
+            if (string.IsNullOrWhiteSpace(d?.NumeroBL)) faltantesMatrizBlDet.Add("registrar N° de B/L");
+            if (tipoEmisionDet == null)
+                faltantesMatrizBlDet.Add("seleccionar tipo de emisión");
+            else if (esOriginalesDet && string.IsNullOrWhiteSpace(op.UbicacionOriginalesDestino))
+                faltantesMatrizBlDet.Add("definir lugar de emisión");
+            string mensajePendienteMatrizBlDet = "Pendiente: " + string.Join(" · ", faltantesMatrizBlDet);
+
             <div class="tab-pane fade show active" id="det-maritimo" role="tabpanel">
+                @* 30-nov: Marítimo con la misma navegación que el Centro documental. *@
+                @{ var centroMar = AtilsonCargoSpa.Helpers.CentrosDetalle.Maritimo(op, estRespMar.PendienteTarifa, DateTime.Now); }
+                <div class="dt-hub" data-hub="@centroMar.Id">
+                <partial name="_CentroMenu" model="centroMar" />
+                <div class="dt-hub__contenido">
                 <form method="post" asp-page-handler="QuickEditMaritimo" id="form-maritimo">
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="IdOperacion" value="@op.Id" />
 
-                    <div class="form-section" id="mar-form-@op.Id" data-tarifa-pendiente="@(estRespMar.PendienteTarifa ? "true" : "false")"
+                    <div class="form-section" data-hub-sec="itinerario fechas condiciones roleo" id="mar-form-@op.Id" data-tarifa-pendiente="@(estRespMar.PendienteTarifa ? "true" : "false")"
                          data-resumen-panel="mar-resumen-@op.Id" data-core-panel="mar-form-core-@op.Id" data-resumen-completo="@(completeMarHead ? "true" : "false")">
-                        <div class="section-title-sm">
+                        <div class="section-title-sm" data-hub-sec="itinerario fechas condiciones">
                             <span>
-                                <i class="bi bi-water me-1"></i> Servicio Marítimo
+                                <i class="bi bi-water me-1" data-hub-titulo-icono></i> <span data-hub-titulo>Servicio Marítimo</span>
                                 @if (estRespMar.PendienteTarifa)
                                 {
                                     <i class="bi bi-exclamation-octagon dt-tarifa-ico" data-tarifa-detalle="Flete Marítimo" title="Pendiente de asignación de tarifa. Falta que Comercial agregue el valor de Flete Marítimo en Acuerdos Operativos. Puedes seguir editando esta pestaña mientras tanto."></i>
@@ -196,7 +221,7 @@
                             }
                         }
                         <div class="op-resumen @(completeMarHead ? "" : "d-none")" id="mar-resumen-@op.Id">
-                            <div class="op-hero">
+                            <div class="op-hero" data-hub-sec="itinerario">
                                 <div class="op-hero-main">
                                     <span class="op-hero-icon @(string.IsNullOrEmpty(navieraInicialesMar) ? "" : "op-hero-icon--mono")"
                                           style="@(string.IsNullOrWhiteSpace(navieraColorMar) ? "" : $"background:{navieraColorMar}1a; color:{navieraColorMar};")">
@@ -215,13 +240,23 @@
                                     </div>
                                 </div>
                                 <div class="op-chips">
-                                    @if (!string.IsNullOrWhiteSpace(op.TipoTarifaMaritima))
+                                    @* Una sola etiqueta: tipo de tarifa + propietario, sin repetir «Contrato». *@
+                                    @if (!string.IsNullOrWhiteSpace(op.TipoTarifaMaritima) || !string.IsNullOrWhiteSpace(op.PropietarioContrato))
                                     {
-                                        <span class="op-chip">@(op.TipoTarifaMaritima == "SPOT" ? "Spot" : "Contrato")</span>
-                                    }
-                                    @if (!string.IsNullOrWhiteSpace(op.PropietarioContrato))
-                                    {
-                                        <span class="op-chip" title="Propietario de Contrato">Contrato: @op.PropietarioContratoTexto</span>
+                                        <span class="op-chip" title="Tipo de tarifa y propietario del contrato">
+                                            @if (!string.IsNullOrWhiteSpace(op.TipoTarifaMaritima))
+                                            {
+                                                <text>@(op.TipoTarifaMaritima == "SPOT" ? "Spot" : "Contrato")</text>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(op.PropietarioContrato))
+                                            {
+                                                if (!string.IsNullOrWhiteSpace(op.TipoTarifaMaritima))
+                                                {
+                                                    <span class="op-chip-divider">·</span>
+                                                }
+                                                <text>@op.PropietarioContratoTexto</text>
+                                            }
+                                        </span>
                                     }
                                     @if (!string.IsNullOrWhiteSpace(t?.DepositoRetiro))
                                     {
@@ -242,73 +277,96 @@
                                 </div>
                             </div>
 
-                            <div class="op-route">
-                                <div class="op-route-port">
-                                    <span class="op-route-eyebrow">Origen (POL)</span>
-                                    <div class="op-route-nombre">@(op.IdPuertoOrigenNavigation?.NombrePuerto ?? "-")</div>
-                                    <div class="op-route-sub">@(t?.TerminalTerrestreStr ?? "Terminal por confirmar")</div>
-                                    <div class="op-route-date">
-                                        <span class="op-route-date-label"><i class="bi bi-calendar-check"></i> ETD</span>
-                                        <span class="op-route-date-val">@(op.EtdPol?.ToString("dd/MM/yyyy") ?? "--")</span>
-                                    </div>
-                                    @if (op.EtdReal.HasValue)
-                                    {
-                                        <div class="op-route-date op-route-date--real">
-                                            <span class="op-route-date-label"><i class="bi bi-check-circle-fill"></i> Zarpe real</span>
-                                            <span class="op-route-date-val">@op.EtdReal.Value.ToString("dd/MM/yyyy")</span>
+                            <div class="op-maritime-dashboard" data-hub-sec="itinerario fechas">
+                            @{
+                                // 30-nov: tarjetas de ruta con un solo trazo hacia el destino.
+                                string estadoViajeMar = op.EtaReal.HasValue ? "is-hecho" : op.EtdReal.HasValue ? "is-curso" : "";
+                                int? diasViajeMar = op.EtdPol.HasValue && op.EtaPod.HasValue ? (op.EtaPod.Value.Date - op.EtdPol.Value.Date).Days : null;
+                                string viaMar = string.IsNullOrWhiteSpace(op.Transbordo) ? "Directo" : $"Vía {op.Transbordo}";
+                            }
+                            <div class="dt-ruta-caja" data-hub-sec="itinerario">
+                                <div class="dt-ruta">
+                                    <div class="dt-ruta__parada">
+                                        <span class="dt-ruta__cab"><i class="bi bi-geo-alt" aria-hidden="true"></i> Origen (POL)</span>
+                                        <strong class="dt-ruta__nombre">@(op.IdPuertoOrigenNavigation?.NombrePuerto ?? "-")</strong>
+                                        <span class="dt-ruta__sub">@(string.IsNullOrWhiteSpace(t?.TerminalTerrestreStr) ? "Terminal por confirmar" : t.TerminalTerrestreStr)</span>
+                                        <div class="dt-ruta__fechas">
+                                            <span class="dt-ruta__fecha"><i class="bi bi-calendar-event" aria-hidden="true"></i> ETD <b>@(op.EtdPol?.ToString("dd/MM/yyyy") ?? "--")</b></span>
+                                            @if (op.EtdReal.HasValue)
+                                            {
+                                                <span class="dt-ruta__fecha is-real"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> Zarpe real <b>@op.EtdReal.Value.ToString("dd/MM/yyyy")</b></span>
+                                            }
                                         </div>
-                                    }
-                                </div>
-
-                                <div class="op-route-connector">
-                                    <span class="op-route-connector-line"></span>
-                                    <span class="op-route-marker"><i class="bi bi-water"></i></span>
-                                    <span class="op-route-connector-caption">@(string.IsNullOrWhiteSpace(op.Transbordo) ? "Directo" : $"Vía {op.Transbordo}")</span>
-                                </div>
-
-                                <div class="op-route-port op-route-port--end">
-                                    <span class="op-route-eyebrow">Destino (POD)</span>
-                                    <div class="op-route-nombre">@(op.IdPuertoDestinoNavigation?.NombrePuerto ?? "-")</div>
-                                    <div class="op-route-sub">&nbsp;</div>
-                                    <div class="op-route-date">
-                                        <span class="op-route-date-label"><i class="bi bi-calendar-check"></i> ETA</span>
-                                        <span class="op-route-date-val">@(op.EtaPod?.ToString("dd/MM/yyyy") ?? "--")</span>
                                     </div>
-                                    @if (op.EtaReal.HasValue)
-                                    {
-                                        <div class="op-route-date op-route-date--real">
-                                            <span class="op-route-date-label"><i class="bi bi-check-circle-fill"></i> Arribo real</span>
-                                            <span class="op-route-date-val">@op.EtaReal.Value.ToString("dd/MM/yyyy")</span>
+
+                                    <div class="dt-ruta__tramo @estadoViajeMar">
+                                        <span class="dt-ruta__linea" aria-hidden="true"></span>
+                                        <span class="dt-ruta__icono" aria-hidden="true"><i class="bi bi-water"></i></span>
+                                        <span class="dt-ruta__nota">@viaMar@(diasViajeMar > 0 ? $" · {diasViajeMar} días" : "")</span>
+                                    </div>
+
+                                    <div class="dt-ruta__parada dt-ruta__parada--fin">
+                                        <span class="dt-ruta__cab"><i class="bi bi-flag" aria-hidden="true"></i> Destino (POD)</span>
+                                        <strong class="dt-ruta__nombre">@(op.IdPuertoDestinoNavigation?.NombrePuerto ?? "-")</strong>
+                                        <span class="dt-ruta__sub">@(op.EtaReal.HasValue ? "Arribado" : op.EtdReal.HasValue ? "En tránsito" : "Por zarpar")</span>
+                                        <div class="dt-ruta__fechas">
+                                            <span class="dt-ruta__fecha"><i class="bi bi-calendar-event" aria-hidden="true"></i> ETA <b>@(op.EtaPod?.ToString("dd/MM/yyyy") ?? "--")</b></span>
+                                            @if (op.EtaReal.HasValue)
+                                            {
+                                                <span class="dt-ruta__fecha is-real"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> Arribo real <b>@op.EtaReal.Value.ToString("dd/MM/yyyy")</b></span>
+                                            }
                                         </div>
-                                    }
+                                    </div>
                                 </div>
                             </div>
 
-                            <div class="op-timeline-strip">
+                            @* 30-nov: mismos nombres y datos que al editar (antes «Stacking Cierre» mostraba el corte documental). *@
+                            <div class="op-timeline-strip" data-hub-sec="fechas">
                                 <div class="op-timeline-item">
                                     <i class="bi bi-door-open"></i>
-                                    <div><span class="op-timeline-label">Stacking Apertura</span><span class="op-timeline-val">@(op.FechaStacking?.ToString("dd/MM HH:mm") ?? "--")</span></div>
+                                    <div><span class="op-timeline-label">Stacking IN (Apertura)</span><span class="op-timeline-val">@(op.FechaStacking?.ToString("dd/MM HH:mm") ?? "--")</span></div>
                                 </div>
                                 <div class="op-timeline-item op-timeline-item--danger">
                                     <i class="bi bi-door-closed"></i>
-                                    <div><span class="op-timeline-label">Stacking Cierre</span><span class="op-timeline-val">@(op.CutOffMatriz?.ToString("dd/MM HH:mm") ?? "--")</span></div>
+                                    <div><span class="op-timeline-label">Stacking OUT (Cierre@(AtilsonCargoSpa.Services.FechasNave.LarEnTramite(op) ? " · LAR" : ""))</span><span class="op-timeline-val">@(op.LateArrival?.ToString("dd/MM HH:mm") ?? "--")</span></div>
+                                </div>
+                                <div class="op-timeline-item">
+                                    <i class="bi bi-file-earmark-text"></i>
+                                    <div><span class="op-timeline-label">Corte documental (Matriz)</span><span class="op-timeline-val">@(op.CutOffMatriz?.ToString("dd/MM HH:mm") ?? "--")</span></div>
                                 </div>
                                 <div class="op-timeline-item op-timeline-item--warning">
                                     <i class="bi bi-clock-history"></i>
-                                    <div><span class="op-timeline-label">Late Arrival</span><span class="op-timeline-val">@(op.LateArrival?.ToString("dd/MM HH:mm") ?? "--")@(op.ElarDate.HasValue ? $" – {op.ElarDate.Value:dd/MM HH:mm}" : "")</span></div>
+                                    <div><span class="op-timeline-label">Late Arrival Término</span><span class="op-timeline-val">@(op.ElarDate?.ToString("dd/MM HH:mm") ?? "--")</span></div>
                                 </div>
                             </div>
+                            </div> @* fin op-maritime-dashboard: ruta + hitos en columnas compactas *@
+                            @{
+                                bool depositoNoAplicaMar = new[] { 8, 9, 10, 11, 12, 13, 14 }.Contains(op.IdTipoServicio ?? 0) && string.IsNullOrWhiteSpace(t?.DepositoRetiro);
+                                var datosCondicionMar = new (string Nombre, string? Valor)[]
+                                {
+                                    ("Condición de tarifa", op.TipoTarifaMaritima == "SPOT" ? "Spot" : op.TipoTarifaMaritima == "CONTRATO" ? "Contrato" : null),
+                                    ("Condición de pago", condPagoLabelMar),
+                                    ("Propietario de contrato", string.IsNullOrWhiteSpace(op.PropietarioContrato) ? null : op.PropietarioContratoTexto),
+                                    ("Depósito de retiro vacío", depositoNoAplicaMar ? "No aplica" : string.IsNullOrWhiteSpace(t?.DepositoRetiro) ? null : t.DepositoRetiro),
+                                };
+                            }
+                            <dl class="dt-hub__datos" data-hub-sec="condiciones">
+                                @foreach (var dato in datosCondicionMar)
+                                {
+                                    <div class="@(dato.Valor == null ? "is-falta" : "")"><dt>@dato.Nombre</dt><dd>@(dato.Valor ?? "Por definir")</dd></div>
+                                }
+                            </dl>
                         </div>
 
                         <div class="op-form-core @(completeMarHead ? "d-none" : "")" id="mar-form-core-@op.Id">
                         <div class="row g-3">
-                            <div class="col-md-3">
+                            <div class="col-md-3" data-hub-sec="itinerario">
                                 <label class="mod-label">Naviera Asignada</label>
                                 <select name="IdNaviera" class="form-select inline-field select2-enable" disabled asp-items="ViewBag.IdNaviera">
                                     <option value="@op.IdNaviera" selected>@(op.IdNavieraNavigation?.NombreNaviera ?? "TBA")</option>
                                 </select>
                             </div>
-                            <div class="col-md-3">
+                            <div class="col-md-3" data-hub-sec="itinerario">
                                 <label class="mod-label">Nave / Viaje</label>
                                 @* nov-2026: se elige del maestro de itinerarios, filtrada por naviera, POL y POD. *@
                                 <select name="Nave" class="form-select inline-field select2-enable js-nave-itinerario" id="detNave-@op.Id" disabled
@@ -319,10 +377,10 @@
                                         <option value="@op.Nave" selected>@op.Nave</option>
                                     }
                                 </select>
-                                <input type="hidden" name="IdItinerario" id="detIdItinerario-@op.Id" value="@op.IdItinerario" />
+                                <input type="hidden" name="IdItinerario" id="detIdItinerario-@op.Id" value="@op.IdItinerario" data-original="@op.IdItinerario" />
                                 <div class="naves-hint edit-only-inline" id="detNaveHint-@op.Id" aria-live="polite"></div>
                             </div>
-                            <div class="col-md-3">
+                            <div class="col-md-3" data-hub-sec="condiciones">
                                 <label class="mod-label">Condición Tarifa</label>
                                 <select name="TipoTarifaMaritima" class="form-select inline-field" disabled>
                                     <option value="">-- Seleccionar --</option>
@@ -330,7 +388,7 @@
                                     <option value="CONTRATO" selected="@(op.TipoTarifaMaritima == "CONTRATO" ? "selected" : null)">Contrato</option>
                                 </select>
                             </div>
-                            <div class="col-md-3">
+                            <div class="col-md-3" data-hub-sec="condiciones">
                                 <label class="mod-label">Condición de Pago</label>
                                 <select name="CondicionPago" class="form-select inline-field @(op.CondicionPago == 3 || op.CondicionPago == 4 ? "border-warning text-warning fw-bold" : "")" disabled>
                                     <option value="">-- Seleccionar --</option>
@@ -344,7 +402,7 @@
                         </div>
 
                         <div class="row g-3 op-transbordo-row">
-                            <div class="col-md-8">
+                            <div class="col-md-8" data-hub-sec="itinerario">
                                 <label class="mod-label">Modalidad de Tránsito</label>
                                 <div class="d-flex gap-2 align-items-center">
                                     <input type="text" class="form-control inline-field text-uppercase fw-bold text-primary view-only-transbordo"
@@ -357,7 +415,7 @@
                                            value="@op.Transbordo" placeholder="Puerto conexión..." style="width:55%; display:none;" disabled />
                                 </div>
                             </div>
-                            <div class="col-md-4">
+                            <div class="col-md-4" data-hub-sec="condiciones">
                                 <label class="mod-label">Propietario de Contrato</label>
                                 @{ string? propNormDet = AtilsonCargoSpa.Models.Operacione.NormalizarPropietarioContrato(op.PropietarioContrato); }
                                 <select name="PropietarioContrato" class="form-select inline-field" disabled onchange="var o=this.parentElement.querySelector('.prop-otro-det'); if(o){ o.style.display = this.value === 'OTROS' ? '' : 'none'; }">
@@ -378,7 +436,7 @@
                             var depositosMarDet = (ViewData["DepositosList"] as IEnumerable<AtilsonCargoSpa.Models.Deposito>)?.ToList() ?? new List<AtilsonCargoSpa.Models.Deposito>();
                             bool depositoMarEnLista = depositoMarDet == "" || depositosMarDet.Any(dp => string.Equals(dp.NombreDeposito, depositoMarDet, StringComparison.OrdinalIgnoreCase));
                         }
-                        <div class="row g-3 op-deposito-row">
+                        <div class="row g-3 op-deposito-row" data-hub-sec="condiciones">
                             <div class="col-md-6">
                                 <label class="mod-label"><i class="bi bi-dropbox me-1"></i> Depósito Retiro Vacío</label>
                                 <select name="DepositoRetiro" class="form-select inline-field text-uppercase select2-enable" disabled>
@@ -396,7 +454,7 @@
                             </div>
                         </div>
 
-                        <div class="op-route-edit">
+                        <div class="op-route-edit" data-hub-sec="itinerario">
                             <div class="op-route-edit-stop">
                                 <div class="op-route-edit-eyebrow"><i class="bi bi-box-arrow-up-right"></i> Origen (POL)</div>
                                 <label class="mod-label">Puerto</label>
@@ -423,7 +481,7 @@
                                 <div class="op-route-edit-sub op-route-edit-sub--full op-route-edit-sub--real">
                                     <div>
                                         <label class="mod-label"><i class="bi bi-check-circle-fill me-1"></i> ETD Real (Zarpe)</label>
-                                        <input type="date" name="EtdReal" class="form-control inline-field" value="@(op.EtdReal?.ToString("yyyy-MM-dd"))" readonly />
+                                        <input type="date" name="EtdReal" class="form-control inline-field" value="@(op.EtdReal?.ToString("yyyy-MM-dd"))" max="@DateTime.Today.ToString("yyyy-MM-dd")" readonly />
                                     </div>
                                 </div>
                             </div>
@@ -452,13 +510,13 @@
                                 <div class="op-route-edit-sub op-route-edit-sub--full op-route-edit-sub--real">
                                     <div>
                                         <label class="mod-label"><i class="bi bi-check-circle-fill me-1"></i> ETA Real (Arribo)</label>
-                                        <input type="date" name="EtaReal" class="form-control inline-field" value="@(op.EtaReal?.ToString("yyyy-MM-dd"))" readonly />
+                                        <input type="date" name="EtaReal" class="form-control inline-field" value="@(op.EtaReal?.ToString("yyyy-MM-dd"))" max="@DateTime.Today.ToString("yyyy-MM-dd")" readonly />
                                     </div>
                                 </div>
                             </div>
                         </div>
 
-                        <div class="op-window-strip mb-3">
+                        <div class="op-window-strip mb-3" data-hub-sec="fechas">
                             <div class="op-window-item">
                                 <label class="op-window-eyebrow"><i class="bi bi-door-open"></i> Stacking IN (Apertura)</label>
                                 <input type="datetime-local" name="FechaStacking" class="form-control inline-field" value="@(op.FechaStacking?.ToString("yyyy-MM-ddTHH:mm"))" readonly />
@@ -480,7 +538,7 @@
 
                         
 
-                        <div class="form-subcard mt-3">
+                        <div class="form-subcard mt-3" data-hub-sec="roleo">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="mod-label m-0"><i class="bi bi-exclamation-diamond me-1"></i> Roleo / Cancelación / No Show</span>
                                 <button type="button" class="btn btn-sm btn-outline-dark fw-bold py-1 px-3" style="font-size:10px;" onclick="registrarRoleoCancelacionDetalle(@op.Id, '@op.TipoTarifaMaritima', '@(op.IdNavieraNavigation?.NombreNaviera)', @(op.IdNavieraNavigation?.DiasPenalidadRoleo ?? 7), '@(op.IdNavieraNavigation?.PenalidadRoleoSiempreAplica == true ? "true" : "false")', @(1 + (op.Unidadestecnicas?.Count ?? 0)), '@(op.EtdPol?.ToString("yyyy-MM-ddTHH:mm"))', this.dataset.penalidades)" data-penalidades="@(System.Text.Json.JsonSerializer.Serialize(new { roleo = Model.TarifasPenalidad.GetValueOrDefault(AtilsonCargoSpa.Helpers.RecargoNavieraHelper.GrupoRoleo), cancelacion = Model.TarifasPenalidad.GetValueOrDefault(AtilsonCargoSpa.Helpers.RecargoNavieraHelper.GrupoCancelacion), noShow = Model.TarifasPenalidad.GetValueOrDefault(AtilsonCargoSpa.Helpers.RecargoNavieraHelper.GrupoNoShow), naviera = op.IdNavieraNavigation?.MontoPenalidadRoleoUsd }))">
@@ -541,7 +599,7 @@
                             }
                         </div>
 
-                        <div class="resp-widget">
+                        <div class="resp-widget" data-hub-sec="condiciones">
                             <span class="resp-widget-icon"><i class="bi bi-cash-coin"></i></span>
                             <div class="resp-widget-field">
                                 <label>Pagado por</label>
@@ -580,7 +638,7 @@
                         _ => ("#f8fafc", "#64748b", "#e2e8f0", "SIN DATOS DE ARRIBO")
                     };
 
-                    <div class="form-section mt-3 @(estadoTrans == "VENCIDO" ? "row-alert" : "")" style="@(estadoTrans == "VENCIDO" ? "border-color:#fecaca;" : "")">
+                    <div class="form-section @(estadoTrans == "VENCIDO" ? "row-alert" : "")" data-hub-sec="transbordo" style="@(estadoTrans == "VENCIDO" ? "border-color:#fecaca;" : "")">
                         <div class="section-title-sm">
                             <span><i class="bi bi-arrow-left-right me-1"></i> Gestión de Transbordo</span>
                             <span class="fw-bold text-uppercase px-3 py-1 rounded" style="font-size:9px; letter-spacing:.5px; background:@estiloTrans.Item1; color:@estiloTrans.Item2; border:1px solid @estiloTrans.Item3;">@estiloTrans.Item4</span>
@@ -668,14 +726,29 @@
                     </div>
                 }
 
+                </div>
+                <partial name="_CentroResumen" model="centroMar" />
+                </div>
+
                 @{ int nCorrBlHead = AtilsonCargoSpa.Helpers.CorreccionBlHelper.Listar(op).Count; }
-                <div class="form-section mt-3">
+                <div class="form-section mt-3 mbl-workflow" id="matriz-workflow-@op.Id">
+                        <div class="doc-workflow-heading mb-3">
+                            <div>
+                                <span class="doc-eyebrow">GESTIÓN DOCUMENTAL NAVIERA</span>
+                                <h3>Matriz y conocimiento de embarque</h3>
+                                <p>Gestiona la matriz y el B/L en un solo espacio. Los hitos se actualizan según el estado del documento.</p>
+                            </div>
+                            <span class="mbl-header-status @(matrizBlCompleto ? "mbl-header-status--ok" : "mbl-header-status--pending")">
+                                <i class="bi @(matrizBlCompleto ? "bi-check2-circle" : "bi-clock-history")"></i>
+                                @(matrizBlCompleto ? "Documentación completa" : "Gestión pendiente")
+                            </span>
+                        </div>
                         <div class="op-toggle-wrap">
                             <button type="button" class="op-toggle" data-bs-toggle="collapse" data-bs-target="#matriz-bl-collapse-@op.Id" aria-expanded="false" aria-controls="matriz-bl-collapse-@op.Id">
                                 <span class="op-toggle__icon"><i class="bi bi-file-earmark-text"></i></span>
                                 <span class="op-toggle__label">
                                     <strong>Gestión de Matriz y B/L</strong>
-                                    <span class="op-toggle__estado @(matrizBlCompleto ? "op-toggle__estado--ok" : "op-toggle__estado--pend")">@(matrizBlCompleto ? $"Completo — B/L {d?.NumeroBL} · {resumenEmisionDet}" : (emisionCompletaDet ? "Pendiente: confirmar matriz y cargar N° de B/L" : "Pendiente: tipo de emisión, matriz y N° de B/L"))@(nCorrBlHead > 0 ? $" · {nCorrBlHead} {(nCorrBlHead == 1 ? "corrección" : "correcciones")} de BL" : "")</span>
+                                    <span class="op-toggle__estado @(matrizBlCompleto ? "op-toggle__estado--ok" : "op-toggle__estado--pend")">@(matrizBlCompleto ? $"Completo — B/L {d?.NumeroBL} · {resumenEmisionDet}" : mensajePendienteMatrizBlDet)@(nCorrBlHead > 0 ? $" · {nCorrBlHead} {(nCorrBlHead == 1 ? "corrección" : "correcciones")} de BL" : "")</span>
                                 </span>
                                 <i class="bi bi-chevron-down op-toggle__chevron"></i>
                             </button>
@@ -691,12 +764,17 @@
                                 Tipo = tipoEmisionDet,
                                 Otro = op.TipoEmisionBlOtro,
                                 Lugar = op.UbicacionOriginalesDestino,
-                                TipoObligatorio = true
+                                TipoObligatorio = true,
+                                Estilo = "matriz"
                             };
                         }
-                        <div class="row g-3 mb-3">
-                            <div class="col-md-6">
-                                <div class="form-subcard h-100">
+                        <div class="row g-3 mb-3 mbl-editor-grid">
+                            <div class="col-12">
+                                @{ var trazaMbl = AtilsonCargoSpa.Helpers.TrazaMatriz.Construir(op, Model.DocumentosAdicionales); }
+                                <partial name="_TrazaBl" model="(solNaviera, blEnviado, blCambios, blAprobado, trazaMbl)" />
+                            </div>
+                            <div class="col-lg-6 mbl-matrix-col">
+                                <div class="form-subcard">
                                     <div class="form-subcard-title"><i class="bi bi-file-earmark-text"></i> Gestión de Matriz</div>
                                     <label class="status-toggle-row">
                                         <input class="cuadradito-check" type="checkbox" name="MatrizPresentada" value="true" @(matrizOk ? "checked" : "") />
@@ -706,47 +784,53 @@
                                         <input type="hidden" name="TipoEmisionBlMarker" value="1" />
                                         <partial name="_EmisionBlCampos" model="vmEmisionMatriz" />
                                     </div>
-                                    <div class="mt-3">
+                                    <div class="row g-3 mt-0 mbl-evidencias">
+                                    <div class="col-sm-6">
                                         <label class="mod-label">Evidencia Envío (A Naviera)</label>
-                                        <input type="file" name="EvidenciaEnvioNaviera" class="erp-input py-1 m-0" accept=".pdf, .jpg, .png" id="file-envio-naviera-det" onchange="onEvidenciaNavieraChangeDet(this)" />
-                                        <div id="btn-envio-naviera-wrapper-det" class="d-none mt-2">
-                                            <button type="button" class="btn btn-sm fw-bold w-100 py-2" style="background:#0f172a; color:#fff; border:none; border-radius:8px; font-size:11px;" onclick="abrirModalEnvioNavieraDet()">
+                                        <input type="file" name="EvidenciaEnvioNaviera" class="form-control erp-input py-1 m-0" accept="@AtilsonCargoSpa.Helpers.ArchivosDocumentales.Accept" id="file-envio-naviera-det" onchange="onEvidenciaNavieraChangeDet(this)" />
+                                        @if (!string.IsNullOrWhiteSpace(d?.EvidenciaMatriz))
+                                        {
+                                            <a href="@d.EvidenciaMatriz" target="_blank" rel="noopener" class="mbl-guardado"><i class="bi bi-check-circle-fill"></i> Evidencia guardada <span>· ver archivo</span></a>
+                                        }
+                                        <div id="btn-envio-naviera-wrapper-det" class="@(string.IsNullOrWhiteSpace(d?.EvidenciaMatriz) ? "d-none" : "") mt-2" data-hay-guardado="@(string.IsNullOrWhiteSpace(d?.EvidenciaMatriz) ? "false" : "true")">
+                                            <button type="button" class="btn btn-sm fw-bold py-2 mbl-send-evidence" style="background:#0f172a; color:#fff; border:none; border-radius:8px; font-size:11px;" onclick="abrirModalEnvioNavieraDet()">
                                                 <i class="bi bi-envelope-arrow-up me-2"></i> Enviar Evidencia a Naviera
                                             </button>
                                         </div>
                                     </div>
+                                    <div class="col-sm-6">
+                                        <partial name="_RespaldoMatriz" model="trazaMbl" />
+                                    </div>
+                                    </div>
                                 </div>
                             </div>
-                            <div class="col-md-6">
-                                <div class="form-subcard h-100">
+                            <div class="col-lg-6 mbl-right-rail">
+                                <div class="form-subcard">
                                     <div class="form-subcard-title"><i class="bi bi-file-earmark-pdf"></i> Gestión de B/L</div>
                                     <label class="mod-label">N° de B/L</label>
-                                    <input type="text" name="NumeroBL" class="form-control erp-input py-1 fw-bold" placeholder="Ej: MSCU1234567" id="input-bl-det" value="@(op.OperacionesDocumentales.FirstOrDefault()?.NumeroBL)" />
+                                    <input type="text" name="NumeroBL" class="form-control erp-input py-1 fw-bold" placeholder="Ej: MSCU1234567" id="input-bl-det" value="@(d?.NumeroBL)" />
                                     <div class="mt-2">
                                         <label class="mod-label" style="margin-bottom:4px;">Adjuntar archivo (opcional)</label>
-                                        <input type="file" name="ArchivoBL" accept=".pdf,.jpg,.png" class="form-control erp-input py-1" id="file-bl-det" onchange="registrarArchivoBlMatrizDet(this)" />
+                                        <input type="file" name="ArchivoBL" accept="@AtilsonCargoSpa.Helpers.ArchivosDocumentales.Accept" class="form-control erp-input py-1" id="file-bl-det" onchange="registrarArchivoBlMatrizDet(this)" />
                                     </div>
+                                    @if (!string.IsNullOrWhiteSpace(d?.RutaBL))
+                                    {
+                                        <a href="@d.RutaBL" target="_blank" rel="noopener" class="mbl-guardado mt-2"><i class="bi bi-check-circle-fill"></i> B/L guardado <span>· ver archivo</span></a>
+                                    }
                                     <div class="d-flex justify-content-between align-items-center mt-2">
-                                        <div id="bl-file-status-det" style="font-size:9px; color:#94a3b8;">Sin archivo adjunto</div>
-                                        <button type="button" id="btn-envio-borrador-det" class="btn btn-sm btn-outline-primary fw-bold py-0 px-2 d-none" style="font-size:9px;" onclick="enviarBorradorClienteDet()">
+                                        <div id="bl-file-status-det" style="font-size:9px; color:#94a3b8;">@(string.IsNullOrWhiteSpace(d?.RutaBL) ? "Sin archivo adjunto" : "Puedes reemplazarlo eligiendo otro archivo")</div>
+                                        <button type="button" id="btn-envio-borrador-det" data-hay-guardado="@(string.IsNullOrWhiteSpace(d?.RutaBL) ? "false" : "true")" class="btn btn-sm btn-outline-primary fw-bold py-0 px-2 @(string.IsNullOrWhiteSpace(d?.RutaBL) ? "d-none" : "")" style="font-size:9px;" onclick="enviarBorradorClienteDet()">
                                             <i class="bi bi-envelope-check me-1"></i> Enviar Borrador
                                         </button>
                                     </div>
                                 </div>
-                            </div>
-                        </div>
 
-                        <div class="form-subcard mb-3">
-                            <div class="form-subcard-title"><i class="bi bi-diagram-3"></i> Trazabilidad Borrador B/L</div>
-                            <div class="stepper-trazabilidad mb-1">
-                                <div class="step-item @(solNaviera ? "completed" : "")" style="width:25%;"><div class="step-circle"><i class="bi bi-check-lg" style="font-size:14px;"></i></div><div class="step-title">Sol. Naviera</div></div>
-                                <div class="step-item @(blEnviado ? "completed" : "")" style="width:25%;"><div class="step-circle"><i class="bi bi-check-lg" style="font-size:14px;"></i></div><div class="step-title">Envío Cliente</div></div>
-                                <div class="step-item @(blCambios ? "rejected" : "")" style="width:25%;"><div class="step-circle"><i class="bi @(blCambios ? "bi-exclamation-lg" : "bi-check-lg")" style="font-size:14px;"></i></div><div class="step-title">Cambios</div></div>
-                                <div class="step-item @(blAprobado ? "completed" : "")" style="width:25%;"><div class="step-circle"><i class="bi bi-check-lg" style="font-size:14px;"></i></div><div class="step-title">OK Final</div></div>
                             </div>
+                        <div class="col-12 mbl-save-footer">
+                        <div class="mbl-save-row text-end">
+                            <button type="button" class="btn btn-dark btn-sm fw-bold py-2 mbl-save-action" onclick="guardarMatrizBlDet(this, @op.Id)">Guardar Matriz y B/L</button>
                         </div>
-                        <div class="col-12 text-end mt-3 pt-2">
-                            <button type="button" class="btn btn-dark btn-sm fw-bold w-100 py-2" onclick="guardarMatrizBlDet(this, @op.Id)">Guardar Matriz y B/L</button>
+                            </div>
                         </div>
                                 </form>
 
@@ -901,7 +985,7 @@
                                             // nov-2026: el costo sale siempre de la tarifa de Comercial (no se escribe aquí).
                                             string textoCostoCorr = sugCorrBlDet == null
                                                 ? "Por valorizar en Finanzas"
-                                                : (monedaSugCorr == "CLP" ? $"$ {sugCorrBlDet.Monto.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("es-CL"))} CLP + IVA" : $"{monedaSugCorr} {sugCorrBlDet.Monto.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("es-CL"))} (en Finanzas: CLP + IVA)");
+                                                : (monedaSugCorr == "CLP" ? $"$ {sugCorrBlDet.Monto.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("es-CL"))} CLP + IVA" : $"{monedaSugCorr} {sugCorrBlDet.Monto.MontoFmt("N2", System.Globalization.CultureInfo.GetCultureInfo("es-CL"))} (en Finanzas: CLP + IVA)");
                                         }
                                         <label class="mod-label">Costo naviera</label>
                                         <div id="costoCorrBl-@op.Id" class="erp-input d-flex align-items-center fw-bold" style="min-height:31px; background:var(--surface-sunken, #f8fafc);" data-costo-texto="@textoCostoCorr">@textoCostoCorr</div>
@@ -909,7 +993,7 @@
                                     </div>
                                     <div class="col-md-6">
                                         <label class="mod-label">Evidencia / Referencia</label>
-                                        <input type="file" name="EvidenciaCorreccionBl" class="erp-input py-1" accept=".pdf,.jpg,.jpeg,.png" />
+                                        <input type="file" name="EvidenciaCorreccionBl" class="erp-input py-1" accept="@AtilsonCargoSpa.Helpers.ArchivosDocumentales.Accept" />
                                     </div>
                                 </div>
 
@@ -933,6 +1017,94 @@
                             </div>
                         </div>
                     </div>
+            </div>
+        }
+        @if (Model.ReqMaritimo || Model.ReqDocumental)
+        {
+            <div class="tab-pane fade" id="det-matriz-bl" role="tabpanel" aria-label="Gestión de Matriz y B/L">
+                @if (!Model.ReqMaritimo)
+                {
+                    @* En operaciones exclusivamente documentales también se gestiona el B/L. *@
+                    var docMatrizSolo = Model.Op.OperacionesDocumentales.FirstOrDefault(x => x.IdUnidadTecnica == null);
+                    var vmEmisionSolo = new AtilsonCargoSpa.Models.EmisionBlCamposVm
+                    {
+                        IdPrefijo = $"embl-matriz-{Model.Op.Id}",
+                        Tipo = Model.Op.TipoEmisionBl,
+                        Otro = Model.Op.TipoEmisionBlOtro,
+                        Lugar = Model.Op.UbicacionOriginalesDestino,
+                        TipoObligatorio = true,
+                        Estilo = "matriz"
+                    };
+                    <section class="mbl-workflow">
+                        <div class="doc-workflow-heading">
+                            <div><span class="doc-eyebrow">GESTIÓN DOCUMENTAL</span><h3>Matriz y B/L</h3>
+                                <p>Registra la matriz, define la emisión y adjunta el conocimiento de embarque.</p></div>
+                        </div>
+                        <form method="post" asp-page-handler="UpdateMatriz" id="form-matriz-bl" enctype="multipart/form-data">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="IdOperacion" value="@Model.Op.Id" />
+                            @{
+                                string estDocSolo = docMatrizSolo?.EstadoDocumental ?? "";
+                                bool solSolo = docMatrizSolo?.MatrizPresentada == true;
+                                bool okSolo = estDocSolo == "B/L APROBADO" || solSolo;
+                                bool cambiosSolo = estDocSolo == "CAMBIOS B/L" || estDocSolo == "RECHAZADO";
+                                bool envioSolo = estDocSolo == "BORRADOR ENVIADO" || cambiosSolo || okSolo;
+                            }
+                            <div class="row g-3 mbl-editor-grid">
+                                <div class="col-12">
+                                    @{ var trazaSolo = AtilsonCargoSpa.Helpers.TrazaMatriz.Construir(Model.Op, Model.DocumentosAdicionales); }
+                                    <partial name="_TrazaBl" model="(solSolo, envioSolo, cambiosSolo, okSolo, trazaSolo)" />
+                                </div>
+                                <div class="col-lg-6 mbl-matrix-col">
+                                    <div class="form-subcard">
+                                        <div class="form-subcard-title"><i class="bi bi-file-earmark-check"></i> Matriz</div>
+                                        <label class="status-toggle-row mb-3">
+                                            <input class="cuadradito-check" type="checkbox" name="MatrizPresentada" value="true" @(docMatrizSolo?.MatrizPresentada == true ? "checked" : "") />
+                                            <span>Matriz confirmada</span>
+                                        </label>
+                                        <input type="hidden" name="TipoEmisionBlMarker" value="1" />
+                                        <partial name="_EmisionBlCampos" model="vmEmisionSolo" />
+                                        <div class="row g-3 mt-0 mbl-evidencias">
+                                        <div class="col-sm-6">
+                                        <label class="mod-label">Evidencia de envío a naviera</label>
+                                        <input type="file" name="EvidenciaEnvioNaviera" class="form-control erp-input py-1 m-0" accept="@AtilsonCargoSpa.Helpers.ArchivosDocumentales.Accept" />
+                                        @if (!string.IsNullOrWhiteSpace(docMatrizSolo?.EvidenciaMatriz))
+                                        {
+                                            <a href="@docMatrizSolo.EvidenciaMatriz" target="_blank" rel="noopener" class="mbl-guardado mt-2"><i class="bi bi-check-circle-fill"></i> Ver evidencia guardada</a>
+                                        }
+                                        </div>
+                                        <div class="col-sm-6">
+                                            <partial name="_RespaldoMatriz" model="trazaSolo" />
+                                        </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-lg-6 mbl-right-rail">
+                                    <div class="form-subcard">
+                                        <div class="form-subcard-title"><i class="bi bi-file-earmark-pdf"></i> Conocimiento de embarque</div>
+                                        <label class="mod-label">Número de B/L</label>
+                                        <input type="text" name="NumeroBL" class="form-control erp-input" value="@docMatrizSolo?.NumeroBL" placeholder="Ej.: MSCU1234567" />
+                                        <label class="mod-label mt-3">Archivo B/L</label>
+                                        <input type="file" name="ArchivoBL" class="form-control erp-input py-1" accept="@AtilsonCargoSpa.Helpers.ArchivosDocumentales.Accept" />
+                                        @if (!string.IsNullOrWhiteSpace(docMatrizSolo?.RutaBL))
+                                        {
+                                            <a href="@docMatrizSolo.RutaBL" target="_blank" rel="noopener" class="mbl-guardado mt-2"><i class="bi bi-check-circle-fill"></i> Ver B/L guardado</a>
+                                        }
+                                    </div>
+                                </div>
+                                <div class="col-12 mbl-save-footer">
+                                    <div class="mbl-save-row text-end">
+                                        <button type="button" class="btn btn-dark btn-sm mbl-save-action" onclick="guardarMatrizBlDet(this, @Model.Op.Id)">Guardar Matriz y B/L</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                    </section>
+                }
+                else
+                {
+                    @* El panel marítimo se reubica aquí al iniciar Detalle, sin duplicar los formularios. *@
+                }
             </div>
         }
 
@@ -1223,21 +1395,79 @@
                         </div>
                     </form>
                 }
-                else
-                {
-                    <div class="d-flex align-items-center gap-2 mb-3 px-3 py-2 rounded" style="background:#f8fafc; border:1px solid #e2e8f0; font-size:11px;">
-                        <i class="bi bi-dropbox text-muted"></i>
-                        <span class="text-muted">Depósito retiro vacío:</span>
-                        <strong>@(depositoDocDet == "" ? "sin definir" : depositoDocDet)</strong>
-                        <span class="text-muted">· se define en @(Model.ReqMaritimo ? "Marítimo" : "Terrestre")</span>
+                <div class="doc-context-strip" aria-label="Datos de referencia de la operación">
+                    @if (!depositoEditableDoc)
+                    {
+                        <div class="doc-context-chip">
+                            <i class="bi bi-dropbox" aria-hidden="true"></i>
+                            <span><small>Depósito de retiro vacío</small><strong>@(depositoDocDet == "" ? "Sin definir" : depositoDocDet)</strong></span>
+                        </div>
+                    }
+                    <div class="doc-context-chip">
+                        <i class="bi bi-file-earmark-text" aria-hidden="true"></i>
+                        <span><small>Emisión del B/L</small><strong>@(string.IsNullOrWhiteSpace(resumenEmisionDoc) ? "Sin definir" : resumenEmisionDoc)</strong></span>
                     </div>
-                }
-                <div class="d-flex align-items-center gap-2 mb-3 px-3 py-2 rounded" style="background:#f8fafc; border:1px solid #e2e8f0; font-size:11px;">
-                    <i class="bi bi-file-earmark-text text-muted"></i>
-                    <span class="text-muted">Emisión del B/L:</span>
-                    <strong>@(string.IsNullOrWhiteSpace(resumenEmisionDoc) ? "sin definir" : resumenEmisionDoc)</strong>
-                    <span class="text-muted">· se define en Marítimo, Gestión de Matriz y B/L</span>
                 </div>
+                @if (!Model.ReqTerrestre)
+                {
+                    @* 30-nov: sin transporte contratado, el contenedor, la tara y el sello se registran aquí. *@
+                    <section class="doc-contenedor" aria-label="Datos del contenedor">
+                        <header class="doc-contenedor__cab">
+                            <i class="bi bi-box-seam" aria-hidden="true"></i>
+                            <div>
+                                <strong>Contenedor, tara y sello</strong>
+                                <small>Este servicio no incluye transporte: registra aquí los datos de cada contenedor.</small>
+                            </div>
+                        </header>
+                        @foreach (var contDoc in contenedoresDocDet)
+                        {
+                            var unidadDoc = contDoc.IdUnidad.HasValue ? opDoc.Unidadestecnicas?.FirstOrDefault(u => u.Id == contDoc.IdUnidad.Value) : null;
+                            string numeroCont = (unidadDoc != null ? unidadDoc.NroContenedor : opDoc.NumeroContenedor) ?? "";
+                            string selloCont = (unidadDoc != null ? unidadDoc.NumeroSello : opDoc.NumeroSello) ?? "";
+                            decimal? taraCont = unidadDoc != null ? unidadDoc.Tara : opDoc.Tara;
+                            string taraTxt = taraCont.HasValue ? taraCont.Value.ToString("0.##", System.Globalization.CultureInfo.GetCultureInfo("es-CL")) : "";
+                            var fotosCont = new[]
+                            {
+                                (Campo: "fotoContenedor", Ruta: unidadDoc != null ? unidadDoc.FotoContenedor : opDoc.FotoContenedor),
+                                (Campo: "fotoTara", Ruta: unidadDoc != null ? unidadDoc.FotoTara : opDoc.FotoTara),
+                                (Campo: "fotoSello", Ruta: unidadDoc != null ? unidadDoc.FotoSello : opDoc.FotoSello)
+                            };
+                            bool completo = numeroCont != "" && taraCont.HasValue && selloCont != "";
+                            var claveCont = contDoc.IdUnidad?.ToString() ?? "principal";
+                            <form class="doc-contenedor__fila" id="form-contenedor-@(opDoc.Id)-@claveCont" onsubmit="guardarDatosContenedor(this, event)" data-id-op="@opDoc.Id" data-id-unidad="@contDoc.IdUnidad">
+                                <div class="doc-contenedor__etq">
+                                    <strong>@contDoc.Label</strong>
+                                    <span class="doc-contenedor__estado @(completo ? "is-ok" : "is-pendiente")">@(completo ? "Completo" : "Faltan datos")</span>
+                                </div>
+                                <div class="doc-contenedor__campo">
+                                    <label for="cont-num-@(opDoc.Id)-@claveCont">N° contenedor</label>
+                                    <input id="cont-num-@(opDoc.Id)-@claveCont" name="numeroContenedor" value="@numeroCont" maxlength="@(unidadDoc != null ? 15 : 50)" placeholder="MSCU1234567" autocomplete="off" class="text-uppercase" />
+                                    <span class="doc-contenedor__foto">
+                                        <label><i class="bi bi-paperclip"></i> <span data-foto-nombre>Foto</span><input type="file" name="@fotosCont[0].Campo" accept="image/*,.pdf" onchange="nombreFotoContenedor(this)" /></label>
+                                        @if (!string.IsNullOrWhiteSpace(fotosCont[0].Ruta)) { <a href="@fotosCont[0].Ruta" target="_blank" rel="noopener noreferrer"><i class="bi bi-eye"></i> Ver</a> }
+                                    </span>
+                                </div>
+                                <div class="doc-contenedor__campo">
+                                    <label for="cont-tara-@(opDoc.Id)-@claveCont">Tara (kg)</label>
+                                    <input id="cont-tara-@(opDoc.Id)-@claveCont" name="tara" value="@taraTxt" inputmode="decimal" placeholder="3.750" autocomplete="off" />
+                                    <span class="doc-contenedor__foto">
+                                        <label><i class="bi bi-paperclip"></i> <span data-foto-nombre>Respaldo</span><input type="file" name="@fotosCont[1].Campo" accept="image/*,.pdf" onchange="nombreFotoContenedor(this)" /></label>
+                                        @if (!string.IsNullOrWhiteSpace(fotosCont[1].Ruta)) { <a href="@fotosCont[1].Ruta" target="_blank" rel="noopener noreferrer"><i class="bi bi-eye"></i> Ver</a> }
+                                    </span>
+                                </div>
+                                <div class="doc-contenedor__campo">
+                                    <label for="cont-sello-@(opDoc.Id)-@claveCont">N° sello</label>
+                                    <input id="cont-sello-@(opDoc.Id)-@claveCont" name="numeroSello" value="@selloCont" maxlength="45" placeholder="SL123456" autocomplete="off" class="text-uppercase" />
+                                    <span class="doc-contenedor__foto">
+                                        <label><i class="bi bi-paperclip"></i> <span data-foto-nombre>Foto</span><input type="file" name="@fotosCont[2].Campo" accept="image/*,.pdf" onchange="nombreFotoContenedor(this)" /></label>
+                                        @if (!string.IsNullOrWhiteSpace(fotosCont[2].Ruta)) { <a href="@fotosCont[2].Ruta" target="_blank" rel="noopener noreferrer"><i class="bi bi-eye"></i> Ver</a> }
+                                    </span>
+                                </div>
+                                <button type="submit" class="doc-contenedor__guardar"><i class="bi bi-check2" aria-hidden="true"></i> Guardar</button>
+                            </form>
+                        }
+                    </section>
+                }
                 @await Html.PartialAsync("_PanelDocumental", new AtilsonCargoSpa.Models.DocumentalPanelVm
                 {
                     Op = opDoc,
@@ -1248,6 +1478,10 @@
                     ReqTerrestre = Model.ReqTerrestre,
                     PageModel = Model,
                     Contenedores = contenedoresDocDet,
+                    DocumentosAdicionales = Model.DocumentosAdicionales,
+                    AgenciasDisponibles = Model.AgenciasAduanasDocumental,
+                    NotasInternas = Model.NotasInternas,
+                    NotasHabilitadas = Model.NotasHabilitadas,
                     AcuerdoOrigenSugerido = Model.ObtenerAcuerdoSugerido(opDoc)
                 })
     </div>
@@ -1417,17 +1651,25 @@
                             }
                         </span>
                         <div class="d-flex align-items-center gap-3">
-                            <div class="form-check form-switch m-0">
-                                <input class="form-check-input cuadradito-check inline-field" type="checkbox" id="chkAplicaCourierDet" name="docUpdates.AplicaCourier" value="true" @(dCour?.AplicaCourier == true ? "checked" : "") disabled onchange="toggleCourierBloqueDetalle(this.checked)">
-                                <label class="fw-bold text-dark ms-2" style="font-size:11px; text-transform:uppercase;">Aplica Courier</label>
-                            </div>
                             <a class="btn-edit-inline" onclick="toggleEditMode('courier-form-det', this)"><i class="bi bi-pencil me-1"></i> Editar</a>
                             <button type="button" class="btn-cancel-inline edit-only-inline" onclick="cancelEditMode('courier-form-det')">Cancelar</button>
                             <button type="button" class="btn-save-inline edit-only-inline" onclick="guardarFormularioDetalle(this.closest('form'), this)"><i class="bi bi-save me-1"></i> Guardar</button>
                         </div>
                     </div>
 
-                    <div id="courier-fields-det" style="display:@(dCour?.AplicaCourier == true ? "block" : "none");">
+                    <div id="courier-fields-det">
+                        <div class="dt-courier-estado @(dCour?.AplicaCourier == true ? "is-activo" : "")" role="status">
+                            @if (dCour?.AplicaCourier == true)
+                            {
+                                <i class="bi bi-send-check" aria-hidden="true"></i>
+                                <span><strong>Envío registrado.</strong> El costo del courier se informa a Finanzas@(dCour.ValorCourier.HasValue ? "." : "; falta tarifa en Comercial para este servicio.")</span>
+                            }
+                            else
+                            {
+                                <i class="bi bi-info-circle" aria-hidden="true"></i>
+                                <span><strong>Sin envío registrado.</strong> Al guardar la empresa de courier o el N° de tracking, el cobro se informa a Finanzas.</span>
+                            }
+                        </div>
 
                         <div class="p-3 border rounded mb-3" style="background:var(--bg-soft);">
                             <div class="row g-3 align-items-end">
@@ -1440,7 +1682,7 @@
                                     <input type="hidden" name="docUpdates.TipoCourier" id="hidden-tipo-courier-det" value="@(dCour?.TipoCourier ?? "Nacional")" />
                                 </div>
                                 <div class="col-md-3" id="zona-courier-det" style="display:@(dCour?.TipoCourier == "Internacional" ? "block" : "none");">
-                                    <label class="mod-label">País Destino <span class="badge bg-primary bg-opacity-10 text-primary border border-primary" style="font-size:8px;">AUTO</span></label>
+                                    <label class="mod-label">País Destino <span class="text-danger fw-bold">*</span> <span class="text-muted fw-normal" style="font-size:9px;">(manual)</span></label>
                                     <select name="docUpdates.PaisCourier" class="form-select inline-field" disabled>
                                         <option value="">Seleccione País...</option>
                                         @if (ViewData["PaisesCourier"] != null)
@@ -1563,9 +1805,11 @@
                                     <th class="ps-3 py-2 text-center" style="width:12%;">FECHA</th>
                                     <th class="py-2 text-center" style="width:10%;">REPORTE</th>
                                     <th class="py-2 text-start" style="width:20%;">CATEGORÍA</th>
-                                    <th class="py-2 text-start" style="width:30%;">DETALLES / OBSERVACIONES</th>
-                                    <th class="py-2 text-center" style="width:14%;">PAGO</th>
-                                    <th class="py-2 text-center pe-3" style="width:14%;">RESPALDO</th>
+                                    <th class="py-2 text-start" style="width:24%;">DETALLES / OBSERVACIONES</th>
+                                    @* 16-nov: «Pagado por» y «Responsable» se eligen aquí y se ven en las columnas de Finanzas. *@
+                                    <th class="py-2 text-center" style="width:11%;" title="Quién desembolsa el pago">PAGADO POR</th>
+                                    <th class="py-2 text-center" style="width:12%;" title="Quién asume el costo al final. El cobro al cliente parte igual al costo; Finanzas lo ajusta en Ingresos.">RESPONSABLE</th>
+                                    <th class="py-2 text-center pe-3" style="width:11%;">RESPALDO</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -1576,15 +1820,29 @@
                                         <td class="align-middle text-center text-primary fw-bold" style="font-size:10px;">EXT-@ec.Id</td>
                                         <td class="align-middle text-start fw-bold text-dark" style="font-size:10px; text-transform:uppercase;">@ec.TipoCosto</td>
                                         <td class="align-middle text-start text-muted" style="white-space:normal; line-height:1.4; font-size:10px;">@(string.IsNullOrEmpty(ec.Motivo) ? "Sin detalles registrados." : ec.Motivo)</td>
+                                        @{
+                                            string pagadoEc = AtilsonCargoSpa.Helpers.ExtracostosResponsabilidad.Normalizar(ec.ResponsableGestion) ?? "";
+                                            string respEc = AtilsonCargoSpa.Helpers.ExtracostosResponsabilidad.Normalizar(ec.Responsable) ?? "";
+                                        }
                                         <td class="align-middle text-center">
-                                            @if (string.IsNullOrEmpty(ec.Responsable))
-                                            {
-                                                <span class="text-muted" style="font-size:9px;">Sin definir</span>
-                                            }
-                                            else
-                                            {
-                                                <span class="badge bg-dark bg-opacity-10 text-dark border" style="font-size:9px;">@ec.Responsable.ToUpper()</span>
-                                            }
+                                            <select class="form-select form-select-sm ext-resp-select" aria-label="Pagado por" data-campo="pagadoPor"
+                                                    onchange="guardarResponsabilidadExtracosto(@ec.Id, this)">
+                                                <option value="" selected="@(pagadoEc == "")">Sin definir</option>
+                                                @foreach (var v in AtilsonCargoSpa.Helpers.ExtracostosResponsabilidad.Valores)
+                                                {
+                                                    <option value="@v" selected="@(pagadoEc == v)">@v.ToUpper()</option>
+                                                }
+                                            </select>
+                                        </td>
+                                        <td class="align-middle text-center">
+                                            <select class="form-select form-select-sm ext-resp-select @(respEc == "Atilson" ? "ext-resp-atilson" : "")" aria-label="Responsable" data-campo="responsable"
+                                                    onchange="guardarResponsabilidadExtracosto(@ec.Id, this)">
+                                                <option value="" selected="@(respEc == "")">Sin definir</option>
+                                                @foreach (var v in AtilsonCargoSpa.Helpers.ExtracostosResponsabilidad.Valores)
+                                                {
+                                                    <option value="@v" selected="@(respEc == v)">@(v == "Atilson" ? "ATILSON (T/A)" : v.ToUpper())</option>
+                                                }
+                                            </select>
                                         </td>
                                         <td class="align-middle text-center pe-3">
                                             @if (!string.IsNullOrEmpty(ec.Evidencia) && ec.Evidencia != "Generado por sistema interno" && !ec.Evidencia.Contains("Generado autom"))
@@ -1799,7 +2057,11 @@
     <script src="~/js/emision-bl.js" asp-append-version="true"></script>
     <script src="~/js/naves-itinerario.js" asp-append-version="true"></script>
     <script src="~/js/operaciones-detalle.js" asp-append-version="true"></script>
+    <script src="~/js/documental-experience.js" asp-append-version="true"></script>
     <script src="~/js/detalle-premium.js" asp-append-version="true"></script>
+    <script src="~/js/detalle-hub.js" asp-append-version="true"></script>
+    <script src="~/js/detalle-centro.js" asp-append-version="true"></script>
+    <script src="~/js/detalle-vivo.js" asp-append-version="true"></script>
     @if (TempData["ErrorMsg"] is string errorMsgDet && !string.IsNullOrWhiteSpace(errorMsgDet))
     {
         <script>

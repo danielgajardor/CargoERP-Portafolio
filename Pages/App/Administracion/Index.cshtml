@@ -1,0 +1,105 @@
+@page
+@model AtilsonCargoSpa.Pages.App.Administracion.IndexModel
+@{
+    ViewData["Title"] = "Administración";
+}
+<link rel="stylesheet" href="~/css/administracion-portal.css" asp-append-version="true" />
+<div class="admin-hub">
+    <header class="admin-hero">
+        <div>
+            <div class="admin-kicker"><i class="bi bi-shield-lock-fill"></i> CENTRO DE ADMINISTRACIÓN</div>
+            <h1>Administración de ATILSON</h1>
+            <p>Permisos por usuario, resumen del equipo, historial de cambios, equipo ATILSON y solicitudes de registro en un solo lugar.</p>
+        </div>
+        <span class="admin-acceso"><i class="bi bi-lock-fill"></i> Solo administradores</span>
+    </header>
+    <section class="admin-kpis" aria-label="Resumen del equipo y solicitudes">
+        <a asp-page="/App/Equipo/Index" asp-route-vista="usuarios" class="admin-kpi">
+            <div class="admin-icon"><i class="bi bi-people"></i></div>
+            <strong>@Model.UsuariosActivos</strong><span>Usuarios activos</span><small>Administrar cuentas</small>
+        </a>
+        <a asp-page="/App/Directorio" class="admin-kpi">
+            <div class="admin-icon violeta"><i class="bi bi-broadcast-pin"></i></div>
+            <strong>@Model.UsuariosEnLinea</strong><span>Conectados</span><small>Consultar directorio</small>
+        </a>
+        <a asp-page="/App/Clientes/Solicitudes" class="admin-kpi">
+            <div class="admin-icon ambar"><i class="bi bi-building-add"></i></div>
+            <strong>@Model.SolicitudesClientesPendientes</strong><span>Registros de clientes</span><small>Pendientes de revisión</small>
+        </a>
+        <a asp-page="/App/Equipo/Index" asp-route-vista="solicitudes" class="admin-kpi">
+            <div class="admin-icon ambar"><i class="bi bi-person-add"></i></div>
+            <strong>@Model.SolicitudesEquipoPendientes</strong><span>Registros del equipo</span><small>Pendientes de aprobación</small>
+        </a>
+    </section>
+    <section class="admin-seccion">
+        <div class="admin-seccion-cab"><div><h2>Gestión de personas y accesos</h2><p>Funciones exclusivas del administrador.</p></div></div>
+        <div class="admin-acciones">
+            <a asp-page="/App/Equipo/Permisos" class="admin-accion">
+                <span class="admin-accion-icon"><i class="bi bi-person-gear"></i></span>
+                <span><strong>Permisos por usuario</strong><small>Definir vistas individuales y accesos por rol.</small></span>
+                <i class="bi bi-arrow-up-right"></i>
+            </a>
+            <a asp-page="/App/Equipo/Permisos" asp-route-tab="resumen" class="admin-accion">
+                <span class="admin-accion-icon"><i class="bi bi-grid-1x2"></i></span>
+                <span><strong>Resumen del equipo</strong><small>Comparar permisos de cada persona y módulo.</small></span>
+                <i class="bi bi-arrow-up-right"></i>
+            </a>
+            <a asp-page="/App/Equipo/Index" asp-route-vista="usuarios" class="admin-accion">
+                <span class="admin-accion-icon"><i class="bi bi-person-lines-fill"></i></span>
+                <span><strong>Equipo ATILSON</strong><small>Administrar roles, cuentas y activaciones.</small></span>
+                <i class="bi bi-arrow-up-right"></i>
+            </a>
+            <a asp-page="/App/Equipo/Permisos" asp-route-tab="historial" class="admin-accion">
+                <span class="admin-accion-icon"><i class="bi bi-clock-history"></i></span>
+                <span><strong>Historial de cambios</strong><small>Qué se modificó en permisos, quién y cuándo.</small></span>
+                <i class="bi bi-arrow-up-right"></i>
+            </a>
+        </div>
+    </section>
+    <section class="admin-seccion">
+        <div class="admin-seccion-cab"><div><h2>Solicitudes de registro</h2><p>Validaciones pendientes de nuevos accesos.</p></div></div>
+        <div class="admin-acciones">
+            <a asp-page="/App/Clientes/Solicitudes" class="admin-accion">
+                <span class="admin-accion-icon ambar"><i class="bi bi-buildings"></i></span>
+                <span><strong>Solicitudes de clientes</strong><small>Validar empresas registradas desde el portal.</small></span>
+                <span class="admin-cuenta">@Model.SolicitudesClientesPendientes</span>
+            </a>
+            <a asp-page="/App/Equipo/Index" asp-route-vista="solicitudes" class="admin-accion">
+                <span class="admin-accion-icon ambar"><i class="bi bi-person-check"></i></span>
+                <span><strong>Solicitudes del equipo</strong><small>Aprobar o rechazar cuentas del personal.</small></span>
+                <span class="admin-cuenta">@Model.SolicitudesEquipoPendientes</span>
+            </a>
+        </div>
+    </section>
+    <section class="admin-seccion admin-historial">
+        <div class="admin-seccion-cab">
+            <div><h2>Actividad administrativa reciente</h2><p>Últimos cambios registrados en maestros y permisos.</p></div>
+            <a asp-page="/App/Equipo/Permisos" asp-route-tab="historial" class="admin-link">Ver historial de cambios <i class="bi bi-arrow-right"></i></a>
+        </div>
+        @if (Model.FaltaHistorial)
+        {
+            <p class="admin-aviso">El historial no está disponible en este momento.</p>
+        }
+        else if (Model.UltimosCambios.Count == 0)
+        {
+            <p class="admin-aviso">Todavía no hay cambios administrativos registrados.</p>
+        }
+        else
+        {
+            <div class="admin-tabla-scroll">
+                <table class="admin-tabla">
+                    <thead><tr><th>Fecha</th><th>Sección</th><th>Campo / Acción</th><th>Realizado por</th></tr></thead>
+                    <tbody>
+                        @foreach (var c in Model.UltimosCambios)
+                        {
+                            <tr><td>@c.FechaCambio.ToString("dd-MM-yyyy HH:mm")</td>
+                            <td><strong>@c.TipoEntidad.Replace("Maestro:", "")</strong></td>
+                            <td>@c.Campo @if (!string.IsNullOrWhiteSpace(c.ValorNuevo)){<small>@c.ValorNuevo</small>}</td>
+                            <td>@c.Usuario</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>

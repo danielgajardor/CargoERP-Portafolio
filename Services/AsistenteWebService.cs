@@ -82,7 +82,7 @@ namespace AtilsonCargoSpa.Services
 
         private string? Conf(string k) => string.IsNullOrWhiteSpace(_config[k]) ? null : _config[k]!.Trim();
         public bool IaDisponible => Conf("AsistenteIA:ApiKey") != null;
-        private string Correo => Conf("SitioWeb:Correo") ?? "contacto@cargoflow-demo.cl";
+        private string Correo => Conf("SitioWeb:Correo") ?? "contacto@atilson.com";
         private string? WhatsApp => Conf("SitioWeb:WhatsApp") is string w ? Regex.Replace(w, @"\D", "") : null;
         private static readonly CultureInfo Cl = new("es-CL");
         private static readonly Random Azar = new();
@@ -436,7 +436,7 @@ namespace AtilsonCargoSpa.Services
             {
                 var v = await f();
                 if (v.EsRespaldo || v.Fuente != IndicadoresEconomicosService.FuenteBancoCentral) bancoCentral = false;
-                lineas.Add($"• {nombre}: $ {v.Valor.ToString("N2", Cl)}" + (v.Fecha.HasValue ? $" ({v.Fecha.Value.ToString("d 'de' MMMM", Cl)})" : "") + (v.EsRespaldo ? " — último valor disponible" : ""));
+                lineas.Add($"• {nombre}: $ {v.Valor.MontoFmt("N2", Cl)}" + (v.Fecha.HasValue ? $" ({v.Fecha.Value.ToString("d 'de' MMMM", Cl)})" : "") + (v.EsRespaldo ? " — último valor disponible" : ""));
             }
             if (todos || Hay(n, "dolar", "dolares", "usd")) await Linea("Dólar observado", _indicadores.ObtenerDolarAsync);
             if (todos || Hay(n, "uf", "unidad de fomento")) await Linea("UF", _indicadores.ObtenerUfAsync);
@@ -797,7 +797,7 @@ namespace AtilsonCargoSpa.Services
         private string Sistema()
         {
             var sb = new StringBuilder();
-            sb.AppendLine("Eres el asistente virtual del sitio web de Atilson Cargo SpA, freight forwarder con oficina en Av. Demo 1234 Of. 101, Valparaíso, Chile.");
+            sb.AppendLine("Eres el asistente virtual del sitio web de Atilson Cargo SpA, freight forwarder con oficina en A. Prat 814 Of. 503, Valparaíso, Chile.");
             sb.AppendLine("Respondes en español de Chile, cordial y profesional, en 1 a 4 frases cortas. Sin markdown.");
             sb.AppendLine("Servicios: marítimo FCL dry y reefer (exportación e importación, prepaid o collect), terrestre (depósito, planta y puerto), documental (BL, matrices, certificados), agencia de aduanas (DUS, DIN, SAG, junto a agentes de aduana habilitados) y portal de clientes 24/7.");
             sb.AppendLine("Nunca inventes puertos de origen o destino, rutas, destinos, nombres de navieras, reservas ni datos no proporcionados. Si el cliente menciona solo origen, pregunta destino; si menciona solo destino, pregunta origen. No asumas que 'LA' o la palabra española 'la' significa Los Ángeles. Si falta información, pregúntala en vez de rellenarla.");

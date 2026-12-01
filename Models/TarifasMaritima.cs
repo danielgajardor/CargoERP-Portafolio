@@ -14,6 +14,8 @@ public partial class TarifasMaritima
     public decimal TarifaUsd { get; set; }
     public string? DiasLibresOrigen { get; set; }
     public string? DiasLibresDestino { get; set; }
+    // 18-nov-2026: DEMURRAGE / DETENTION / COMBINADO (Helpers/DiasLibresHelper).
+    public string? TipoDiasLibresDestino { get; set; }
     public string? Comentarios { get; set; }
     public string? RutaRespaldo { get; set; }
 

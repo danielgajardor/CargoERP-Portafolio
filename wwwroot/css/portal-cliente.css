@@ -2199,3 +2199,10 @@
 .pc-novedad-hace { font-size: 11px; color: #a19eb3; white-space: nowrap; }
 @media (max-width: 767.98px) { .pc-novedades-list { grid-template-columns: minmax(0, 1fr); } }
 .pc-dcard-title .pc-nota-avisos i { width: auto; height: auto; display: inline; background: none; font-size: 10.5px; border-radius: 0; }
+
+/* ---------- Celular (1-dic-2026): los puertos se leen completos ---------- */
+@media (max-width: 575.98px) {
+    .pc-route { grid-template-columns: minmax(0, 1.4fr) minmax(54px, .7fr) minmax(0, 1.4fr); gap: 8px; }
+    .pc-route .pc-track { margin: 0 6px; }
+    .pc-route .pc-port-name { white-space: normal; overflow: visible; line-height: 1.25; }
+}

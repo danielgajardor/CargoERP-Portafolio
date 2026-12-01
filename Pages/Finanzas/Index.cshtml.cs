@@ -230,7 +230,17 @@ namespace AtilsonCargoSpa.Pages.Finanzas
             { "coa", "COA" },
             { "dt", "DT" },
             { "aduana", "Aduana y Trámites" },
-            { "gate", "Gate Out / In" }
+            { "gate", "Gate Out / In" },
+            { "base-instructivo", "Doc. Base · Instructivo" },
+            { "base-capturaAga", "Doc. Base · Captura AGA" },
+            { "base-booking", "Doc. Base · Booking" },
+            { "base-guia", "Doc. Base · Guía" },
+            { "base-factura", "Doc. Base · Factura exportación" },
+            { "base-packing", "Doc. Base · Packing list" },
+            { "base-extra", "Doc. Base · Certificado adicional" },
+            { "base-libreven", "Doc. Base · Libre venta" },
+            { "base-fullset", "Doc. Base · Full Set" },
+            { "base-dhl", "Doc. Base · DHL" }
         };
 
         private static string BaseCertKey(string key) => (key.Length > 0 && char.IsDigit(key[^1])) ? key[..^1] : key;
@@ -352,6 +362,46 @@ namespace AtilsonCargoSpa.Pages.Finanzas
             }
 
             await CargarPanoramaAsync();
+        }
+
+        /// <summary>
+        /// Desbloquea únicamente los conceptos de un booking indicado (nunca todas las operaciones).
+        /// Mantiene el desbloqueo por concepto y el historial de cada modificación.
+        /// </summary>
+        public async Task<IActionResult> OnPostDesbloquearBookingAsync(int idOperacion)
+        {
+            if (idOperacion <= 0)
+                return BadRequest(new { success = false, message = "Selecciona un booking válido." });
+            var ops = await _context.Operaciones.AsNoTracking()
+                .Where(o => !o.IsDeleted && o.Id == idOperacion)
+                .Select(o => new { o.Id, o.GateBloqueado }).ToListAsync();
+            if (ops.Count == 0)
+                return NotFound(new { success = false, message = "Booking no encontrado." });
+            var ids = ops.Select(o => o.Id).ToList();
+            var docs = await _context.OperacionesDocumentales.AsNoTracking()
+                .Where(d => ids.Contains(d.IdOperacion) && d.CertsBloqueados != null && d.CertsBloqueados != "")
+                .Select(d => new { d.IdOperacion, d.IdUnidadTecnica, d.CertsBloqueados }).ToListAsync();
+            var solicitudes = await _context.SolicitudesDesbloqueos.AsNoTracking()
+                .Where(s => ids.Contains(s.IdOperacion) && s.Estado == "PENDIENTE")
+                .Select(s => new { s.IdOperacion, s.IdUnidadTecnica, s.CertKey }).ToListAsync();
+
+            var pendientes = new HashSet<(int Op, int? Unidad, string Clave)>();
+            foreach (var o in ops.Where(o => o.GateBloqueado)) pendientes.Add((o.Id, null, "gate"));
+            foreach (var d in docs)
+                foreach (var k in d.CertsBloqueados!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    pendientes.Add((d.IdOperacion, d.IdUnidadTecnica, k));
+            foreach (var s in solicitudes.Where(s => !string.IsNullOrWhiteSpace(s.CertKey)))
+                pendientes.Add((s.IdOperacion, s.CertKey == "gate" ? null : s.IdUnidadTecnica, s.CertKey!));
+            if (pendientes.Count == 0)
+                return new JsonResult(new { success = false, message = "No hay conceptos bloqueados ni solicitudes pendientes." });
+
+            int resueltos = 0;
+            foreach (var (op, unidad, clave) in pendientes)
+            {
+                var r = await OnPostDesbloquearConceptoAsync(op, unidad, clave);
+                if (r is JsonResult jr && jr.Value != null && jr.Value.GetType().GetProperty("success")?.GetValue(jr.Value) is true) resueltos++;
+            }
+            return new JsonResult(new { success = true, message = $"{resueltos} concepto(s) desbloqueado(s)." });
         }
 
         public async Task<IActionResult> OnPostDesbloquearConceptoAsync(int idOperacion, int? idUnidadTecnica, string certKey)

@@ -43,11 +43,11 @@ namespace AtilsonCargoSpa.Pages
             _logger = logger;
         }
 
-        public string CorreoContacto => Config("SitioWeb:Correo") ?? "contacto@cargoflow-demo.cl";
+        public string CorreoContacto => Config("SitioWeb:Correo") ?? "contacto@atilson.com";
         public string? Telefono => Config("SitioWeb:Telefono");
         public string? TelefonoEnlace => Telefono == null ? null : "tel:" + Regex.Replace(Telefono, @"[^\d+]", "");
         public string? WhatsApp => Config("SitioWeb:WhatsApp") is string w ? Regex.Replace(w, @"\D", "") : null;
-        public string LinkedIn => Config("SitioWeb:LinkedIn") ?? "https://www.linkedin.com/";
+        public string LinkedIn => Config("SitioWeb:LinkedIn") ?? "https://www.linkedin.com/company/atilson-cargo/";
         public string? Instagram => Config("SitioWeb:Instagram");
         public string? Facebook => Config("SitioWeb:Facebook");
 

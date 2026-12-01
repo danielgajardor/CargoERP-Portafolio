@@ -1,0 +1,206 @@
+﻿@page
+@model AtilsonCargoSpa.Pages.Operaciones.NotasDocumentalModel
+@using AtilsonCargoSpa.Helpers
+@{
+    ViewData["Title"] = "Notas · Documental";
+    var v = Model.Vista;
+    var f = v.Elegidos;
+    string? desde = f.Desde?.ToString("yyyy-MM-dd"), hasta = f.Hasta?.ToString("yyyy-MM-dd");
+    // Todos los enlaces conservan los filtros elegidos.
+    string Enlace(string? estado, int pagina) => Url.Page("/Operaciones/NotasDocumental", new
+    {
+        f.Buscar, f.Cliente, f.Documento, f.Certificado, f.Autor, Desde = desde, Hasta = hasta,
+        Estado = estado == "activas" ? null : estado, Pagina = pagina > 1 ? pagina : (int?)null
+    }) ?? "/Operaciones/NotasDocumental";
+    var pestanas = new[]
+    {
+        (Clave: "activas", Titulo: "Activas", Icono: "bi-stickies", Clase: "todas", Valor: v.Activas),
+        (Clave: "fijadas", Titulo: "Fijadas", Icono: "bi-pin-angle", Clase: "warning", Valor: v.Fijadas),
+        (Clave: "archivadas", Titulo: "Archivadas", Icono: "bi-archive", Clase: "info", Valor: v.Archivadas),
+        (Clave: "todas", Titulo: "Todas las notas", Icono: "bi-collection", Clase: "ok", Valor: v.Activas + v.Archivadas)
+    };
+}
+<link rel="stylesheet" href="~/css/operaciones-index.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/operaciones-index-premium.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/operaciones-panel-informativo.css" asp-append-version="true" />
+
+<div class="container-fluid py-4 opidx-premium opi opi--documental opi-notas">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-3">
+        <div>
+            <h1 class="opi-titulo-mb">NOTAS <span class="opi-titulo-sub">· DOCUMENTAL</span></h1>
+            <p class="text-muted small m-0 fw-medium mt-1">
+                <span class="opi-servicio-pill"><i class="bi bi-stickies"></i> APUNTES DEL EQUIPO</span>
+                Las notas de todas las operaciones, ordenadas de la más reciente a la más antigua (las fijadas primero).
+            </p>
+        </div>
+        <a asp-page="/Operaciones/Documental" class="opi-volver"><i class="bi bi-arrow-left"></i> Volver a Documental</a>
+    </div>
+
+    <div class="workspace-nav opidx-premium">
+        <a asp-page="/Operaciones/Index" class="ws-btn"><i class="bi bi-grid-fill"></i> Main Board</a>
+        <a asp-page="/Operaciones/Maritimo" class="ws-btn"><i class="bi bi-water"></i> Marítimo</a>
+        <a asp-page="/Operaciones/Transporte" class="ws-btn"><i class="bi bi-truck"></i> Transporte</a>
+        <a asp-page="/Operaciones/Documental" class="ws-btn active"><i class="bi bi-file-earmark-check"></i> Documental</a>
+        <a asp-page="/Operaciones/Historicos" class="ws-btn"><i class="bi bi-clock-history"></i> Históricos</a>
+    </div>
+
+    @if (!v.Habilitado)
+    {
+        <div class="alert alert-warning small"><i class="bi bi-exclamation-triangle me-1"></i> Falta activar el mural de apuntes: ejecuta <strong>Sql/2026-11-26_notas_internas_documental.sql</strong> en la base de datos. Mientras tanto solo se muestran las notas antiguas.</div>
+    }
+
+    <section class="opi-kpis" aria-label="Estado de las notas">
+        @foreach (var p in pestanas)
+        {
+            <a class="opi-kpi opi-kpi--@p.Clase @(f.Estado == p.Clave ? "activo" : "")" href="@Enlace(p.Clave, 1)">
+                <span class="opi-kpi-icono"><i class="bi @p.Icono"></i></span>
+                <span class="opi-kpi-txt"><strong>@p.Valor</strong><small>@p.Titulo</small></span>
+            </a>
+        }
+    </section>
+
+    <form method="get" asp-page="/Operaciones/NotasDocumental" class="filter-panel opidx-premium opi-notas-filtros">
+        @if (f.Estado != "activas") { <input type="hidden" name="Estado" value="@f.Estado" /> }
+        <div class="opi-notas-barra">
+            <div class="search-wrapper">
+                <i class="bi bi-search"></i>
+                <label for="notaBuscar" class="visually-hidden">Buscar en las notas</label>
+                <input id="notaBuscar" name="Buscar" type="search" value="@f.Buscar" class="search-input" autocomplete="off"
+                       placeholder="Buscar texto, título, Booking, cliente o autor…" />
+            </div>
+            <span class="opi-resumen"><strong>@v.Total</strong> @(v.Total == 1 ? "nota" : "notas") en @v.Operaciones @(v.Operaciones == 1 ? "operación" : "operaciones")</span>
+            <button type="submit" class="opi-notas-buscar"><i class="bi bi-search"></i> Buscar</button>
+            @if (v.HayFiltros)
+            {
+                <a asp-page="/Operaciones/NotasDocumental" asp-route-Estado="@(f.Estado == "activas" ? null : f.Estado)" class="opi-limpiar-btn" title="Limpiar búsqueda y filtros"><i class="bi bi-eraser-fill text-muted"></i></a>
+            }
+        </div>
+        <div class="opi-notas-selectores">
+            <label><span>Cliente</span>
+                <select name="Cliente" onchange="this.form.submit()">
+                    <option value="">Todos</option>
+                    @foreach (var (id, nombre) in v.Clientes)
+                    {
+                        <option value="@id" selected="@(f.Cliente == id)">@nombre</option>
+                    }
+                </select>
+            </label>
+            <label><span>Certificado / documento</span>
+                <select name="Documento" onchange="this.form.submit()">
+                    <option value="">Todos</option>
+                    @foreach (var (clave, nombre) in v.Documentos)
+                    {
+                        <option value="@clave" selected="@(f.Documento == clave)">@nombre</option>
+                    }
+                </select>
+            </label>
+            <label><span>Estado del certificado</span>
+                <select name="Certificado" onchange="this.form.submit()">
+                    <option value="">Todos</option>
+                    <option value="pendiente" selected="@(f.Certificado == "pendiente")">Falta o rechazado</option>
+                    <option value="proceso" selected="@(f.Certificado == "proceso")">Pendiente de V°B° o envío</option>
+                    <option value="listo" selected="@(f.Certificado == "listo")">Aprobado / listo</option>
+                </select>
+            </label>
+            <label><span>Autor</span>
+                <select name="Autor" onchange="this.form.submit()">
+                    <option value="">Todos</option>
+                    @foreach (var autor in v.Autores)
+                    {
+                        <option value="@autor" selected="@(string.Equals(f.Autor, autor, StringComparison.OrdinalIgnoreCase))">@autor</option>
+                    }
+                </select>
+            </label>
+            <label><span>Desde</span><input type="date" name="Desde" value="@desde" onchange="this.form.submit()" /></label>
+            <label><span>Hasta</span><input type="date" name="Hasta" value="@hasta" onchange="this.form.submit()" /></label>
+        </div>
+    </form>
+
+    @if (v.Filas.Count == 0)
+    {
+        <div class="opi-vacio table-container opidx-premium"><i class="bi bi-sticky"></i><strong>No hay notas para mostrar.</strong>
+            <span>@(v.HayFiltros ? "Prueba con otro filtro o búsqueda." : "Las notas se agregan en Documental, dentro de cada operación (Apuntes).")</span></div>
+    }
+    else
+    {
+        <div class="table-container opidx-premium opi-tabla-wrap">
+        <table class="table table-exec opi-tabla opi-tabla-notas">
+            <thead><tr><th>Fecha / Autor</th><th>Booking / Cliente</th><th>Certificado / Documento</th><th>Nota</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var fila in v.Filas)
+            {
+                var n = fila.Nota;
+                string url = $"/Operaciones/Detalle/{fila.Op.Id}?seccion=notas#det-documental";
+                <tr class="row-main @(n.Archivada ? "is-archivada" : "")">
+                    <td class="opi-nota-fecha">
+                        <strong>@n.FechaTexto</strong>
+                        <small title="@n.Autor@(n.Editor != null ? " · Editada por " + n.Editor : "")"><i class="bi bi-person-circle"></i> @n.Autor@(n.Editor != null ? " · editó " + n.Editor : "")</small>
+                    </td>
+                    <td class="opi-nota-booking">
+                        <div class="opi-nota-linea">
+                            <a class="opi-bkg booking-txt" href="@url">@fila.Op.NumeroBooking</a>
+                            @if (!string.IsNullOrWhiteSpace(fila.Contenedor)) { <span class="opi-tag">@fila.Contenedor</span> }
+                        </div>
+                        <small title="@fila.Cliente">@fila.Cliente</small>
+                    </td>
+                    <td class="opi-nota-doc">
+                        <strong>@NotasDocumental.Nombre(n.Categoria)</strong>
+                        @if (fila.Certificado != null)
+                        {
+                            <span class="opi-cert opi-cert--@fila.Certificado.Clase" title="Estado actual: @fila.Certificado.Detalle"><i></i>@fila.Certificado.Texto</span>
+                        }
+                    </td>
+                    <td>
+                        <div class="opi-nota opi-nota--fila opi-nota--@n.Color">
+                            <p>
+                                @if (n.Fijada) { <span class="opi-nota__marca is-fijada"><i class="bi bi-pin-angle-fill"></i> Fijada</span> }
+                                @if (n.Archivada) { <span class="opi-nota__marca"><i class="bi bi-archive"></i> Archivada</span> }
+                                @if (!string.IsNullOrWhiteSpace(n.Titulo)) { <b>@n.Titulo</b> <span aria-hidden="true">—</span> }
+                                <span class="opi-nota__texto">@n.Texto</span>
+                            </p>
+                            <button type="button" class="opi-nota__mas" aria-expanded="false" hidden>Ver más</button>
+                        </div>
+                    </td>
+                    <td class="opi-celda-abrir"><a href="@url" class="opi-nota-abrir" title="Abrir la operación en Apuntes"><i class="bi bi-box-arrow-up-right"></i> Abrir</a></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        </div>
+    }
+
+    @if (v.TotalPaginas > 1)
+    {
+        <nav class="opi-paginacion" aria-label="Páginas de notas">
+            @if (f.Pagina > 1) { <a href="@Enlace(f.Estado, f.Pagina - 1)"><i class="bi bi-chevron-left"></i> Anterior</a> }
+            <span>Página @f.Pagina de @v.TotalPaginas</span>
+            @if (f.Pagina < v.TotalPaginas) { <a href="@Enlace(f.Estado, f.Pagina + 1)">Siguiente <i class="bi bi-chevron-right"></i></a> }
+        </nav>
+    }
+</div>
+
+<script>
+    // Las notas largas ocupan dos líneas; "Ver más" las muestra completas.
+    (function () {
+        var notas = document.querySelectorAll('.opi-nota--fila');
+        function medir() {
+            notas.forEach(function (nota) {
+                if (nota.classList.contains('is-abierta')) return;
+                var texto = nota.querySelector('p');
+                nota.querySelector('.opi-nota__mas').hidden = texto.scrollHeight <= texto.clientHeight + 2;
+            });
+        }
+        notas.forEach(function (nota) {
+            var boton = nota.querySelector('.opi-nota__mas');
+            boton.addEventListener('click', function () {
+                var abierta = nota.classList.toggle('is-abierta');
+                boton.textContent = abierta ? 'Ver menos' : 'Ver más';
+                boton.setAttribute('aria-expanded', abierta);
+            });
+        });
+        var espera;
+        window.addEventListener('resize', function () { clearTimeout(espera); espera = setTimeout(medir, 150); });
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(medir);
+        medir();
+    })();
+</script>

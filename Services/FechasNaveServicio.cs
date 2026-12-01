@@ -12,7 +12,8 @@ namespace AtilsonCargoSpa.Services
     // Fechas de la nave compartidas por todos sus bookings (13 y 15-nov-2026).
     // Los bookings de una misma salida (nave + viaje del maestro de Itinerarios) comparten:
     //   ETD (EtdPol), ETA (EtaPod), corte documental (CutOffMatriz) y el stacking:
-    //   apertura = FechaStacking y cierre = LateArrival, distinto para Dry y Reefer.
+    //   apertura = FechaStacking y cierre = LateArrival. 17-nov: el stacking es UNO por nave,
+    //   igual para todos sus bookings (no depende del tipo de contenedor ni de la carga).
     // Regla: el último cambio manda, venga de donde venga.
     //   - Salida → bookings: lo que cambia en Itinerarios se copia a todos sus bookings.
     //   - Booking → salida → demás bookings: lo que se cambia en una operación (Create,
@@ -28,10 +29,20 @@ namespace AtilsonCargoSpa.Services
         public const string Etd = "ETD", Eta = "ETA", Corte = "Corte documental",
                             StkIni = "Stacking apertura", StkFin = "Stacking cierre";
 
+        /// <summary>
+        /// Dry o Reefer lo define el contenedor del booking (40' REEFER, 40RF, 20' DRY STD…).
+        /// Solo si aún no tiene tipo de contenedor se usa el tipo de carga (2 = Reefer).
+        /// </summary>
         public static bool EsReefer(Operacione op)
         {
-            string tc = (op.TipoContenedor ?? "").ToUpperInvariant();
-            return op.IdTipoCarga == 2 || tc.Contains("RF") || tc.Contains("REEFER");
+            string tc = (op.TipoContenedor ?? "").Trim();
+            return tc.Length > 0 ? EsContenedorReefer(tc) : op.IdTipoCarga == 2;
+        }
+
+        public static bool EsContenedorReefer(string? tipoContenedor)
+        {
+            string tc = (tipoContenedor ?? "").ToUpperInvariant();
+            return tc.Contains("REEFER") || tc.Contains("RF") || tc.Contains("RH") || tc.Contains("REFRIG");
         }
 
         // Un Late Arrival en trámite (Solicitado / Autorizado LAR o ELAR, Ingresado con LAR, V°B°) es un
@@ -82,16 +93,21 @@ namespace AtilsonCargoSpa.Services
         public static DateTime EtdDe(ItinerarioNave it) => it.Etd.ToDateTime(it.HoraEtd ?? TimeOnly.MinValue);
         public static DateTime EtaDe(ItinerarioNave it) => it.Eta.ToDateTime(it.HoraEta ?? TimeOnly.MinValue);
 
+        // 17-nov: un solo stacking por salida. La foto lleva el mismo valor en Dry y en Rf para que
+        // el resto del servicio (que compara Dry) funcione igual para todos los bookings.
         public static FotoSalida De(ItinerarioNave it) =>
-            new(EtdDe(it), EtaDe(it), it.StackingInicioDry, it.StackingFinDry, it.StackingInicioReefer, it.StackingFinReefer, it.CorteDocumental);
+            new(EtdDe(it), EtaDe(it), it.StackingInicio, it.StackingFin, it.StackingInicio, it.StackingFin, it.CorteDocumental);
 
-        /// <summary>Para la tabla de Itinerarios: ("Dry", "27/11→30/11"), ("RF", "28/11→29/11") (? = sin dato).</summary>
+        /// <summary>
+        /// Para Itinerarios y el portal: ("Stacking", "27/11→30/11") (? = sin dato). 17-nov: un solo
+        /// stacking por nave; si una salida antigua tenía solo el de Reefer, se usa ese.
+        /// </summary>
         public static List<(string Tipo, string Rango)> Resumen(DateTime? iniDry, DateTime? finDry, DateTime? iniRf, DateTime? finRf)
         {
             static string D(DateTime? d) => d?.ToString("dd'/'MM", CultureInfo.InvariantCulture) ?? "?";
+            DateTime? ini = iniDry ?? iniRf, fin = finDry ?? finRf;
             var lineas = new List<(string, string)>();
-            if (iniDry != null || finDry != null) lineas.Add(("Dry", $"{D(iniDry)}→{D(finDry)}"));
-            if (iniRf != null || finRf != null) lineas.Add(("RF", $"{D(iniRf)}→{D(finRf)}"));
+            if (ini != null || fin != null) lineas.Add(("Stacking", $"{D(ini)}→{D(fin)}"));
             return lineas;
         }
 
@@ -134,14 +150,14 @@ namespace AtilsonCargoSpa.Services
                     set(nuevo);
                 }
             }
-            bool rf = EsReefer(o);
+            // 17-nov: el mismo stacking para todos los bookings de la nave (Dry y Reefer por igual).
             if (c.HayEtd && c.Etd != null) Poner(Etd, o.EtdPol, c.Etd, c.Antes.Etd, v => o.EtdPol = v);
             if (c.HayEta && c.Eta != null && !etaPropia) Poner(Eta, o.EtaPod, c.Eta, c.Antes.Eta, v => o.EtaPod = v);
             if (c.HayCorte) Poner(Corte, o.CutOffMatriz, c.Corte, c.Antes.Corte, v => o.CutOffMatriz = v);
-            if (rf ? c.HayIniRf : c.HayIniDry)
-                Poner(StkIni, o.FechaStacking, rf ? c.IniRf : c.IniDry, rf ? c.Antes.IniRf : c.Antes.IniDry, v => o.FechaStacking = v);
-            if ((rf ? c.HayFinRf : c.HayFinDry) && !LarEnTramite(o))
-                Poner(StkFin, o.LateArrival, rf ? c.FinRf : c.FinDry, rf ? c.Antes.FinRf : c.Antes.FinDry, v => o.LateArrival = v);
+            if (c.HayIniDry)
+                Poner(StkIni, o.FechaStacking, c.IniDry, c.Antes.IniDry, v => o.FechaStacking = v);
+            if (c.HayFinDry && !LarEnTramite(o))
+                Poner(StkFin, o.LateArrival, c.FinDry, c.Antes.FinDry, v => o.LateArrival = v);
             return hecho;
         }
 
@@ -181,7 +197,7 @@ namespace AtilsonCargoSpa.Services
         // -------------------------------------------------------------------------------
         /// <summary>
         /// Después de guardar la salida en Itinerarios: lo que cambió se copia a todos sus bookings
-        /// marítimos (según la carga de cada uno). Una salida nueva entrega todas sus fechas.
+        /// marítimos (el mismo stacking para todos). Una salida nueva entrega todas sus fechas.
         /// </summary>
         public static async Task<Resultado> DesdeSalidaAsync(AtilsonContext db, ItinerarioNave it, FotoSalida antes, string usuario)
         {
@@ -195,8 +211,6 @@ namespace AtilsonCargoSpa.Services
                 Corte = ahora.Corte, HayCorte = !Igual(antes.Corte, ahora.Corte),
                 IniDry = ahora.IniDry, HayIniDry = !Igual(antes.IniDry, ahora.IniDry),
                 FinDry = ahora.FinDry, HayFinDry = !Igual(antes.FinDry, ahora.FinDry),
-                IniRf = ahora.IniRf, HayIniRf = !Igual(antes.IniRf, ahora.IniRf),
-                FinRf = ahora.FinRf, HayFinRf = !Igual(antes.FinRf, ahora.FinRf),
             };
             r.Bookings.AddRange(await CopiarATodosAsync(db, it, c, null, usuario, "Itinerarios"));
             if (r.Otros > 0) await db.SaveChangesAsync();
@@ -227,7 +241,6 @@ namespace AtilsonCargoSpa.Services
 
             // ¿Qué tocó el usuario en esta edición? (al crear: todo lo que trae el booking)
             bool Toco(DateTime? valor, DateTime? previo) => valor != null && (antes == null || !Igual(valor, previo));
-            bool rf = EsReefer(op);
             bool tEtd = Toco(op.EtdPol, antes?.Etd), tEta = Toco(op.EtaPod, antes?.Eta), tCorte = Toco(op.CutOffMatriz, antes?.Corte);
             bool tIni = Toco(op.FechaStacking, antes?.StkIni), tFin = Toco(op.LateArrival, antes?.StkFin) && !LarEnTramite(op);
 
@@ -262,19 +275,18 @@ namespace AtilsonCargoSpa.Services
                 aud.Comparar("Corte documental", TextoAud(antesSalida.Corte), TextoAud(op.CutOffMatriz));
                 c.HayCorte = true; c.Corte = op.CutOffMatriz; r.CamposSalida.Add("Corte documental");
             }
-            if (tIni && !Igual(op.FechaStacking, rf ? antesSalida.IniRf : antesSalida.IniDry))
+            // 17-nov: un solo stacking por nave (se guarda igual para Dry y Reefer).
+            if (tIni && !Igual(op.FechaStacking, antesSalida.IniDry))
             {
-                if (rf) { it.StackingInicioReefer = op.FechaStacking; c.HayIniRf = true; c.IniRf = op.FechaStacking; }
-                else { it.StackingInicioDry = op.FechaStacking; c.HayIniDry = true; c.IniDry = op.FechaStacking; }
-                aud.Comparar($"Stacking {(rf ? "Reefer" : "Dry")} apertura", TextoAud(rf ? antesSalida.IniRf : antesSalida.IniDry), TextoAud(op.FechaStacking));
-                r.CamposSalida.Add($"Stacking {(rf ? "Reefer" : "Dry")} apertura");
+                it.StackingInicio = op.FechaStacking; c.HayIniDry = true; c.IniDry = op.FechaStacking;
+                aud.Comparar("Stacking apertura", TextoAud(antesSalida.IniDry), TextoAud(op.FechaStacking));
+                r.CamposSalida.Add("Stacking apertura");
             }
-            if (tFin && !Igual(op.LateArrival, rf ? antesSalida.FinRf : antesSalida.FinDry))
+            if (tFin && !Igual(op.LateArrival, antesSalida.FinDry))
             {
-                if (rf) { it.StackingFinReefer = op.LateArrival; c.HayFinRf = true; c.FinRf = op.LateArrival; }
-                else { it.StackingFinDry = op.LateArrival; c.HayFinDry = true; c.FinDry = op.LateArrival; }
-                aud.Comparar($"Stacking {(rf ? "Reefer" : "Dry")} cierre", TextoAud(rf ? antesSalida.FinRf : antesSalida.FinDry), TextoAud(op.LateArrival));
-                r.CamposSalida.Add($"Stacking {(rf ? "Reefer" : "Dry")} cierre");
+                it.StackingFin = op.LateArrival; c.HayFinDry = true; c.FinDry = op.LateArrival;
+                aud.Comparar("Stacking cierre", TextoAud(antesSalida.FinDry), TextoAud(op.LateArrival));
+                r.CamposSalida.Add("Stacking cierre");
             }
 
             // 2) El booking cambió de nave en esta edición: lo que no tocó viene de la nueva salida, y
@@ -295,9 +307,7 @@ namespace AtilsonCargoSpa.Services
                     HayEtd = !tEtd, Etd = antesSalida.Etd, HayEta = !tEta, Eta = antesSalida.Eta,
                     HayCorte = !tCorte, Corte = antesSalida.Corte,
                     HayIniDry = !tIni, IniDry = antesSalida.IniDry,
-                    HayIniRf = !tIni, IniRf = antesSalida.IniRf,
                     HayFinDry = !tFin, FinDry = antesSalida.FinDry,
-                    HayFinRf = !tFin, FinRf = antesSalida.FinRf,
                 };
                 bool etaPropia = (await EtaPropiaAsync(db, new List<Operacione> { op })).Count > 0;
                 var hecho = AplicarABooking(op, propia, etaPropia);

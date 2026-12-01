@@ -34,6 +34,8 @@ namespace AtilsonCargoSpa.Models
         public string? Pod { get; set; }
         public int? DiasLibresOrigen { get; set; }
         public int? DiasLibresDestino { get; set; }
+        // 18-nov-2026: DEMURRAGE / DETENTION / COMBINADO (Helpers/DiasLibresHelper).
+        public string? TipoDiasLibresDestino { get; set; }
         public decimal? ValorBL { get; set; }
         public decimal? ProfitHandling { get; set; }
         public string? Clasificacion { get; set; }

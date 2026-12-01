@@ -1,0 +1,82 @@
+@model AtilsonCargoSpa.Models.DocumentalPanelVm
+@* 18-nov: resumen documental al final, agrupado por estado (qué falta, qué está sin enviar, qué está listo).
+   30-nov: vive dentro del panel para actualizarse al guardar, y cada documento abre su sección. *@
+@{
+    var d = Model.Doc;
+    bool LogEnviado(string? log) => (log ?? "").Contains("ENVIADO", StringComparison.OrdinalIgnoreCase);
+    bool Hay(params string?[] v) => v.Any(x => !string.IsNullOrWhiteSpace(x));
+    var remitidos = (d?.CertsBloqueados ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    // Enviado = quedó registrado el envío en el historial o el documento base ya se remitió a Finanzas.
+    bool Enviado(string clave, string? log) => LogEnviado(log) || remitidos.Contains("base-" + clave);
+    var dusLegal = Model.DocumentosAdicionales.Where(x => x.IdUnidadTecnica == Model.IdUnidadTecnica && x.ClaveDocumento == "dus-legalizado")
+        .OrderByDescending(x => x.FechaRegistro).FirstOrDefault();
+    bool dusLegalEnviado = dusLegal != null && Model.DocumentosAdicionales.Any(x => x.IdUnidadTecnica == Model.IdUnidadTecnica
+        && x.ClaveDocumento == "dus-envio" && x.FechaRegistro >= dusLegal.FechaRegistro);
+    var docsChk = Model.Op.OperacionesDocumentales ?? new List<AtilsonCargoSpa.Models.OperacionesDocumentale>();
+    bool fullSetEnviado = docsChk.Any(x => x.DhlEnviadoCliente == true || !string.IsNullOrWhiteSpace(x.TrackingCourier) || !string.IsNullOrWhiteSpace(x.TrackingDhl) || LogEnviado(x.LogFullSet) || LogEnviado(x.LogDhl));
+    // (etiqueta, cargado, enviado, ¿se envía?, sección, fila)
+    var indicadores = new List<(string Nombre, bool Cargado, bool Enviado, bool SeEnvia, string Seccion, string Fila)>
+    {
+        ("Factura", Hay(d?.RutaFactura), Enviado("factura", d?.LogFactura), true, "base", "factura"),
+        ("Guía despacho", Hay(d?.RutaGuia, d?.NumGuiaDespacho), Enviado("guia", d?.LogGuia), true, "base", "guia"),
+        ("Instructivo", Hay(d?.RutaInstructivo), Enviado("instructivo", d?.LogInstructivo), true, "base", "instructivo"),
+        // El packing list que viene en el instructivo sigue el estado de envío del instructivo.
+        ("Packing list", Hay(d?.RutaPacking), Enviado("packing", d?.LogPacking) ||
+            (AtilsonCargoSpa.Helpers.PackingInstructivo.Incluido(d) && Enviado("instructivo", d?.LogInstructivo)), true, "base", "packing"),
+        // Booking ATILSON automático: se envía adjunto en el correo de la reserva.
+        ("Booking Atilson", Hay(d?.RutaBookingAtilson, Model.Op.NumeroBooking),
+            Model.Op.CorreoClienteEnviado == true || Enviado("booking", d?.LogBookingAtilson), true, "base", "booking"),
+        ("Matriz B/L", d?.MatrizPresentada == true || Hay(d?.EvidenciaMatriz), LogEnviado(d?.LogMatriz), true, "matriz", ""),
+        ("B/L", Hay(d?.RutaBL, d?.NumeroBL), false, false, "matriz", ""),
+        // 30-nov: de DUS solo se envía el legalizado; ese es el pendiente. La DIN no se envía.
+        Hay(d?.Din) ? ("DIN", true, false, false, "aduana", "") : ("DUS legalizado", dusLegal != null, dusLegalEnviado, true, "aduana", ""),
+        ("Full set", Hay(d?.RutaFullSet, d?.NumFullSet) || fullSetEnviado, fullSetEnviado, true, "fullset", ""),
+    };
+    if (Hay(d?.RutaCapturaAga, d?.NumCapturaAga)) indicadores.Add(("Captura AGA", true, Enviado("capturaAga", d?.LogCapturaAga), true, "base", "capturaAga"));
+    if (Hay(d?.RutaLibreVenta)) indicadores.Add(("Libre venta", true, Enviado("libreven", d?.LogLibreVenta), true, "base", "libreven"));
+    if (Hay(d?.RutaCertExtra)) indicadores.Add(("Cert. extra", true, Enviado("extra", d?.LogExtra), true, "base", "extra"));
+
+    var faltan = indicadores.Where(i => !i.Cargado).ToList();
+    var sinEnviar = indicadores.Where(i => i.Cargado && i.SeEnvia && !i.Enviado).ToList();
+    var listos = indicadores.Where(i => i.Cargado && (!i.SeEnvia || i.Enviado)).ToList();
+    int total = Math.Max(1, indicadores.Count);
+    string pctListos = (listos.Count * 100.0 / total).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+    string pctSinEnviar = (sinEnviar.Count * 100.0 / total).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+    var grupos = new[]
+    {
+        (Clase: "falta", Titulo: "Faltan", Vacio: "No falta ningún documento", Items: faltan),
+        (Clase: "pendiente", Titulo: "Cargados sin enviar", Vacio: "Nada pendiente de envío", Items: sinEnviar),
+        (Clase: "ok", Titulo: "Listos", Vacio: "Aún no hay documentos listos", Items: listos),
+    };
+}
+<section class="doc-resumen" aria-label="Resumen documental">
+    <div class="doc-resumen__cab">
+        <span class="doc-resumen__titulo"><i class="bi bi-clipboard-check"></i> Resumen documental</span>
+        <div class="doc-resumen__barra" role="img" aria-label="@listos.Count de @indicadores.Count documentos listos">
+            <span class="doc-resumen__seg doc-resumen__seg--ok" style="width:@(pctListos)%"></span>
+            <span class="doc-resumen__seg doc-resumen__seg--pendiente" style="width:@(pctSinEnviar)%"></span>
+        </div>
+        <span class="doc-resumen__cifra"><strong>@listos.Count de @indicadores.Count</strong> listos</span>
+    </div>
+    <div class="doc-resumen__grupos">
+        @foreach (var grupo in grupos)
+        {
+            <div class="doc-grupo doc-grupo--@grupo.Clase">
+                <div class="doc-grupo__tit"><span class="doc-grupo__punto"></span>@grupo.Titulo<span class="doc-grupo__n">@grupo.Items.Count</span></div>
+                @if (grupo.Items.Count == 0)
+                {
+                    <div class="doc-grupo__vacio">@grupo.Vacio</div>
+                }
+                else
+                {
+                    <div class="doc-grupo__items">
+                        @foreach (var item in grupo.Items)
+                        {
+                            <button type="button" class="doc-tag" data-doc-ir="@item.Seccion" data-doc-fila="@item.Fila" data-doc-panel="@Model.IdSuffix" title="Ir a @item.Nombre">@item.Nombre</button>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</section>

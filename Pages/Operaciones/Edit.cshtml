@@ -781,7 +781,7 @@
                         </div>
                         <div class="col-md-8" id="divEvidenciaMatriz" style="display: @(doc?.MatrizPresentada == true ? "block" : "none");">
                             <label class="erp-label text-danger">Print de Pantalla / Confirmación (Obligatorio)</label>
-                            <input type="file" name="EvidenciaMatriz" id="fileMatriz" class="form-control erp-input p-1" accept=".pdf, .jpg, .png" />
+                            <input type="file" name="EvidenciaMatriz" id="fileMatriz" class="form-control erp-input p-1" accept="@AtilsonCargoSpa.Helpers.ArchivosDocumentales.Accept" />
                             @if(!string.IsNullOrEmpty(doc?.EvidenciaMatriz)) { 
                                 <div class="mt-2"><a href="@doc.EvidenciaMatriz" target="_blank" class="badge bg-success text-decoration-none px-2 py-1"><i class="bi bi-check-circle"></i> Ver Print Guardado. Subir otro lo reemplaza.</a></div> 
                             }

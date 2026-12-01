@@ -22,6 +22,16 @@
 // abrirHistorial más abajo). Sin esto, un comentario/correo guardado con
 // HTML/script queda como XSS persistente para cualquiera que abra el
 // historial de esta operación.
+// Formatos de los respaldos documentales (1-dic-2026). Misma lista que Helpers/ArchivosDocumentales.cs.
+window.AtilsonArchivos = (() => {
+    const extensiones = 'pdf jpg jpeg jfif png webp gif bmp tif tiff heic heif doc docx odt rtf xls xlsx ods csv ppt pptx odp txt msg eml zip rar 7z'.split(' ');
+    return {
+        accept: extensiones.map(e => '.' + e).join(','),
+        descripcion: 'PDF, imagen, Word, Excel, PowerPoint, correo o comprimido',
+        permitido: nombre => extensiones.includes(String(nombre || '').split('.').pop().toLowerCase())
+    };
+})();
+
 function escapeHtmlAtilson(valor) {
     return String(valor ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }

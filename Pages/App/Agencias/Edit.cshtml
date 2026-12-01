@@ -54,10 +54,17 @@
                                 <input asp-for="Form.Contacto" class="mx-input" maxlength="100" />
                                 <span asp-validation-for="Form.Contacto" class="mx-error-campo"></span>
                             </div>
-                            <div class="mx-campo c12">
+                            <div class="mx-campo c6">
                                 <label asp-for="Form.Correo">Correo</label>
                                 <input asp-for="Form.Correo" class="mx-input" maxlength="100" type="text" inputmode="email" />
                                 <span asp-validation-for="Form.Correo" class="mx-error-campo"></span>
+                            </div>
+                            @* 18-nov: quien factura «Honorarios Agente de Aduana» (la agencia factura «Servicio de Embarque»). *@
+                            <div class="mx-campo c6">
+                                <label asp-for="Form.AgenteAduana">Agente de aduana</label>
+                                <input asp-for="Form.AgenteAduana" class="mx-input text-uppercase" maxlength="150" placeholder="Ej: STEPHENS" autocomplete="off" />
+                                <span class="mx-ayuda">Factura «Honorarios agente de aduana». La agencia factura «Servicio de embarque».</span>
+                                <span asp-validation-for="Form.AgenteAduana" class="mx-error-campo"></span>
                             </div>
                         </div>
                     </div>

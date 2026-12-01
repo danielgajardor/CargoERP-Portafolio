@@ -151,7 +151,30 @@ namespace AtilsonCargoSpa.Helpers
                 FechaCreacion = DateTime.Now,
                 UsuarioCreador = usuario
             };
-            context.ExtracostosOperacions.Add(costo);
+            // 18-nov: una sobreestadía que el sistema ya generó al finalizar el servicio (monto 0,
+            // "Generado por sistema interno") se completa con estos datos en vez de crear otra
+            // línea: antes quedaban dos filas en Finanzas y una sin tarifa.
+            var generada = (tipo.StartsWith("Sobreestadía", StringComparison.OrdinalIgnoreCase))
+                ? context.ExtracostosOperacions.Local.Concat(context.ExtracostosOperacions.Where(e => e.IdOperacion == idOperacion && e.TipoCosto == tipo && e.Monto == 0 && e.Evidencia == "Generado por sistema interno").ToList())
+                    .FirstOrDefault(e => e.IdOperacion == idOperacion && e.TipoCosto == tipo && e.Monto == 0 && e.Evidencia == "Generado por sistema interno")
+                : null;
+            if (generada != null)
+            {
+                // El texto del sistema queda primero: empieza con «[contenedor]», que es como el
+                // cierre del servicio reconoce la sobreestadía de cada contenedor.
+                generada.Motivo = string.IsNullOrWhiteSpace(generada.Motivo) ? motivo : (generada.Motivo + " · " + motivo);
+                if (generada.Motivo.Length > 500) generada.Motivo = generada.Motivo.Substring(0, 500);
+                generada.Responsable = responsable;
+                generada.ResponsableGestion = paga;
+                generada.GrupoOperativo = servicio;
+                generada.IdProveedor = idProveedor;
+                generada.Moneda = moneda;
+                generada.Monto = monto.Value;
+                generada.Evidencia = costo.Evidencia;
+                costo = generada;
+            }
+            else
+                context.ExtracostosOperacions.Add(costo);
             return new Resultado
             {
                 Ok = true,

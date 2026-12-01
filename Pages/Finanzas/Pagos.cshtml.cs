@@ -106,50 +106,9 @@ namespace AtilsonCargoSpa.Pages.Finanzas
             };
         }
 
-        public async Task OnGetAsync()
+        // 17-nov: los filtros de la pantalla en un solo lugar (la lista y las exportaciones a Excel / PDF).
+        private async Task<IQueryable<TransaccionesFinanciera>> ConsultaFiltradaAsync()
         {
-            Clientes = await _context.Clientes.AsNoTracking().OrderBy(x => x.RazonSocial).ToListAsync();
-            NavesLista = await AtilsonCargoSpa.Helpers.FiltroNaveHelper.OpcionesAsync(_context);
-            Navieras = await _context.Navieras.AsNoTracking().Where(x => x.Activo == 1).OrderBy(x => x.NombreNaviera).ToListAsync();
-            var proveedoresMaestro = await _context.Proveedores.AsNoTracking()
-                .Where(x => x.Activo == 1)
-                .Select(x => x.NombreProveedor)
-                .ToListAsync();
-            var transportistas = await _context.OperacionesTerrestres.AsNoTracking()
-                .Where(x => x.IdOperacionNavigation != null && !x.IdOperacionNavigation.IsDeleted &&
-                            x.EmpresaTransporte != null && x.EmpresaTransporte != "")
-                .Select(x => x.EmpresaTransporte!)
-                .Distinct()
-                .ToListAsync();
-            var agencias = await _context.AgenciasAduanas.AsNoTracking()
-                .Where(x => x.NombreAgencia != null && x.NombreAgencia != "")
-                .Select(x => x.NombreAgencia!)
-                .ToListAsync();
-            var clientesContraparte = Clientes
-                .Where(x => !string.IsNullOrWhiteSpace(x.RazonSocial))
-                .Select(x => x.RazonSocial!)
-                .ToList();
-            var contrapartesHistoricas = await _context.TransaccionesFinancieras.AsNoTracking()
-                .Where(x => !x.IdOperacionNavigation.IsDeleted &&
-                            x.ContraparteHistorica != null && x.ContraparteHistorica != "")
-                .Select(x => x.ContraparteHistorica!)
-                .Distinct()
-                .ToListAsync();
-            Proveedores = proveedoresMaestro.Concat(transportistas).Concat(agencias).Concat(clientesContraparte).Concat(contrapartesHistoricas)
-                .Where(x => !string.IsNullOrWhiteSpace(x))
-                .Select(x => x.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(x => x)
-                .ToList();
-            Servicios = (await _context.TransaccionesFinancieras.AsNoTracking()
-                .Where(x => !x.IdOperacionNavigation.IsDeleted &&
-                            (x.TipoMovimiento == "EGRESO" || x.TipoMovimiento == "INGRESO") && x.GrupoCobro != null)
-                .Select(x => x.GrupoCobro).Distinct().ToListAsync())
-                .Select(GrupoVisible)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(OrdenServicio).ThenBy(x => x)
-                .ToList();
-
             var q = _context.TransaccionesFinancieras
                 .AsNoTracking()
                 .AsSplitQuery()
@@ -161,12 +120,6 @@ namespace AtilsonCargoSpa.Pages.Finanzas
                 .Include(x => x.IdOperacionNavigation).ThenInclude(o => o.Unidadestecnicas)
                 .Include(x => x.IdProveedorNavigation)
                 .Where(x => (x.TipoMovimiento == "EGRESO" || x.TipoMovimiento == "INGRESO") && !x.IdOperacionNavigation.IsDeleted);
-
-            ConceptosLista = (await _context.TransaccionesFinancieras.AsNoTracking()
-                    .Where(x => !x.IdOperacionNavigation.IsDeleted && (x.TipoMovimiento == "EGRESO" || x.TipoMovimiento == "INGRESO") && x.Concepto != null)
-                    .Select(x => x.Concepto).Distinct().ToListAsync())
-                .Select(ConceptoBase).Where(x => x.Length > 0)
-                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
 
             if (!string.IsNullOrWhiteSpace(Booking))
             {
@@ -233,6 +186,112 @@ namespace AtilsonCargoSpa.Pages.Finanzas
                 q = q.Where(x => idsListos.Contains(x.Id));
             }
 
+            return q;
+        }
+
+        // 17-nov: exportar lo filtrado (todas las páginas, Egresos e Ingresos) a Excel o PDF.
+        public async Task<IActionResult> OnGetExportarAsync(string? formato)
+        {
+            var q = await ConsultaFiltradaAsync();
+            var ids = await q.Select(x => x.IdOperacion).Distinct().OrderByDescending(id => id).Take(3000).ToListAsync();
+            var txs = await q.Where(x => ids.Contains(x.IdOperacion))
+                .OrderByDescending(x => x.IdOperacion).ThenBy(x => x.TipoMovimiento == "EGRESO" ? 0 : 1)
+                .ThenBy(x => x.GrupoCobro).ThenBy(x => x.Concepto).ToListAsync();
+            var filas = txs.Select(tx => new AtilsonCargoSpa.Services.FinanzasExportService.FilaPago
+            {
+                Booking = string.IsNullOrWhiteSpace(tx.IdOperacionNavigation?.NumeroBooking) ? "OP-" + tx.IdOperacion : tx.IdOperacionNavigation!.NumeroBooking!.Trim().ToUpperInvariant(),
+                Cliente = tx.IdOperacionNavigation?.IdClienteNavigation?.RazonSocial ?? "",
+                Naviera = tx.IdOperacionNavigation?.IdNavieraNavigation?.NombreNaviera ?? "",
+                Nave = tx.IdOperacionNavigation?.Nave ?? "",
+                Movimiento = tx.TipoMovimiento == "INGRESO" ? "Ingreso" : "Egreso",
+                Servicio = GrupoVisible(tx.GrupoCobro),
+                Concepto = tx.Concepto ?? "",
+                Contraparte = ResolverContraparte(tx),
+                Moneda = string.IsNullOrWhiteSpace(tx.Moneda) ? "CLP" : tx.Moneda.Trim().ToUpperInvariant(),
+                Monto = tx.MontoNeto,
+                Documento = tx.NumeroDocumento ?? "",
+                Pagado = tx.EstadoFila == "PAGADO" || tx.EstadoFila == "CONCILIADO",
+                Estado = tx.EstadoFila ?? "",
+                Detalle = tx.EstadoFila == "PAGADO" || tx.EstadoFila == "CONCILIADO"
+                    ? (string.IsNullOrWhiteSpace(tx.RutaComprobante) ? "Pagado (sin comprobante)" : "Pagado con comprobante")
+                    : (MotivoBloqueoPago(tx) ?? "Listo para pagar")
+            }).ToList();
+            string filtrosTxt = await DescripcionFiltrosAsync(ids.Count);
+            string nombre = "Pagos_" + DateTime.Now.ToString("yyyyMMdd_HHmm");
+            if (string.Equals(formato, "pdf", StringComparison.OrdinalIgnoreCase))
+                return File(AtilsonCargoSpa.Services.FinanzasExportService.PdfPagos(filas, filtrosTxt), "application/pdf", nombre + ".pdf");
+            return File(AtilsonCargoSpa.Services.FinanzasExportService.ExcelPagos(filas, filtrosTxt),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", nombre + ".xlsx");
+        }
+
+        private async Task<string> DescripcionFiltrosAsync(int bookings)
+        {
+            var partes = new List<string>();
+            if (!string.IsNullOrWhiteSpace(Booking)) partes.Add("Booking: " + Booking.Trim().ToUpperInvariant());
+            if (ClienteId.HasValue)
+                partes.Add("Cliente: " + (await _context.Clientes.AsNoTracking().Where(c => c.Id == ClienteId.Value).Select(c => c.RazonSocial).FirstOrDefaultAsync() ?? "#" + ClienteId));
+            if (NavieraId.HasValue)
+                partes.Add("Naviera: " + (await _context.Navieras.AsNoTracking().Where(n => n.Id == NavieraId.Value).Select(n => n.NombreNaviera).FirstOrDefaultAsync() ?? "#" + NavieraId));
+            if (!string.IsNullOrWhiteSpace(Nave)) partes.Add("Nave: " + Nave.Trim());
+            if (!string.IsNullOrWhiteSpace(Servicio)) partes.Add("Servicio: " + Servicio.Trim());
+            if (!string.IsNullOrWhiteSpace(Concepto)) partes.Add("Concepto: " + Concepto.Trim());
+            if (!string.IsNullOrWhiteSpace(Proveedor)) partes.Add("Proveedor: " + Proveedor.Trim());
+            if (!string.IsNullOrWhiteSpace(Estado)) partes.Add("Estado: " + (Estado == "LISTOS" ? "Listos para pagar" : Estado == "PAGADO" ? "Pagados" : Estado == "PENDIENTE" ? "Pendientes" : Estado));
+            return (partes.Count == 0 ? "Sin filtros" : string.Join(" · ", partes)) + " · " + bookings + " booking(s)";
+        }
+
+        public async Task OnGetAsync()
+        {
+            Clientes = await _context.Clientes.AsNoTracking().OrderBy(x => x.RazonSocial).ToListAsync();
+            NavesLista = await AtilsonCargoSpa.Helpers.FiltroNaveHelper.OpcionesAsync(_context);
+            Navieras = await _context.Navieras.AsNoTracking().Where(x => x.Activo == 1).OrderBy(x => x.NombreNaviera).ToListAsync();
+            var proveedoresMaestro = await _context.Proveedores.AsNoTracking()
+                .Where(x => x.Activo == 1)
+                .Select(x => x.NombreProveedor)
+                .ToListAsync();
+            var transportistas = await _context.OperacionesTerrestres.AsNoTracking()
+                .Where(x => x.IdOperacionNavigation != null && !x.IdOperacionNavigation.IsDeleted &&
+                            x.EmpresaTransporte != null && x.EmpresaTransporte != "")
+                .Select(x => x.EmpresaTransporte!)
+                .Distinct()
+                .ToListAsync();
+            var agencias = await _context.AgenciasAduanas.AsNoTracking()
+                .Where(x => x.NombreAgencia != null && x.NombreAgencia != "")
+                .Select(x => x.NombreAgencia!)
+                .ToListAsync();
+            var clientesContraparte = Clientes
+                .Where(x => !string.IsNullOrWhiteSpace(x.RazonSocial))
+                .Select(x => x.RazonSocial!)
+                .ToList();
+            var contrapartesHistoricas = await _context.TransaccionesFinancieras.AsNoTracking()
+                .Where(x => !x.IdOperacionNavigation.IsDeleted &&
+                            x.ContraparteHistorica != null && x.ContraparteHistorica != "")
+                .Select(x => x.ContraparteHistorica!)
+                .Distinct()
+                .ToListAsync();
+            Proveedores = proveedoresMaestro.Concat(transportistas).Concat(agencias).Concat(clientesContraparte).Concat(contrapartesHistoricas)
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x)
+                .ToList();
+            Servicios = (await _context.TransaccionesFinancieras.AsNoTracking()
+                .Where(x => !x.IdOperacionNavigation.IsDeleted &&
+                            (x.TipoMovimiento == "EGRESO" || x.TipoMovimiento == "INGRESO") && x.GrupoCobro != null)
+                .Select(x => x.GrupoCobro).Distinct().ToListAsync())
+                .Select(GrupoVisible)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(OrdenServicio).ThenBy(x => x)
+                .ToList();
+
+            ConceptosLista = (await _context.TransaccionesFinancieras.AsNoTracking()
+                    .Where(x => !x.IdOperacionNavigation.IsDeleted && (x.TipoMovimiento == "EGRESO" || x.TipoMovimiento == "INGRESO") && x.Concepto != null)
+                    .Select(x => x.Concepto).Distinct().ToListAsync())
+                .Select(ConceptoBase).Where(x => x.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+
+            var q = await ConsultaFiltradaAsync();
+
             Movimiento = string.Equals(Movimiento, "INGRESO", StringComparison.OrdinalIgnoreCase) ? "INGRESO" : "EGRESO";
 
             var idsQuery = q.Select(x => x.IdOperacion).Distinct();
@@ -293,11 +352,14 @@ namespace AtilsonCargoSpa.Pages.Finanzas
 
             if (grupo.Contains("DOCUMENTAL") || grupo.Contains("ADUANA"))
             {
+                // 18-nov: «Honorarios Agente de Aduana» lo factura el agente de aduana de la agencia.
+                bool esHonorariosAgente = AtilsonCargoSpa.Helpers.ConceptosAgencia.EsHonorariosAgente(tx.Concepto);
                 var docs = op.OperacionesDocumentales ?? new List<OperacionesDocumentale>();
                 var doc = docs.FirstOrDefault(x => x.IdUnidadTecnica == unidad)
                        ?? docs.FirstOrDefault(x => x.IdUnidadTecnica == null)
                        ?? docs.FirstOrDefault();
-                nombre = doc?.IdAgenciaAduanaNavigation?.NombreAgencia ?? doc?.AgenciaAduana ?? nombre;
+                nombre = (esHonorariosAgente && !string.IsNullOrWhiteSpace(doc?.IdAgenciaAduanaNavigation?.AgenteAduana) ? doc!.IdAgenciaAduanaNavigation!.AgenteAduana : null)
+                      ?? doc?.IdAgenciaAduanaNavigation?.NombreAgencia ?? doc?.AgenciaAduana ?? nombre;
             }
             else if (grupo.Contains("GATE") || grupo.Contains("DEPOS"))
             {
@@ -445,7 +507,7 @@ namespace AtilsonCargoSpa.Pages.Finanzas
             int bookings = txs.Select(t => t.IdOperacion).Distinct().Count();
             decimal total = txs.Sum(t => t.MontoNeto);
             string moneda = txs[0].Moneda;
-            TempData["SuccessMsg"] = $"{(mov == "INGRESO" ? "Cobro" : "Pago")} registrado con un solo comprobante: {txs.Count} concepto(s) de {bookings} booking(s) · {moneda} {total.ToString(moneda == "CLP" ? "N0" : "N2")} neto.";
+            TempData["SuccessMsg"] = $"{(mov == "INGRESO" ? "Cobro" : "Pago")} registrado con un solo comprobante: {txs.Count} concepto(s) de {bookings} booking(s) · {moneda} {total.MontoFmt(moneda == "CLP" ? "N0" : "N2")} neto.";
             return RedirectToPage(Volver(mov));
         }
 

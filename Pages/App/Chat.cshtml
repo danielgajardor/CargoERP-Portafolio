@@ -59,9 +59,49 @@
                         <h2 id="chatCabNombre"></h2>
                         <p id="chatCabSub"></p>
                     </div>
+                    <a class="ch-cab-perfil" id="chatCabPerfil" href="#" hidden title="Ver perfil de esta persona"><i class="bi bi-person-circle"></i> Perfil</a>
+                    @if (Model.PuedeCambiarFotoGrupo)
+                    {
+                        <button type="button" class="ch-foto-grupo" id="chatGrupoFotoCambiar" hidden
+                                title="Cambiar foto del grupo Equipo Atilson" aria-label="Cambiar foto del grupo Equipo Atilson">
+                            <i class="bi bi-camera" aria-hidden="true"></i><span>Foto del grupo</span>
+                        </button>
+                        <button type="button" class="ch-btn-icono ch-foto-restaurar" id="chatGrupoFotoRestablecer" hidden
+                                title="Restaurar isotipo de ATILSON" aria-label="Restaurar foto predeterminada del grupo">
+                            <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+                        </button>
+                        <input id="chatGrupoFotoArchivo" type="file" accept=".jpg,.jpeg,.png,.webp,.gif" hidden
+                               aria-label="Seleccionar foto del grupo" />
+                    }
+
+                    <button type="button" class="ch-btn-icono" id="chatBuscarAbrir" title="Buscar mensajes" aria-label="Buscar mensajes"><i class="bi bi-search"></i></button>
                 </header>
                 <div class="ch-mensajes" id="chatMensajes" hidden></div>
+                <div class="ch-buscar-panel" id="chatBuscarPanel" hidden>
+                    <div class="ch-buscar-cab">
+                        <label for="chatBuscarTexto">Buscar en esta conversación</label>
+                        <button type="button" id="chatBuscarCerrar" class="ch-btn-icono" aria-label="Cerrar búsqueda"><i class="bi bi-x-lg"></i></button>
+                    </div>
+                    <form id="chatBuscarForm" class="ch-buscar-form">
+                        <input id="chatBuscarTexto" type="search" minlength="2" maxlength="80" placeholder="Palabra o número de booking…" required />
+                        <button type="submit" class="ch-btn-icono" aria-label="Buscar"><i class="bi bi-search"></i></button>
+                    </form>
+                    <div id="chatBuscarResultados" class="ch-buscar-resultados" aria-live="polite"></div>
+                </div>
+                <div class="ch-respuesta-barra" id="chatRespondiendo" hidden>
+                    <span id="chatRespuestaTexto"></span>
+                    <button type="button" id="chatRespuestaCancelar" aria-label="Cancelar respuesta"><i class="bi bi-x-lg"></i></button>
+                </div>
+                <div class="ch-adjunto-previo" id="chatAdjuntoPrevio" hidden>
+                    <i class="bi bi-paperclip"></i>
+                    <span id="chatAdjuntoNombre"></span>
+                    <button type="button" id="chatAdjuntoQuitar" aria-label="Quitar archivo"><i class="bi bi-x-lg"></i></button>
+                </div>
+                <div class="ch-emojis" id="chatEmojis" hidden aria-label="Seleccionar emoji"></div>
                 <form class="ch-escribir" id="chatForm" hidden autocomplete="off">
+                    <label for="chatArchivoInput" class="ch-btn-icono ch-adjuntar" title="Adjuntar imagen o PDF" aria-label="Adjuntar imagen o PDF"><i class="bi bi-paperclip"></i></label>
+                    <input type="file" id="chatArchivoInput" accept=".jpg,.jpeg,.png,.webp,.gif,.pdf" hidden />
+                    <button type="button" class="ch-btn-icono" id="chatEmojiAbrir" title="Emojis" aria-label="Seleccionar emoji"><i class="bi bi-emoji-smile"></i></button>
                     <textarea id="chatTexto" rows="1" maxlength="2000" placeholder="Escribe un mensaje" aria-label="Mensaje"></textarea>
                     <button type="submit" class="ch-enviar" id="chatEnviar" aria-label="Enviar"><i class="bi bi-send-fill"></i></button>
                 </form>
@@ -70,6 +110,10 @@
         </div>
     }
 </div>
+<dialog id="chatVisor" class="ch-visor" aria-label="Vista previa de imagen">
+    <button type="button" id="chatVisorCerrar" aria-label="Cerrar imagen"><i class="bi bi-x-lg"></i></button>
+    <img id="chatVisorImagen" alt="Imagen adjunta" />
+</dialog>
 
 @section Scripts {
     @if (Model.Disponible && Model.Yo != null)

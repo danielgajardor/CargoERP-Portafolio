@@ -1,7 +1,7 @@
 /* =========================================================================
    DETALLE DE OPERACIÓN — INTERACCIONES PREMIUM
-   - Recuerda la pestaña activa y el scroll entre recargas (cada guardado
-     hace window.location.reload(), antes siempre volvía a "Marítimo").
+   - Recuerda la pestaña activa y el scroll si la página se vuelve a abrir
+     (los guardados actualizan la vista sin recargar: ver detalle-vivo.js).
    - Animación del avance global, módulos y barco de la ruta.
    - Cuentas regresivas en vivo para las ventanas críticas.
    - Atajos: [data-goto-tab], [data-copy], Alt + 1..9 para cambiar de pestaña.
@@ -70,18 +70,20 @@
         // ===== 1b. Minimizar / expandir el panel de avance =====
         // Arranca siempre minimizado (ver script al inicio de _DetalleHero.cshtml);
         // el botón solo lo despliega para esta vista, sin recordar el estado.
-        const dashToggle = document.getElementById('dtDashToggle');
-        if (dashToggle) {
-            const setDashLabel = (colapsado) => {
-                dashToggle.setAttribute('aria-expanded', String(!colapsado));
-                dashToggle.querySelector('i').className = 'bi ' + (colapsado ? 'bi-arrows-expand' : 'bi-arrows-collapse');
-                dashToggle.querySelector('span').textContent = colapsado ? 'Ver panel completo' : 'Minimizar panel';
-            };
-            dashToggle.addEventListener('click', () => {
-                const colapsado = root.classList.toggle('dt-dash-collapsed');
-                setDashLabel(colapsado);
-            });
-        }
+        const setDashLabel = () => {
+            const dashToggle = document.getElementById('dtDashToggle');
+            if (!dashToggle) return;
+            const colapsado = root.classList.contains('dt-dash-collapsed');
+            dashToggle.setAttribute('aria-expanded', String(!colapsado));
+            dashToggle.querySelector('i').className = 'bi ' + (colapsado ? 'bi-arrows-expand' : 'bi-arrows-collapse');
+            dashToggle.querySelector('span').textContent = colapsado ? 'Ver panel completo' : 'Minimizar panel';
+        };
+        // Delegado: el resumen superior se vuelve a pintar después de cada guardado.
+        document.addEventListener('click', e => {
+            if (!e.target.closest('#dtDashToggle')) return;
+            root.classList.toggle('dt-dash-collapsed');
+            setDashLabel();
+        });
 
         // ===== 1c. Detalle de "Tarifa pendiente" (chip del hero e íconos junto a cada título) =====
         document.addEventListener('click', function (e) {
@@ -101,7 +103,13 @@
         // ===== 2. Navegación rápida =====
         document.addEventListener('click', function (e) {
             const go = e.target.closest('[data-goto-tab]');
-            if (go) { e.preventDefault(); mostrarTab(go.getAttribute('data-goto-tab'), true); }
+            if (go) {
+                e.preventDefault();
+                const destino = go.getAttribute('data-goto-tab'), ancla = go.getAttribute('data-goto-ancla');
+                mostrarTab(destino, true);
+                // Marítimo: abrir además la sección del menú (Transbordo, Roleo…).
+                if (ancla) window.dtHubMostrarDestino?.(document.querySelector(destino)?.querySelector(ancla));
+            }
         });
 
         document.addEventListener('keydown', function (e) {
@@ -114,15 +122,16 @@
         });
 
         // ===== 3. Copiar booking =====
-        document.querySelectorAll('[data-copy]').forEach(btn => btn.addEventListener('click', () => {
+        document.addEventListener('click', e => {
+            const btn = e.target.closest('[data-copy]');
+            if (!btn || !navigator.clipboard) return;
             const txt = btn.getAttribute('data-copy');
-            if (!navigator.clipboard) return;
             navigator.clipboard.writeText(txt).then(() => {
                 btn.classList.add('is-copied');
                 setTimeout(() => btn.classList.remove('is-copied'), 1400);
                 if (window.Swal) Swal.fire({ icon: 'success', title: 'Booking copiado', text: txt, toast: true, position: 'top-end', timer: 1400, showConfirmButton: false });
             });
-        }));
+        });
 
         // ===== 4. Animaciones de progreso =====
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -146,6 +155,9 @@
                 }
             });
         };
+        actualizarPlazos();
         setInterval(actualizarPlazos, 60000);
+
+        window.dtRefrescarPanel = () => { aplicar(); actualizarPlazos(); setDashLabel(); };
     });
 })();

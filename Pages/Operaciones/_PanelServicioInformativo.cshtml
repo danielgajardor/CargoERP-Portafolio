@@ -1,0 +1,157 @@
+@model AtilsonCargoSpa.Models.PanelServicioInformativoVm
+@using System.Linq
+@using AtilsonCargoSpa.Helpers
+@using AtilsonCargoSpa.Models
+@{
+    var paginaActual = Model.Seccion switch {
+        "maritimo" => "/Operaciones/Maritimo",
+        "transporte" => "/Operaciones/Transporte",
+        _ => "/Operaciones/Documental"
+    };
+    var tituloDoc = Model.Seccion == "documental";
+    var tipoMar = Model.Seccion == "maritimo";
+    var tipoTer = Model.Seccion == "transporte";
+    // 20-nov: cada vista con su propio acento e ícono.
+    string icono = tipoMar ? "bi-water" : tipoTer ? "bi-truck" : "bi-file-earmark-check";
+    string eyebrow = tipoMar ? "SERVICIO MARÍTIMO" : tipoTer ? "SERVICIO TERRESTRE" : "SERVICIO DOCUMENTAL";
+    var filtroActivo = Model.Kpis.FirstOrDefault(k => k.Clave != "" && k.Clave == Model.Filtro);
+}
+@* 20-nov: misma estructura y estilos del Main Board (operaciones-index*.css) para que las vistas
+   por servicio se vean del mismo módulo; se conservan columnas, colores e indicadores propios. *@
+<link rel="stylesheet" href="~/css/operaciones-index.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/operaciones-index-premium.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/operaciones-panel-informativo.css" asp-append-version="true" />
+
+<div class="container-fluid py-4 opidx-premium opi opi--@Model.Seccion">
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
+        <div>
+            <h1 class="opi-titulo-mb">@Model.Titulo.ToUpperInvariant() <span class="opi-titulo-sub">· VISTA POR SERVICIO</span></h1>
+            <p class="text-muted small m-0 fw-medium mt-1">
+                <span class="opi-servicio-pill"><i class="bi @icono"></i> @eyebrow</span>
+                @Model.Descripcion
+            </p>
+        </div>
+        <span class="opi-sololectura" title="Para editar, abre la operación (clic en la fila)."><i class="bi bi-eye"></i> Solo consulta · clic en una fila para abrir el detalle</span>
+    </div>
+
+    <div class="workspace-nav opidx-premium">
+        <a asp-page="/Operaciones/Index" class="ws-btn"><i class="bi bi-grid-fill"></i> Main Board</a>
+        <a asp-page="/Operaciones/Maritimo" class="ws-btn @(tipoMar ? "active" : "")"><i class="bi bi-water"></i> Marítimo</a>
+        <a asp-page="/Operaciones/Transporte" class="ws-btn @(tipoTer ? "active" : "")"><i class="bi bi-truck"></i> Transporte</a>
+        <a asp-page="/Operaciones/Documental" class="ws-btn @(tituloDoc ? "active" : "")"><i class="bi bi-file-earmark-check"></i> Documental</a>
+        <a asp-page="/Operaciones/Historicos" class="ws-btn"><i class="bi bi-clock-history"></i> Históricos</a>
+    </div>
+
+    @if (Model.Kpis.Count > 0)
+    {
+        <section class="opi-kpis" aria-label="Indicadores y filtros rápidos">
+            @foreach (var k in Model.Kpis)
+            {
+                bool activo = (k.Clave == "" && filtroActivo == null) || (k.Clave != "" && k.Clave == Model.Filtro);
+                <a class="opi-kpi opi-kpi--@k.Clase @(activo ? "activo" : "")" title="@k.Ayuda"
+                   asp-page="@paginaActual" asp-route-Filtro="@(k.Clave == "" ? null : k.Clave)" asp-route-SearchString="@Model.Buscar" asp-route-Modalidad="@Model.Modalidad">
+                    <span class="opi-kpi-icono"><i class="bi @k.Icono"></i></span>
+                    <span class="opi-kpi-txt"><strong>@k.Valor</strong><small>@k.Etiqueta</small></span>
+                </a>
+            }
+            @if (tituloDoc)
+            {
+                <a class="opi-kpi opi-kpi--notas" title="Ver las notas de todas las operaciones" asp-page="/Operaciones/NotasDocumental">
+                    <span class="opi-kpi-icono"><i class="bi bi-stickies"></i></span>
+                    <span class="opi-kpi-txt"><strong>@Model.NotasActivas</strong><small>Notas</small></span>
+                    <i class="bi bi-arrow-right-short opi-kpi-ir" aria-hidden="true"></i>
+                </a>
+            }
+        </section>
+    }
+
+    <div class="filter-panel opidx-premium">
+        <form method="get" asp-page="@paginaActual" class="search-wrapper">
+            @if (filtroActivo != null)
+            {
+                <input type="hidden" name="Filtro" value="@Model.Filtro" />
+            }
+            @if (!string.IsNullOrEmpty(Model.Modalidad))
+            {
+                <input type="hidden" name="Modalidad" value="@Model.Modalidad" />
+            }
+            <i class="bi bi-search"></i>
+            <label for="opiSearch" class="visually-hidden">Buscar operación</label>
+            <input id="opiSearch" name="SearchString" type="search" value="@Model.Buscar" class="search-input" autocomplete="off"
+                   placeholder="@(tipoMar ? "Buscar Booking, Cliente, Naviera, Nave, Viaje o B/L…" : tipoTer ? "Buscar Booking, Cliente, Transportista, Conductor, Patente o Planta…" : "Buscar Booking, Cliente, Agencia o DUS…")" />
+        </form>
+        <div class="quick-filters">
+            @if (tituloDoc)
+            {
+                @* 20-nov: filtro por modalidad SAG / Sernapesca (mismo estilo que los filtros del Main Board). *@
+                <form method="get" asp-page="@paginaActual" class="filter-group shadow-sm m-0">
+                    <input type="hidden" name="SearchString" value="@Model.Buscar" />
+                    @if (filtroActivo != null) { <input type="hidden" name="Filtro" value="@Model.Filtro" /> }
+                    <span class="filter-group-icon"><i class="bi bi-funnel"></i></span>
+                    <select name="Modalidad" aria-label="Filtrar por modalidad" onchange="this.form.submit()">
+                        <option value="" selected="@(string.IsNullOrEmpty(Model.Modalidad))">Modalidad: Todas</option>
+                        <option value="sag" selected="@(Model.Modalidad == "sag")">Modalidad: SAG</option>
+                        <option value="sernapesca" selected="@(Model.Modalidad == "sernapesca")">Modalidad: Sernapesca</option>
+                        <option value="ninguna" selected="@(Model.Modalidad == "ninguna")">Sin SAG / Sernapesca</option>
+                    </select>
+                </form>
+            }
+            <span class="opi-resumen"><strong>@Model.TotalOperaciones</strong> @(Model.TotalOperaciones == 1 ? "operación" : "operaciones")</span>
+            @if (filtroActivo != null)
+            {
+                <span class="opi-filtro-activo">@filtroActivo.Etiqueta
+                    <a asp-page="@paginaActual" asp-route-SearchString="@Model.Buscar" asp-route-Modalidad="@Model.Modalidad" title="Quitar filtro"><i class="bi bi-x"></i></a></span>
+            }
+            @if (filtroActivo != null || !string.IsNullOrWhiteSpace(Model.Buscar) || !string.IsNullOrEmpty(Model.Modalidad))
+            {
+                <a asp-page="@paginaActual" id="btnResetFilters" class="opi-limpiar-btn" title="Limpiar búsqueda y filtros"><i class="bi bi-eraser-fill text-muted"></i></a>
+            }
+        </div>
+    </div>
+
+    @if (tituloDoc)
+    {
+        <div class="opi-leyenda" aria-hidden="true">
+            <span><i class="opi-punto opi-punto--ok"></i> Aprobado / listo</span>
+            <span><i class="opi-punto opi-punto--warning"></i> Enviado · pendiente de V°B° o envío</span>
+            <span><i class="opi-punto opi-punto--danger"></i> Falta o rechazado</span>
+            <span><i class="opi-punto opi-punto--neutral"></i> No aplica (según SAG / Sernapesca)</span>
+        </div>
+    }
+
+    @if (Model.Operaciones.Count == 0)
+    {
+        <div class="opi-vacio table-container opidx-premium"><i class="bi bi-inbox"></i><strong>No hay operaciones para mostrar.</strong>
+            <span>@(filtroActivo != null || !string.IsNullOrWhiteSpace(Model.Buscar) ? "Prueba con otro filtro o búsqueda." : "Revisa el Main Board.")</span></div>
+    }
+    else
+    {
+        @if (tipoMar)
+        {
+            @await Html.PartialAsync("_TablaMaritimoInformativa", Model)
+        }
+        else if (tipoTer)
+        {
+            @await Html.PartialAsync("_TablaTransporteInformativa", Model)
+        }
+        else
+        {
+            @await Html.PartialAsync("_TablaDocumentalInformativa", Model)
+        }
+    }
+
+    @if (Model.TotalPaginas > 1)
+    {
+        <nav class="opi-paginacion" aria-label="Páginas de operaciones">
+            @if (Model.Pagina > 1)
+            {
+                <a asp-page="@paginaActual" asp-route-Pagina="@(Model.Pagina-1)" asp-route-SearchString="@Model.Buscar" asp-route-Modalidad="@Model.Modalidad" asp-route-Filtro="@Model.Filtro"><i class="bi bi-chevron-left"></i> Anterior</a>
+            }
+            <span>Página @Model.Pagina de @Model.TotalPaginas</span>
+            @if (Model.Pagina < Model.TotalPaginas)
+            {
+                <a asp-page="@paginaActual" asp-route-Pagina="@(Model.Pagina+1)" asp-route-SearchString="@Model.Buscar" asp-route-Modalidad="@Model.Modalidad" asp-route-Filtro="@Model.Filtro">Siguiente <i class="bi bi-chevron-right"></i></a>
+            }
+        </nav>
+    }
+</div>

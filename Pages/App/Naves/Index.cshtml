@@ -58,7 +58,7 @@
                 {
                     var n = f.Nave;
                     bool activa = !n.IsDeleted;
-                    <tr data-mx-texto="@n.Nombre @f.Naviera" data-mx-extra="@(n.IdNaviera?.ToString() ?? "")" class="@(activa ? "" : "mx-inactivo") @(Model.Resaltar == n.Id ? "mx-resaltado" : "")">
+                    <tr data-mx-texto="@n.Nombre @f.Naviera @string.Join(" ", f.Adicionales)" data-mx-extra="@(n.IdNaviera?.ToString() ?? "")" class="@(activa ? "" : "mx-inactivo") @(Model.Resaltar == n.Id ? "mx-resaltado" : "")">
                         <td>
                             <a asp-page="./Edit" asp-route-id="@n.Id" class="mx-nombre text-decoration-none">@n.Nombre</a>
                         </td>
@@ -71,6 +71,13 @@
                             {
                                 <span class="mx-color" style="background:@f.Color"></span>
                                 <span style="color:@f.Color; font-weight:700;">@f.Naviera</span>
+                            }
+                            @if (f.Adicionales.Count > 0)
+                            {
+                                <span class="nn-chips" title="También opera con: @string.Join(", ", f.Adicionales)">
+                                    @foreach (var ad in f.Adicionales.Take(3)) { <span class="nn-chip">@ad</span> }
+                                    @if (f.Adicionales.Count > 3) { <span class="nn-chip">+@(f.Adicionales.Count - 3)</span> }
+                                </span>
                             }
                         </td>
                         <td>

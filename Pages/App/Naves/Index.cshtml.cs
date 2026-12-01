@@ -28,6 +28,8 @@ namespace AtilsonCargoSpa.Pages.App.Naves
             public string Color { get; init; } = "#94a3b8";
             public int Salidas { get; init; }
             public DateOnly? Proxima { get; init; }
+            /// <summary>20-nov: otras navieras que operan la nave (Maestros › Naves).</summary>
+            public List<string> Adicionales { get; init; } = new();
         }
 
         public List<Fila> Filas { get; set; } = new();
@@ -65,6 +67,13 @@ namespace AtilsonCargoSpa.Pages.App.Naves
                 .GroupBy(i => (i.IdNaviera, Nombre: NavesCatalogoHelper.Normalizar(i.Nave)))
                 .ToDictionary(g => g.Key, g => (Total: g.Count(), Proxima: g.Where(x => x.Etd >= hoy).Select(x => (DateOnly?)x.Etd).Min()));
 
+            // 20-nov: navieras adicionales por nave.
+            var adicionales = await _context.NavesNavieras.AsNoTracking()
+                .Join(_context.Navieras.AsNoTracking(), a => a.IdNaviera, nv => nv.Id, (a, nv) => new { a.IdNave, nv.NombreNaviera })
+                .ToListAsync();
+            var adicionalesPorNave = adicionales.GroupBy(a => a.IdNave)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.NombreNaviera).OrderBy(x => x).ToList());
+
             Filas = (Estado switch
             {
                 "inactivos" => todas.Where(n => n.IsDeleted),
@@ -81,7 +90,8 @@ namespace AtilsonCargoSpa.Pages.App.Naves
                     Naviera = n.IdNavieraNavigation?.NombreNaviera ?? "",
                     Color = n.IdNavieraNavigation != null ? ItinerariosHelper.Color(n.IdNavieraNavigation) : "#94a3b8",
                     Salidas = uso.Total,
-                    Proxima = uso.Proxima
+                    Proxima = uso.Proxima,
+                    Adicionales = adicionalesPorNave.TryGetValue(n.Id, out var ad) ? ad : new List<string>()
                 };
             })
             .ToList();

@@ -10,12 +10,25 @@
     bool esOriginales = Model.Tipo == EmisionBlHelper.Originales;
     bool esOtro = Model.Tipo == EmisionBlHelper.Otro;
     bool mostrarLugar = Model.SoloLugar || esOriginales;
+    // Matriz/B-L utiliza dropdown nativo, sin cambiar nombres de radios,
+    // validaciones compartidas ni el comportamiento de otras secciones.
+    bool usarDesplegableMatriz = Model.Estilo == "matriz";
 }
 <div class="embl embl--@Model.Estilo" id="@p" data-embl="1" data-obligatorio="@(Model.TipoObligatorio ? "true" : "false")" data-solo-lugar="@(Model.SoloLugar ? "true" : "false")" data-embl-off="@(Model.Deshabilitado ? "true" : "false")">
     @if (!Model.SoloLugar)
     {
         <div class="embl-label">@Model.TituloTipo @if (Model.TipoObligatorio) { <span class="embl-req">*</span> }</div>
-        <div class="embl-chips" role="radiogroup">
+        @if (usarDesplegableMatriz)
+        {
+            <select class="form-select embl-select embl-select--tipo" data-embl-select-tipo="1" aria-label="Tipo de emisión del B/L" disabled="@Model.Deshabilitado">
+                <option value="" selected="@(Model.Tipo == null)">Seleccionar tipo de emisión…</option>
+                @foreach (var opc in opciones)
+                {
+                    <option value="@opc.Codigo" selected="@(Model.Tipo == opc.Codigo)">@opc.Etiqueta</option>
+                }
+            </select>
+        }
+        <div class="embl-chips @(usarDesplegableMatriz ? "embl-native-options" : "")" role="radiogroup">
             @foreach (var opc in opciones)
             {
                 bool marcado = Model.Tipo == opc.Codigo;
@@ -25,12 +38,29 @@
                     <span>@opc.Etiqueta</span>
                 </label>
             }
-            <input type="text" name="@Model.CampoOtro" class="form-control erp-input text-uppercase embl-otro @(esOtro ? "" : "d-none")" value="@Model.Otro" maxlength="60" placeholder="Especificar..." disabled="@(Model.Deshabilitado || !esOtro)" />
+            @if (!usarDesplegableMatriz)
+            {
+                <input type="text" name="@Model.CampoOtro" class="form-control erp-input text-uppercase embl-otro @(esOtro ? "" : "d-none")" value="@Model.Otro" maxlength="60" placeholder="Especificar..." disabled="@(Model.Deshabilitado || !esOtro)" />
+            }
         </div>
+        @if (usarDesplegableMatriz)
+        {
+            <input type="text" name="@Model.CampoOtro" class="form-control erp-input text-uppercase embl-otro @(esOtro ? "" : "d-none")" value="@Model.Otro" maxlength="60" placeholder="Especificar otro tipo de emisión..." disabled="@(Model.Deshabilitado || !esOtro)" />
+        }
     }
     <div class="embl-lugar @(mostrarLugar ? "" : "d-none")">
         <div class="embl-label">@Model.TituloLugar <span class="embl-req">*</span></div>
-        <div class="embl-chips embl-chips--lugar" role="radiogroup">
+        @if (usarDesplegableMatriz)
+        {
+            <select class="form-select embl-select embl-select--lugar" data-embl-select-lugar="1" aria-label="Lugar de emisión del B/L" disabled="@(Model.Deshabilitado || !mostrarLugar)">
+                <option value="" selected="@(Model.Lugar == null)">Seleccionar lugar de emisión…</option>
+                @foreach (var lugar in lugares)
+                {
+                    <option value="@lugar" selected="@(Model.Lugar == lugar)">@lugar</option>
+                }
+            </select>
+        }
+        <div class="embl-chips embl-chips--lugar @(usarDesplegableMatriz ? "embl-native-options" : "")" role="radiogroup">
             @foreach (var lugar in lugares)
             {
                 bool marcadoLugar = Model.Lugar == lugar;

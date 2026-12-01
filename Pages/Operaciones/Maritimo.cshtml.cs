@@ -28,6 +28,10 @@ namespace AtilsonCargoSpa.Pages.Operaciones
         public const int TamanoPagina = 20;
         public int TotalOperaciones { get; set; }
         public int TotalPaginas { get; set; }
+        public Dictionary<int, int> DocumentosAdicionalesPorOperacion { get; set; } = new();
+        [BindProperty(SupportsGet = true)]
+        public string? Filtro { get; set; }
+        public List<AtilsonCargoSpa.Helpers.PanelServicioHelper.Kpi> Kpis { get; set; } = new();
 
         public async Task OnGetAsync()
         {
@@ -38,9 +42,12 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                 .AsSplitQuery()
                 .Include(o => o.IdClienteNavigation)
                 .Include(o => o.IdNavieraNavigation)
+                .Include(o => o.IdViajeNavigation)
                 .Include(o => o.IdPuertoOrigenNavigation)
                 .Include(o => o.IdPuertoDestinoNavigation)
                 .Include(o => o.Unidadestecnicas)
+                .Include(o => o.OperacionesTerrestres)
+                .Include(o => o.OperacionesDocumentales).ThenInclude(d => d.IdAgenciaAduanaNavigation)
                 .Where(o => !o.IsDeleted && !o.EsHistorica && o.IdTipoServicio.HasValue && serviciosMaritimos.Contains(o.IdTipoServicio.Value))
                 .AsQueryable();
 
@@ -50,22 +57,35 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                 query = query.Where(o =>
                     (o.NumeroBooking != null && o.NumeroBooking.ToLower().Contains(s)) ||
                     (o.Nave != null && o.Nave.ToLower().Contains(s)) ||
+                    (o.IdNavieraNavigation != null && o.IdNavieraNavigation.NombreNaviera != null && o.IdNavieraNavigation.NombreNaviera.ToLower().Contains(s)) ||
+                    (o.IdViajeNavigation != null && o.IdViajeNavigation.NumeroViaje != null && o.IdViajeNavigation.NumeroViaje.ToLower().Contains(s)) ||
+                    o.OperacionesDocumentales.Any(d => d.NumeroBL != null && d.NumeroBL.ToLower().Contains(s)) ||
                     (o.IdClienteNavigation != null && o.IdClienteNavigation.RazonSocial != null && o.IdClienteNavigation.RazonSocial.ToLower().Contains(s))
                 );
             }
 
-            TotalOperaciones = await query.CountAsync();
-            TotalPaginas = System.Math.Max(1, (int)System.Math.Ceiling(TotalOperaciones / (double)TamanoPagina));
-            Pagina = System.Math.Clamp(Pagina, 1, TotalPaginas);
+            // 20-nov: los indicadores (KPI) se calculan sobre todas las operaciones de la vista
+            // y el filtro rápido se aplica antes de paginar.
+            var todas = await query.OrderByDescending(o => o.Id).ToListAsync();
+            var resultado = AtilsonCargoSpa.Helpers.PanelServicioHelper.Aplicar("maritimo", todas, Filtro, Pagina, TamanoPagina);
+            Operaciones = resultado.Pagina;
+            TotalOperaciones = resultado.Total;
+            TotalPaginas = resultado.TotalPaginas;
+            Pagina = resultado.PaginaActual;
+            Kpis = resultado.Kpis;
+            Filtro = resultado.Filtro;
 
-            Operaciones = await query.OrderByDescending(o => o.Id)
-                .Skip((Pagina - 1) * TamanoPagina)
-                .Take(TamanoPagina)
-                .ToListAsync();
+            // Consulta agregada una vez por página; nunca una consulta por cada tarjeta.
+            var idsVisibles = Operaciones.Select(o => o.Id).ToList();
+            DocumentosAdicionalesPorOperacion = idsVisibles.Count == 0
+                ? new Dictionary<int, int>()
+                : await _context.DocumentosAdicionalesOperacion.AsNoTracking()
+                    .Where(d => idsVisibles.Contains(d.IdOperacion) && d.RutaArchivo != "" && !d.ClaveDocumento.StartsWith("fs-") && !d.ClaveDocumento.StartsWith("mbl-"))
+                    .GroupBy(d => d.IdOperacion)
+                    .Select(g => new { Id = g.Key, Total = g.Count() })
+                    .ToDictionaryAsync(x => x.Id, x => x.Total);
 
-            // Listas para los selectores del Modal Rápido
-            ViewData["IdNaviera"] = new SelectList(await _context.Navieras.AsNoTracking().Where(n => n.Activo == 1).ToListAsync(), "Id", "NombreNaviera");
-            ViewData["IdPuerto"] = new SelectList(await _context.Puertos.AsNoTracking().Where(p => p.Activo == 1).ToListAsync(), "Id", "NombrePuerto");
+            // Panel actual es informativo; no requiere catálogos de modal de edición.
         }
 
         // HANDLER PARA GUARDAR LA EDICIÓN DESDE EL MODAL RÁPIDO

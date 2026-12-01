@@ -1,0 +1,2183 @@
+/* ==========================================================================
+   ATILSON · Detalle de operación — actualización corporativa (nov 2026)
+   Capa de presentación cargada AL FINAL del stack de Detalle.cshtml.
+   Sin reglas para ocultar formularios, secciones, tabs ni controles de edición.
+   Clases acotadas a .dt-corporate: no afecta Main Board ni portales.
+   ========================================================================== */
+
+.dt-premium.dt-corporate {
+    --dt-brand: #514171;
+    --dt-brand-2: #6b5b91;
+    --dt-deep: #211b36;
+    --dt-ink: #182136;
+    --dt-text: #253249;
+    --dt-muted: #647089;
+    --dt-faint: #77849a;
+    --dt-line: #e1e6ed;
+    --dt-soft: #f8fafc;
+    --dt-tint: #f2f1f7;
+    --dt-grad: linear-gradient(120deg, #403451, #594b78);
+    --dt-shadow: 0 1px 3px rgba(22, 29, 49, .045);
+    --dt-shadow-lg: 0 3px 14px rgba(22, 29, 49, .08);
+    --atilson-purple-soft: #f3f1f7;
+    --atilson-purple-border: #e5e0ed;
+    --border-soft: #e1e6ed;
+    --bg-soft: #f8fafc;
+
+    /* Aprovechar el ancho de la pantalla, sin volver ilegibles los monitores 4K. */
+    width: 100%;
+    max-width: 1880px !important;
+    margin-inline: auto;
+    padding: 18px clamp(16px, 1.75vw, 34px) 52px !important;
+    min-width: 0;
+}
+
+body:has(.dt-corporate) {
+    background: #f3f5f8 !important;
+}
+
+/* 1 · Barra de herramientas fuera del bloque de identificación. */
+.dt-corporate .dt-corp-toolbar {
+    display: grid;
+    grid-template-columns: minmax(170px, 1fr) auto;
+    gap: 10px 18px;
+    align-items: center;
+    padding: 11px 15px;
+    margin-bottom: 12px;
+    border: 1px solid #e1e6ed;
+    border-radius: 9px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(22, 29, 49, .03);
+}
+.dt-corporate .dt-corp-toolbar .dt-crumbs {
+    flex-wrap: wrap;
+    color: #788399;
+    font-size: 11px;
+    gap: 7px;
+    min-width: 0;
+}
+.dt-corporate .dt-corp-toolbar .dt-crumbs a { color: #4d5873; }
+.dt-corporate .dt-corp-toolbar .dt-crumbs a:hover { color: #352e50; }
+.dt-corporate .dt-corp-toolbar .dt-crumbs .mono {
+    color: #202c45;
+    font-size: 11px;
+    font-weight: 750;
+}
+.dt-corporate .dt-corp-toolbar .dt-hero-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+.dt-corporate .dt-corp-toolbar .dt-hbtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 33px;
+    padding: 6px 10px;
+    gap: 7px;
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 1.2;
+    border: 1px solid #dfe4ec;
+    border-radius: 6px;
+    background: #fff;
+    color: #4c5870;
+    box-shadow: none;
+    text-decoration: none;
+    white-space: nowrap;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    transition: color .15s ease, background-color .15s ease, border-color .15s ease;
+}
+.dt-corporate .dt-corp-toolbar .dt-hbtn:hover:not(:disabled) {
+    transform: none;
+    background: #f7f8fb;
+    border-color: #cbd3df;
+    color: #253249;
+}
+.dt-corporate .dt-corp-toolbar .dt-hbtn i { font-size: 12px; }
+.dt-corporate .dt-corp-toolbar .dt-hbtn-emphasis { color: #403451; border-color: #cbc4d8; }
+.dt-corporate .dt-corp-toolbar .dt-hbtn-primary {
+    background: #2d2940;
+    color: #fff;
+    border-color: #2d2940;
+}
+.dt-corporate .dt-corp-toolbar .dt-hbtn-primary:hover:not(:disabled) {
+    background: #403451;
+    border-color: #403451;
+    color: #fff;
+}
+.dt-corporate .dt-corp-toolbar .dt-hbtn-accent {
+    background: #f3f1f7;
+    color: #403451;
+    border-color: #ded8e9;
+}
+.dt-corporate .dt-corp-toolbar .dt-hbtn-accent:hover:not(:disabled) {
+    background: #ebe7f2;
+    color: #332947;
+    border-color: #cdc3dc;
+}
+.dt-corporate .dt-corp-toolbar .dt-hbtn-attention { border-color: #f1cba9; background: #fffaf4; }
+.dt-corporate .dt-corp-toolbar .dt-hbtn-complete:not(:disabled) { color: #166534 !important; border-color: #b8dec3; background: #f5fbf6; }
+.dt-corporate .dt-corp-toolbar .dt-hbtn:disabled {
+    opacity: .53;
+    box-shadow: none;
+}
+.dt-corporate .dt-corp-toolbar .dt-hbtn:focus-visible,
+.dt-corporate #detalleTabs .nav-link:focus-visible {
+    outline: 2px solid #6b5b91;
+    outline-offset: 2px;
+}
+
+/* 2 · Identificación: sobria, compacta, sin grillas ni brillos decorativos. */
+.dt-corporate .dt-hero {
+    background: linear-gradient(115deg, #1f1b33 0%, #2e2746 100%) !important;
+    border: 1px solid #332d4a;
+    border-radius: 11px;
+    box-shadow: 0 3px 10px rgba(25, 22, 43, .10) !important;
+    padding: 20px 26px 21px;
+    margin-bottom: 12px;
+}
+.dt-corporate .dt-hero::after { display: none; }
+.dt-corporate .dt-hero-main {
+    grid-template-columns: minmax(0, 1fr) minmax(270px, 370px);
+    gap: 24px;
+    align-items: start;
+}
+.dt-corporate.dt-dash-collapsed .dt-hero-main { grid-template-columns: minmax(0, 1fr); }
+.dt-corporate .dt-tags { gap: 7px; margin-bottom: 9px; }
+.dt-corporate .dt-flow,
+.dt-corporate .dt-tag {
+    padding: 4px 9px;
+    gap: 6px;
+    border-radius: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .28px;
+}
+.dt-corporate .dt-tag-live::before { width: 6px; height: 6px; animation: none; }
+.dt-corporate .dt-booking {
+    font-size: clamp(27px, 2.5vw, 36px);
+    font-weight: 730;
+    line-height: 1.12;
+    letter-spacing: -.75px;
+    margin-bottom: 7px;
+}
+.dt-corporate .dt-client {
+    font-size: 12px;
+    line-height: 1.5;
+    font-weight: 550;
+    gap: 7px;
+}
+.dt-corporate .dt-instructivo {
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 5px;
+}
+.dt-corporate .dt-chips {
+    margin-top: 12px;
+    gap: 8px 16px;
+}
+.dt-corporate .dt-chips-facts,
+.dt-corporate .dt-chips-alerts { gap: 6px; }
+.dt-corporate .dt-chips-alerts { margin-left: auto; }
+.dt-corporate .dt-chip {
+    border-radius: 5px;
+    padding: 5px 8px;
+    font-size: 10px;
+    font-weight: 650;
+    gap: 6px;
+    line-height: 1.3;
+    max-width: 100%;
+}
+.dt-corporate .dt-chip i { font-size: 11px; }
+.dt-corporate .dt-hero-progress {
+    padding: 14px 17px;
+    border-radius: 9px;
+}
+.dt-corporate .dt-route { margin-top: 15px; padding-top: 14px; }
+/* Con el panel minimizado no debe quedar el espacio vacío de las partes ocultas. */
+.dt-corporate.dt-dash-collapsed .dt-hero-main { row-gap: 0; }
+.dt-corporate.dt-dash-collapsed .dt-hero-progress { max-height: 0; margin: 0; padding: 0; border: 0; }
+.dt-corporate.dt-dash-collapsed .dt-route { max-height: 0; margin: 0; padding: 0; border: 0; }
+.dt-corporate .dt-closed { border-radius: 8px; box-shadow: none; }
+
+/* 3 · Estado de la tarea: una notificación de sistema, no un anuncio. */
+.dt-corporate .dt-tarea {
+    border-radius: 8px;
+    box-shadow: none;
+    gap: 12px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+}
+.dt-corporate .dt-tarea__ico { width: 30px; flex-basis: 30px; height: 30px; border-radius: 6px; }
+.dt-corporate .dt-tarea__txt b { font-size: 12px; font-weight: 730; }
+.dt-corporate .dt-tarea__txt > span { font-size: 11px; line-height: 1.5; }
+.dt-corporate .dt-tarea__meta { font-size: 10px; margin-top: 2px; }
+.dt-corporate .dt-tarea__btn {
+    border-radius: 6px;
+    font-size: 10.5px;
+    padding: 7px 11px;
+}
+
+/* 4 · Navegación técnica: pestañas lineales, no pastillas. */
+.dt-corporate #detalleTabs {
+    top: 0;
+    padding: 0 11px !important;
+    margin-bottom: 13px !important;
+    gap: 2px !important;
+    border-radius: 9px !important;
+    border: 1px solid #e1e6ed !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+.dt-corporate #detalleTabs .nav-link {
+    min-height: 44px;
+    padding: 11px 12px !important;
+    border: 0 !important;
+    border-bottom: 2px solid transparent !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    font-weight: 700 !important;
+    font-size: 10.5px !important;
+    letter-spacing: .16px !important;
+    color: #677289 !important;
+}
+.dt-corporate #detalleTabs .nav-link:hover:not(.active) {
+    background: #f8fafc !important;
+    color: #373149 !important;
+}
+.dt-corporate #detalleTabs .nav-link.active {
+    background: #fff !important;
+    color: #2e2940 !important;
+    border-bottom-color: #5e507c !important;
+    box-shadow: none !important;
+}
+.dt-corporate #detalleTabs .nav-link.text-danger:not(.active) { color: #ad4343 !important; }
+.dt-corporate #detalleTabs .nav-link.active .tab-progress-ring::after { background: #fff; }
+
+/* 5 · Un lenguaje de superficies para TODAS las pestañas. */
+.dt-corporate .form-section {
+    border: 1px solid #e1e6ed !important;
+    border-radius: 10px !important;
+    background: #fff !important;
+    box-shadow: 0 1px 3px rgba(22, 29, 49, .04) !important;
+    padding: clamp(18px, 1.4vw, 25px) !important;
+}
+.dt-corporate .section-title-sm {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid #e5eaf1 !important;
+    margin-bottom: 16px !important;
+    padding-left: 12px !important;
+    padding-bottom: 13px !important;
+    font-size: 11.5px !important;
+    font-weight: 750 !important;
+    letter-spacing: .42px !important;
+    line-height: 1.4;
+}
+.dt-corporate .section-title-sm::before {
+    top: 1px;
+    bottom: auto;
+    height: 15px;
+    width: 3px;
+    border-radius: 2px;
+    background: #6a548d;
+}
+.dt-corporate .section-title-actions { gap: 7px; flex-shrink: 0; }
+.dt-corporate .form-subcard {
+    background: #fcfdfe;
+    border: 1px solid #e4e8ef;
+    border-radius: 8px;
+    padding: 16px 18px;
+    box-shadow: none;
+}
+.dt-corporate .form-subcard:hover { border-color: #e4e8ef; box-shadow: none; }
+.dt-corporate .form-subcard-title { border-bottom: 1px solid #e7ebf1; }
+.dt-corporate .form-subcard-title i {
+    background: #eff0f5;
+    border-radius: 5px;
+    color: #504168 !important;
+}
+.dt-corporate .form-section .p-3.border.rounded,
+.dt-corporate .form-section .border.rounded.bg-light,
+.dt-corporate .pro-card,
+.dt-corporate .pro-card-gray,
+.dt-corporate .pro-card-red {
+    border-radius: 8px !important;
+    box-shadow: none !important;
+}
+.dt-corporate .form-section .p-3.border.rounded,
+.dt-corporate .form-section .border.rounded.bg-light {
+    background: #fafbfc !important;
+    border-color: #e4e8ef !important;
+}
+.dt-corporate .mod-label,
+.dt-corporate .pro-label {
+    color: #68748b !important;
+    font-size: 10px;
+    font-weight: 720 !important;
+    letter-spacing: .35px !important;
+}
+.dt-corporate .erp-input,
+.dt-corporate .pro-input,
+.dt-corporate .form-control,
+.dt-corporate .form-select {
+    border-radius: 6px !important;
+}
+.dt-corporate .btn,
+.dt-corporate .btn-edit-inline,
+.dt-corporate .btn-save-inline,
+.dt-corporate .btn-cancel-inline,
+.dt-corporate .pro-btn {
+    border-radius: 6px !important;
+}
+.dt-corporate .btn-dark { background: #2d2940 !important; box-shadow: none !important; }
+.dt-corporate .btn-dark:hover:not(:disabled) { background: #413554 !important; transform: none; }
+.dt-corporate .btn-danger { box-shadow: none !important; }
+.dt-corporate .form-section.edit-mode {
+    border-color: #9c8db4 !important;
+    box-shadow: 0 0 0 2px rgba(107, 91, 145, .09) !important;
+}
+.dt-corporate .form-section .alert-danger,
+.dt-corporate .alert-secondary,
+.dt-corporate .op-tarifa-alert {
+    border-radius: 7px !important;
+}
+.dt-corporate .resp-widget {
+    background: #f8fafc !important;
+    border: 1px solid #e1e6ed;
+    border-radius: 7px;
+    padding: 10px 12px;
+}
+.dt-corporate .resp-widget-icon { background: #514171; box-shadow: none; border-radius: 6px; }
+
+/* 6 · Transporte y Marítimo: lectura estructurada de responsable y ruta. */
+.dt-corporate .op-resumen { margin-bottom: 16px !important; }
+.dt-corporate .op-hero {
+    gap: 11px 18px;
+    margin-bottom: 12px;
+    align-items: center;
+}
+.dt-corporate .op-hero-main { gap: 10px; }
+.dt-corporate .op-hero-icon {
+    background: #f0eef5;
+    color: #52446f;
+    border: 1px solid #e6e2ed;
+    border-radius: 7px;
+    width: 35px;
+    height: 35px;
+    box-shadow: none;
+}
+.dt-corporate .op-hero-eyebrow {
+    color: #778298;
+    font-size: 10px;
+    letter-spacing: .4px;
+    font-weight: 700;
+}
+.dt-corporate .op-hero-title {
+    color: #202b40;
+    font-size: 16px;
+    font-weight: 750;
+    letter-spacing: -.25px;
+}
+.dt-corporate .op-chips { gap: 6px; }
+.dt-corporate .op-chip {
+    border-radius: 5px;
+    font-size: 10px;
+    padding: 5px 9px;
+    font-weight: 650;
+    letter-spacing: .05px;
+    color: #45536b;
+    background: #f9fafc;
+    border-color: #e3e8ef;
+}
+.dt-corporate .op-route {
+    border: 1px solid #e4e8ef;
+    background: #f8fafc;
+    border-radius: 8px;
+    padding: 17px 20px;
+    gap: 12px;
+    margin-bottom: 12px;
+    box-shadow: none;
+}
+.dt-corporate #det-transporte .op-route {
+    display: grid;
+    grid-template-columns: minmax(130px,1fr) 56px minmax(165px,1.15fr) 56px minmax(145px,1fr);
+    column-gap: 12px;
+    align-items: center;
+}
+.dt-corporate .op-route-port { gap: 3px; min-width: 0; }
+.dt-corporate .op-route-eyebrow {
+    color: #7b879a;
+    letter-spacing: .45px;
+    font-size: 9px;
+}
+.dt-corporate .op-route-nombre {
+    font-size: clamp(13px, 1.15vw, 16px);
+    font-weight: 750;
+    color: #1e293e;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+}
+.dt-corporate .op-route-sub {
+    color: #758199;
+    min-height: 0;
+    font-size: 10px;
+    margin-bottom: 4px;
+}
+.dt-corporate .op-route-date-label { color: #78849a; font-size: 9px; }
+.dt-corporate .op-route-date-val { font-size: 10.5px; font-weight: 720; }
+.dt-corporate .op-route-connector {
+    flex: 0 0 56px;
+    min-width: 0;
+}
+.dt-corporate .op-route-connector-line { border-top: 1px solid #b6adca; }
+.dt-corporate .op-route-connector::after { border-left-color: #b6adca; }
+.dt-corporate .op-route-marker {
+    width: 24px;
+    height: 24px;
+    border-width: 1px;
+    font-size: 11px;
+    border-color: #7b6c96;
+    color: #5d4f79;
+    box-shadow: 0 0 0 3px #f8fafc;
+}
+.dt-corporate .op-route-nota { font-size: 10px; margin-bottom: 12px; }
+.dt-corporate .op-route-edit,
+.dt-corporate .op-route-edit-stop { border-radius: 8px; }
+.dt-corporate .op-timeline-strip { border-radius: 7px; }
+.dt-corporate .op-timeline-item { padding: 10px 13px; }
+
+/* 7 · Seguimiento, asignación y otros desplegables. No tocar collapse/aria. */
+.dt-corporate .ter-ruta-toggle,
+.dt-corporate .op-toggle {
+    background: #fff;
+    border: 1px solid #e0e5ed;
+    border-radius: 7px;
+    box-shadow: none;
+    padding: 11px 14px;
+    gap: 11px;
+}
+.dt-corporate .ter-ruta-toggle {
+    border-left: 3px solid #79689b;
+    background: #faf9fc;
+}
+.dt-corporate .ter-ruta-toggle:hover,
+.dt-corporate .op-toggle:hover {
+    background: #f7f7fa;
+    border-color: #c9c4d7;
+    box-shadow: none;
+}
+.dt-corporate .ter-ruta-toggle__icon,
+.dt-corporate .op-toggle__icon {
+    width: 30px;
+    height: 30px;
+    flex-basis: 30px;
+    background: #f2f1f7;
+    border: 1px solid #e6e1ed;
+    border-radius: 6px;
+    color: #5c4e78;
+}
+.dt-corporate .ter-ruta-toggle__label strong,
+.dt-corporate .op-toggle__label strong {
+    color: #273248;
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: .1px;
+}
+.dt-corporate .ter-ruta-toggle__resumen,
+.dt-corporate .op-toggle__estado { font-size: 10px; }
+.dt-corporate .ter-ruta-toggle__chevron,
+.dt-corporate .op-toggle__chevron { color: #65718a; }
+.dt-corporate .ter-ruta-body,
+.dt-corporate .op-toggle-body {
+    border-radius: 0 0 7px 7px;
+    border-color: #e1e6ed;
+}
+.dt-corporate .op-toggle-body { padding: 18px 20px; }
+.dt-corporate .ter-sub-pills,
+.dt-corporate .container-subtabs {
+    border: 1px solid #e5e9f0;
+    border-radius: 7px;
+    background: #fff;
+    box-shadow: none;
+}
+.dt-corporate .ter-sub-pills .nav-link,
+.dt-corporate .container-subtabs .nav-link { border-radius: 5px; }
+.dt-corporate .ter-sub-pills .nav-link.active,
+.dt-corporate .container-subtabs .nav-link.active {
+    background: #efedf5 !important;
+    color: #3c3352 !important;
+    border-color: #ded7e9 !important;
+    box-shadow: none !important;
+}
+
+/* 8 · Documental, Gate, LAR, Courier, Extracostos e Historial. */
+.dt-corporate .pro-wrapper {
+    border: 1px solid #e1e6ed !important;
+    border-radius: 9px !important;
+    box-shadow: none !important;
+}
+.dt-corporate .pro-sidebar { background: #f7f8fb !important; }
+.dt-corporate .pro-content-area { padding: 22px 24px !important; }
+.dt-corporate .pro-nav-btn { border-radius: 6px !important; }
+.dt-corporate .pro-card-gray { background: #f8fafc !important; }
+.dt-corporate .pro-content-area .rounded.border.bg-white,
+.dt-corporate .pro-content-area .p-3.rounded.border {
+    border-radius: 7px !important;
+}
+.dt-corporate #det-extracostos .table-responsive {
+    border-radius: 7px !important;
+    box-shadow: none !important;
+}
+.dt-corporate #det-extracostos thead th {
+    background: #f5f7fa !important;
+    color: #5f6b82 !important;
+}
+.dt-corporate #historialTabsDet .nav-link {
+    border-radius: 6px !important;
+    font-weight: 700;
+}
+.dt-corporate #det-historial .tab-content .rounded { border-radius: 7px !important; }
+.dt-corporate #det-historial .tab-content .rounded:hover { transform: none; }
+.dt-corporate .op-tarifa-alert--compact,
+.dt-corporate .resp-pagado,
+.dt-corporate .resp-responsable { border-radius: 6px !important; }
+
+/* 9 · Adaptación a notebook y pantallas medianas: nunca recortar acciones. */
+@media (max-width: 1500px) {
+    .dt-corporate .dt-corp-toolbar {
+        grid-template-columns: minmax(0,1fr);
+    }
+    .dt-corporate .dt-corp-toolbar .dt-hero-actions { justify-content: flex-start; }
+}
+@media (max-width: 1199.98px) {
+    .dt-corporate .dt-hero-main { grid-template-columns: minmax(0,1fr); }
+    .dt-corporate .dt-hero { padding: 18px 21px; }
+}
+@media (max-width: 1030px) {
+    .dt-corporate #det-transporte .op-route {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+    }
+    .dt-corporate #det-transporte .op-route-connector {
+        align-self: center;
+        width: 100%;
+        min-height: 30px;
+        flex: 0 0 30px;
+    }
+    .dt-corporate #det-transporte .op-route-connector-line {
+        left: 50%; right: auto;
+        top: 0; bottom: 7px;
+        width: 0; height: auto;
+        border-top: 0;
+        border-left: 1px solid #b6adca;
+        transform: none;
+    }
+    .dt-corporate #det-transporte .op-route-connector::after {
+        top: auto; bottom: 0;
+        right: auto; left: 50%;
+        transform: translateX(-50%);
+        border-left: 5px solid transparent;
+        border-right: 5px solid transparent;
+        border-top: 7px solid #b6adca;
+        border-bottom: 0;
+    }
+    .dt-corporate #det-transporte .op-route-port--end {
+        align-items: flex-start;
+        text-align: left;
+    }
+    .dt-corporate #det-transporte .op-route-port--end .op-route-date { flex-direction: row; }
+}
+@media (max-width: 767.98px) {
+    .dt-premium.dt-corporate { padding: 12px 12px 36px !important; }
+    .dt-corporate .dt-corp-toolbar { padding: 11px; }
+    .dt-corporate .dt-corp-toolbar .dt-hero-actions { gap: 5px; }
+    .dt-corporate .dt-corp-toolbar .dt-hbtn { padding: 7px 9px; }
+    .dt-corporate .dt-corp-toolbar .dt-hbtn span { display: inline; }
+    .dt-corporate .dt-hero { padding: 16px; border-radius: 9px; }
+    .dt-corporate .dt-booking { font-size: 26px; overflow-wrap: anywhere; }
+    .dt-corporate .dt-chips-alerts { margin-left: 0; }
+    .dt-corporate #detalleTabs { top: 0; padding: 0 6px !important; }
+    .dt-corporate #detalleTabs .nav-link { min-height: 40px; padding: 10px 11px !important; }
+    .dt-corporate .form-section { padding: 16px !important; }
+    .dt-corporate .section-title-sm { flex-wrap: wrap; align-items: flex-start; }
+    .dt-corporate .op-hero { align-items: flex-start; }
+    .dt-corporate .op-chips { width: 100%; }
+    .dt-corporate .op-route { padding: 14px; }
+    .dt-corporate .op-toggle-body { padding: 13px; }
+    .dt-corporate .pro-content-area { padding: 17px 15px !important; }
+    .dt-corporate .dt-tarea { align-items: flex-start; }
+    .dt-corporate .dt-tarea__btn { max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .dt-corporate .dt-corp-toolbar .dt-hbtn { transition: none; }
+}
+
+/* ========================================================================== 
+   2ª pasada — densidad y alineación de contenido (24-nov-2026)
+   La pantalla es un ERP de trabajo: agrupaciones reales, no tarjetas decorativas.
+   ========================================================================== */
+
+/* Evita que los registros de información corta se dispersen en monitores grandes. */
+.dt-premium.dt-corporate {
+    max-width: 1640px !important;
+}
+.dt-corporate .form-section {
+    padding: clamp(17px, 1.25vw, 23px) !important;
+}
+.dt-corporate .form-section > .section-title-sm,
+.dt-corporate .form-section > form > .section-title-sm {
+    margin-bottom: 13px !important;
+}
+.dt-corporate .op-resumen {
+    margin-bottom: 0 !important;
+}
+
+/* Marítimo: ruta + 3 hitos deben verse como una única unidad de decisión.
+   La ruta ocupa el sector principal, y las fechas un panel lateral legible. */
+.dt-corporate .op-maritime-dashboard {
+    display: grid;
+    grid-template-columns: minmax(0, 1.72fr) minmax(290px, .82fr);
+    gap: 12px;
+    align-items: stretch;
+}
+.dt-corporate .op-maritime-dashboard .op-route {
+    margin: 0;
+    min-width: 0;
+    min-height: 152px;
+    padding: 15px 17px;
+    gap: 8px;
+    align-items: center;
+}
+.dt-corporate .op-maritime-dashboard .op-route-port {
+    min-width: 0;
+}
+.dt-corporate .op-maritime-dashboard .op-route-nombre {
+    font-size: 15px;
+}
+.dt-corporate .op-maritime-dashboard .op-route-connector {
+    flex: 0 0 55px;
+}
+.dt-corporate .op-maritime-dashboard .op-route-connector-caption {
+    font-size: 9px;
+}
+.dt-corporate .op-maritime-dashboard .op-route-port--end {
+    text-align: left;
+    align-items: flex-start;
+}
+.dt-corporate .op-maritime-dashboard .op-route-port--end .op-route-date {
+    flex-direction: row;
+}
+.dt-corporate .op-maritime-dashboard .op-timeline-strip {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    border-radius: 8px;
+    background: #fafbfc;
+    overflow: hidden;
+}
+.dt-corporate .op-maritime-dashboard .op-timeline-item {
+    min-height: 49px;
+    padding: 10px 14px;
+    border-right: 0;
+    border-bottom: 1px solid #e4e8ef;
+    gap: 11px;
+}
+.dt-corporate .op-maritime-dashboard .op-timeline-item:last-child { border-bottom: 0; }
+.dt-corporate .op-maritime-dashboard .op-timeline-item i {
+    font-size: 14px;
+}
+.dt-corporate .op-maritime-dashboard .op-timeline-item > div {
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 7px;
+}
+.dt-corporate .op-maritime-dashboard .op-timeline-label {
+    font-size: 9px;
+    line-height: 1.35;
+}
+.dt-corporate .op-maritime-dashboard .op-timeline-val {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* Matriz/B-L: 7/5 en lugar de columnas simétricas y alturas artificiales.
+   El panel de B/L crece solo si realmente hay información que mostrar. */
+.dt-corporate .mbl-editor-grid { align-items: flex-start; }
+.dt-corporate .mbl-editor-grid > [class*="col-"] { min-width: 0; }
+.dt-corporate .mbl-editor-grid .form-subcard {
+    height: auto !important;
+    min-height: 0;
+    padding: 16px 17px;
+    background: #fff;
+    border-color: #dfe4eb;
+}
+.dt-corporate .mbl-editor-grid .form-subcard-title {
+    margin-bottom: 13px;
+    padding-bottom: 11px;
+    font-size: 11px;
+    letter-spacing: .24px;
+}
+.dt-corporate .mbl-editor-grid .form-subcard .status-toggle-row { margin-bottom: 9px; }
+.dt-corporate .mbl-editor-grid .form-control,
+.dt-corporate .mbl-editor-grid .erp-input { max-width: 100%; }
+.dt-corporate .mbl-send-evidence {
+    width: auto !important;
+    min-width: 190px;
+    max-width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding-inline: 15px !important;
+    background: #293248 !important;
+    border-radius: 6px !important;
+}
+.dt-corporate .mbl-send-evidence:hover { background: #3e465b !important; }
+.dt-corporate .mbl-save-action {
+    width: auto !important;
+    min-width: 220px;
+    max-width: 100%;
+    padding-inline: 22px !important;
+    min-height: 36px;
+}
+.dt-corporate #form-matriz-bl .stepper-trazabilidad {
+    padding-block: 3px;
+}
+.dt-corporate #form-matriz-bl > .form-subcard {
+    padding: 14px 17px;
+    border-color: #dfe4eb;
+}
+.dt-corporate #form-matriz-bl .form-subcard-title {
+    margin-bottom: 11px;
+}
+.dt-corporate #form-matriz-bl .step-item .step-title { font-size: 9px; }
+
+/* Los paneles con toggles dejan de sentirse como una tarjeta sobre otra. */
+.dt-corporate .op-toggle-wrap,
+.dt-corporate .ter-ruta-wrap { margin-bottom: 10px !important; }
+.dt-corporate .op-toggle-body { padding: 16px 18px; }
+.dt-corporate .op-toggle-body .form-subcard,
+.dt-corporate .op-toggle-body .p-3.bg-white.rounded.border {
+    border-color: #e5e9ef !important;
+    border-radius: 7px !important;
+    box-shadow: none !important;
+}
+.dt-corporate .op-route-edit .op-route-edit-stop {
+    min-width: 0;
+}
+.dt-corporate .op-route-edit .op-route-edit-sub { gap: 8px 12px; }
+
+/* Consistencia de los selectores de varios contenedores, Historial y Documental. */
+.dt-corporate .container-subtabs { padding: 4px 6px; margin-bottom: 10px; }
+.dt-corporate .container-subtabs-hint { margin: 6px 0 11px; font-size: 10px; }
+.dt-corporate .pro-content-area { padding: 18px 21px !important; }
+.dt-corporate .pro-subtitle { margin-bottom: 14px !important; }
+.dt-corporate .pro-card,
+.dt-corporate .pro-card-gray { padding: 15px 17px; }
+.dt-corporate .pro-card .pro-title,
+.dt-corporate .pro-card-gray .pro-title { margin-bottom: 10px; }
+
+/* Diseño responsivo de las agrupaciones: el contenido nunca se corta. */
+@media (max-width: 1340px) {
+    .dt-corporate .op-maritime-dashboard {
+        grid-template-columns: minmax(0, 1.35fr) minmax(270px, .95fr);
+    }
+    .dt-corporate .op-maritime-dashboard .op-route-connector { flex-basis: 35px; }
+}
+@media (max-width: 1090px) {
+    .dt-corporate .op-maritime-dashboard {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .dt-corporate .op-maritime-dashboard .op-route {
+        min-height: 0;
+    }
+    .dt-corporate .op-maritime-dashboard .op-timeline-strip {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .dt-corporate .op-maritime-dashboard .op-timeline-item {
+        border-bottom: 0;
+        border-right: 1px solid #e4e8ef;
+    }
+    .dt-corporate .op-maritime-dashboard .op-timeline-item:last-child { border-right: 0; }
+    .dt-corporate .op-maritime-dashboard .op-timeline-item > div {
+        display: block;
+    }
+}
+@media (max-width: 767.98px) {
+    .dt-corporate .mbl-editor-grid .form-subcard { padding: 14px; }
+    .dt-corporate .mbl-save-action, .dt-corporate .mbl-send-evidence {
+        width: 100% !important;
+        min-width: 0;
+    }
+    .dt-corporate .op-maritime-dashboard .op-route {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .dt-corporate .op-maritime-dashboard .op-route-connector { min-height: 35px; }
+    .dt-corporate .op-maritime-dashboard .op-timeline-strip {
+        grid-template-columns: 1fr;
+    }
+    .dt-corporate .op-maritime-dashboard .op-timeline-item {
+        border-right: 0;
+        border-bottom: 1px solid #e4e8ef;
+    }
+    .dt-corporate .op-maritime-dashboard .op-timeline-item:last-child { border-bottom: 0; }
+    .dt-corporate .op-maritime-dashboard .op-timeline-item > div {
+        display: flex;
+    }
+}
+
+
+/* ==========================================================================
+   3ª pasada · normalización de TODAS las pestañas
+   Anchos funcionales, paneles compactos y jerarquía de información.
+   No modifica display/disabled de formularios en modo lectura o edición.
+   ========================================================================== */
+
+/* Sistema común: ritmo consistente y tipografía ejecutiva */
+.dt-corporate > .tab-content { min-width: 0; }
+.dt-corporate > .tab-content > .tab-pane { min-width: 0; }
+.dt-corporate > .tab-content > .tab-pane > .form-section,
+.dt-corporate > .tab-content > .tab-pane > form > .form-section,
+.dt-corporate #det-transporte .form-section {
+    border-color: #e0e5ed !important;
+}
+.dt-corporate .form-section .form-subcard {
+    box-shadow: none !important;
+}
+.dt-corporate .form-section > .row,
+.dt-corporate .form-section > form > .row {
+    --bs-gutter-x: 1rem;
+    --bs-gutter-y: 1rem;
+}
+.dt-corporate .form-section .row.g-4 {
+    --bs-gutter-x: 1.125rem;
+    --bs-gutter-y: 1.125rem;
+}
+.dt-corporate .form-section .row.g-3 {
+    --bs-gutter-x: 1rem;
+    --bs-gutter-y: .875rem;
+}
+.dt-corporate .form-section .row.g-2 {
+    --bs-gutter-x: .75rem;
+    --bs-gutter-y: .75rem;
+}
+.dt-corporate .form-section .mod-label {
+    font-size: 10px !important;
+    line-height: 1.4;
+    margin-bottom: 5px;
+    color: #68748a !important;
+}
+.dt-corporate .form-section .erp-input,
+.dt-corporate .form-section .inline-field,
+.dt-corporate .form-section .form-control,
+.dt-corporate .form-section .form-select {
+    min-width: 0;
+    border-color: #dce2eb;
+}
+.dt-corporate .form-section .form-control:focus,
+.dt-corporate .form-section .form-select:focus {
+    border-color: #8c80aa;
+    box-shadow: 0 0 0 3px rgba(107,91,145,.11);
+}
+.dt-corporate .form-section .form-subcard-title {
+    font-size: 10.5px;
+    letter-spacing: .3px;
+    color: #29354a !important;
+}
+.dt-corporate .form-section .btn,
+.dt-corporate .form-section .btn-edit-inline,
+.dt-corporate .form-section .btn-save-inline {
+    font-weight: 690 !important;
+}
+.dt-corporate .form-section .btn-outline-dark {
+    border-color: #abb4c3;
+    color: #344054;
+}
+.dt-corporate .form-section .btn-outline-dark:hover {
+    background: #344054;
+    color: #fff;
+}
+.dt-corporate .form-section hr { border-color: #e4e8ef; opacity: 1; }
+.dt-corporate .form-section .border-top,
+.dt-corporate .form-section .border-bottom { border-color: #e4e8ef !important; }
+.dt-corporate .op-chip-divider { margin-inline: 2px; color: #9aa3b2; }
+
+/* Marítimo: datos comerciales agrupados junto a nave/naviera. */
+.dt-corporate #det-maritimo .op-hero {
+    display: grid;
+    grid-template-columns: minmax(250px, .9fr) minmax(0, 1.5fr);
+    align-items: center;
+    gap: 10px 18px;
+    margin-bottom: 13px;
+}
+.dt-corporate #det-maritimo .op-chips {
+    justify-content: flex-end;
+    gap: 6px;
+}
+.dt-corporate #det-maritimo .op-route-port--end {
+    align-items: flex-start;
+    text-align: left;
+}
+.dt-corporate #det-maritimo .op-resumen .op-route-port--end .op-route-date {
+    flex-direction: row;
+}
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route {
+    grid-template-columns: minmax(0,1fr);
+}
+.dt-corporate #det-maritimo .op-timeline-val {
+    color: #243149;
+}
+.dt-corporate #det-maritimo .op-tarifa-alert {
+    padding: 9px 12px;
+    margin-block: 10px;
+}
+
+/* Matriz/B-L: el panel derecho agrupa ficha, trazabilidad y guardado.
+   La trazabilidad deja de ser una franja aislada de ancho completo. */
+.dt-corporate #form-matriz-bl .mbl-editor-grid {
+    --bs-gutter-x: .875rem;
+    --bs-gutter-y: .875rem;
+    align-items: start;
+    margin-bottom: 0 !important;
+}
+.dt-corporate #form-matriz-bl .mbl-right-rail {
+    min-width: 0;
+}
+.dt-corporate #form-matriz-bl .mbl-track-summary {
+    margin-top: 12px !important;
+    padding: 15px 14px !important;
+}
+.dt-corporate #form-matriz-bl .mbl-track-summary .form-subcard-title {
+    margin-bottom: 8px;
+}
+.dt-corporate #form-matriz-bl .mbl-track-summary .stepper-trazabilidad {
+    margin-bottom: 0 !important;
+}
+.dt-corporate #form-matriz-bl .mbl-track-summary .step-circle {
+    transform: scale(.87);
+}
+.dt-corporate #form-matriz-bl .mbl-track-summary .step-title {
+    font-size: 8.5px;
+    line-height: 1.2;
+}
+.dt-corporate #form-matriz-bl .mbl-save-row {
+    padding-top: 12px !important;
+    border-top: 1px solid #e5e9ef;
+    margin-top: 12px !important;
+}
+.dt-corporate #form-matriz-bl .mbl-save-action {
+    min-width: 0;
+    width: 100% !important;
+    min-height: 37px;
+    font-size: 11px;
+}
+.dt-corporate #form-matriz-bl .mbl-editor-grid .embl { gap: 9px; }
+.dt-corporate #form-matriz-bl .mbl-editor-grid .embl-chips {
+    gap: 5px;
+}
+.dt-corporate #form-matriz-bl .mbl-editor-grid .embl-chip {
+    min-height: 32px;
+    padding: 5px 9px;
+    border-radius: 5px;
+    font-size: 10px;
+    gap: 5px;
+}
+.dt-corporate #form-matriz-bl .mbl-editor-grid .embl-chip i {
+    font-size: 12px;
+}
+.dt-corporate #form-matriz-bl .mbl-editor-grid .embl-pill {
+    padding: 5px 10px;
+    border-radius: 5px;
+    font-size: 10px;
+}
+.dt-corporate #form-matriz-bl .mbl-editor-grid .embl-lugar {
+    padding-top: 9px;
+    gap: 7px;
+    border-top-style: solid;
+}
+.dt-corporate #form-matriz-bl .mbl-editor-grid .status-toggle-row {
+    padding: 2px 0;
+}
+.dt-corporate #form-matriz-bl .mbl-editor-grid .mbl-guardado {
+    padding-block: 5px;
+}
+.dt-corporate #form-matriz-bl .mbl-editor-grid .mbl-send-evidence {
+    font-size: 10.5px !important;
+    min-height: 34px;
+    padding: 7px 12px !important;
+}
+/* Correcciones: registros y solicitud visualmente subordinados a la matriz. */
+.dt-corporate #det-maritimo .corr-bl-card {
+    background: #fafbfc;
+    border-color: #e1e5ec;
+    border-radius: 7px;
+}
+.dt-corporate #det-maritimo .corr-bl-nueva {
+    border-color: #cbd3e0;
+    border-radius: 7px;
+    box-shadow: none;
+}
+.dt-corporate #det-maritimo .corr-bl-chip {
+    background: #f1eef5;
+    color: #514171;
+    border-radius: 4px;
+}
+
+/* Transporte: fichas de camión y estados compactos, sin quitar seguimiento. */
+.dt-corporate #det-transporte .form-section .op-resumen {
+    margin-bottom: 14px !important;
+}
+.dt-corporate #det-transporte .op-hero {
+    margin-bottom: 10px;
+    gap: 9px 12px;
+}
+.dt-corporate #det-transporte .op-route {
+    padding: 14px 16px;
+    min-height: 102px;
+    background: #fafbfc;
+}
+.dt-corporate #det-transporte .op-route-port {
+    justify-content: center;
+}
+.dt-corporate #det-transporte .op-route-nombre {
+    font-size: 14px;
+}
+.dt-corporate #det-transporte .op-route-connector {
+    flex-basis: 42px;
+}
+.dt-corporate #det-transporte .ter-ruta-toggle,
+.dt-corporate #det-transporte .op-toggle {
+    min-height: 51px;
+    padding: 10px 13px;
+}
+.dt-corporate #det-transporte .op-toggle-body {
+    background: #fff;
+}
+.dt-corporate #det-transporte .op-route-edit-stop {
+    background: #fbfcfd;
+    border: 1px solid #e3e7ef;
+    padding: 14px;
+}
+.dt-corporate #det-transporte .op-route-edit {
+    gap: 9px;
+}
+.dt-corporate #det-transporte .ter-sub-pills {
+    margin-bottom: 14px !important;
+}
+.dt-corporate #det-transporte .ter-sub-pills .nav-link {
+    padding: 7px 11px !important;
+    font-size: 10.5px !important;
+}
+.dt-corporate #det-transporte .container-subtabs {
+    margin-bottom: 8px;
+}
+.dt-corporate #det-transporte .resp-widget {
+    margin-top: 12px;
+}
+
+/* Documental: navegación estable, contenido con espacios de trabajo reales.
+   Se respetan todos los switches, badges de estado y edición de certificados. */
+.dt-corporate #det-documental .doc-corp {
+    --dc-side: 214px;
+    --dc-line: #e2e6ed;
+    --dc-soft: #f8fafc;
+}
+.dt-corporate #det-documental .doc-corp .pro-wrapper {
+    min-height: 0 !important;
+    border-radius: 9px !important;
+    box-shadow: none !important;
+    background: linear-gradient(90deg,
+        #f7f9fb 0, #f7f9fb calc(var(--dc-side) - 1px),
+        #e1e5ec calc(var(--dc-side) - 1px), #e1e5ec var(--dc-side),
+        #fff var(--dc-side)) !important;
+}
+.dt-corporate #det-documental .doc-corp .pro-sidebar {
+    padding: 16px 11px !important;
+}
+.dt-corporate #det-documental .doc-corp .pro-nav-btn {
+    font-size: 11px !important;
+    padding: 9px 9px 9px 11px !important;
+    border-radius: 6px !important;
+}
+.dt-corporate #det-documental .doc-corp .pro-content-area {
+    height: auto !important;
+    max-height: none !important;
+    padding: 19px 21px 22px !important;
+}
+.dt-corporate #det-documental .doc-corp .pro-topbar {
+    margin-bottom: 12px !important;
+}
+.dt-corporate #det-documental .doc-corp .pro-title {
+    font-size: 14px !important;
+    letter-spacing: -.1px !important;
+}
+.dt-corporate #det-documental .doc-corp .pro-subtitle {
+    font-size: 11.5px;
+    margin-bottom: 10px !important;
+}
+.dt-corporate #det-documental .doc-corp .row.g-4,
+.dt-corporate #det-documental .doc-corp .row.g-3 {
+    --bs-gutter-x: 1rem;
+    --bs-gutter-y: .9rem;
+}
+.dt-corporate #det-documental .doc-corp .pro-card,
+.dt-corporate #det-documental .doc-corp .pro-card-gray,
+.dt-corporate #det-documental .doc-corp .pro-card-red {
+    padding: 14px 16px;
+    border-radius: 7px !important;
+}
+.dt-corporate #det-documental .doc-corp .pro-nav-estado { font-size: 9.5px; }
+.dt-corporate #det-documental .doc-corp .pro-btn { border-radius: 6px !important; }
+
+/* Gate: un formulario de gestión, no tres columnas dispersas. */
+.dt-corporate #det-gate .form-section {
+    max-width: 1320px;
+    margin-inline: auto;
+}
+.dt-corporate #det-gate .form-section > .row {
+    --bs-gutter-x: 1rem;
+    --bs-gutter-y: .9rem;
+}
+.dt-corporate #det-gate .dt-gate-costo {
+    border-radius: 7px;
+    margin-bottom: 15px;
+    padding: 10px 12px;
+}
+
+/* Almacenamiento: ingreso y retiro como dos fases contiguas. */
+.dt-corporate #det-almacenamiento .form-section > .row.g-4 {
+    --bs-gutter-x: 1.3rem;
+    --bs-gutter-y: 1rem;
+}
+.dt-corporate #det-almacenamiento .form-section > .row.g-4 > .col-md-6 {
+    padding-inline: 15px !important;
+}
+.dt-corporate #det-almacenamiento .form-section > .row.g-4 > .col-md-6 + .col-md-6 {
+    border-left: 1px solid #e0e5ed !important;
+}
+.dt-corporate #det-almacenamiento .form-section > .row.g-4 > .col-md-6 > h6.mod-label {
+    font-size: 11px !important;
+    font-weight: 760 !important;
+    padding-bottom: 12px !important;
+    margin-bottom: 13px !important;
+    color: #354058 !important;
+}
+.dt-corporate #det-almacenamiento .p-3.border.rounded {
+    background: #fbfcfd !important;
+    padding: 13px 14px !important;
+    border-radius: 7px !important;
+}
+.dt-corporate #det-almacenamiento .form-section .text-end.pt-2.border-top {
+    padding-top: 10px !important;
+}
+
+/* LAR/ELAR: dos bloques de igual prioridad, no una franja vacía. */
+.dt-corporate #det-lar .form-section {
+    max-width: 1260px;
+    margin-inline: auto;
+}
+.dt-corporate #det-lar .form-subcard {
+    height: 100%;
+}
+.dt-corporate #det-lar .form-section > .row.g-3 {
+    --bs-gutter-x: 1rem;
+    --bs-gutter-y: 1rem;
+}
+.dt-corporate #det-lar .form-section > .row.g-3 > [class*="col-"] { min-width: 0; }
+.dt-corporate #det-lar .form-subcard-title {
+    margin-bottom: 12px;
+}
+.dt-corporate #det-lar .form-section .border-top { margin-top: 14px; }
+
+/* Courier: modalidad, tracking y documentos en bloques proporcionales. */
+.dt-corporate #det-courier .form-section {
+    max-width: 1380px;
+    margin-inline: auto;
+}
+.dt-corporate #det-courier .form-section .row.g-3 {
+    --bs-gutter-x: 1rem;
+    --bs-gutter-y: 1rem;
+}
+.dt-corporate #det-courier .form-section .p-3.border.rounded {
+    padding: 14px 16px !important;
+    background: #fbfcfd !important;
+}
+.dt-corporate #det-courier .nav-pills .nav-link {
+    border-radius: 6px !important;
+    font-size: 10.5px !important;
+    padding: 8px 11px !important;
+}
+.dt-corporate #det-courier #courier-fields-det > .row > [class*="col-"] { min-width: 0; }
+
+/* Extracostos: tabla apta para lectura financiera, sin sombras ni franjas. */
+.dt-corporate #det-extracostos .form-section {
+    max-width: 1640px;
+    margin-inline: auto;
+}
+.dt-corporate #det-extracostos .table-responsive {
+    overflow-x: auto;
+    border: 1px solid #e0e5ec !important;
+    border-radius: 8px !important;
+    box-shadow: none !important;
+}
+.dt-corporate #det-extracostos .table {
+    min-width: 800px;
+    font-size: 11px !important;
+    --bs-table-striped-bg: #fafbfc;
+}
+.dt-corporate #det-extracostos .table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #f4f6f9 !important;
+    border-color: #e2e7ee !important;
+    padding-block: 10px !important;
+}
+.dt-corporate #det-extracostos .table tbody td {
+    vertical-align: middle;
+    border-color: #e8ebf1 !important;
+    padding-block: 9px !important;
+}
+.dt-corporate #det-extracostos .table tbody tr:hover > td {
+    background: #f3f5f9 !important;
+}
+.dt-corporate #det-extracostos .ext-resp-select { min-width: 98px; }
+.dt-corporate #det-extracostos .form-section > .text-center.py-4 {
+    padding: 21px !important;
+    border: 1px dashed #d8dfe9 !important;
+}
+
+/* Historial: legible como bitácora de auditoría, con ancho de lectura controlado. */
+.dt-corporate #det-historial .form-section {
+    max-width: 1340px;
+    margin-inline: auto;
+}
+.dt-corporate #historialTabsDet {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px !important;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #e5e9ef;
+}
+.dt-corporate #historialTabsDet .nav-link {
+    font-size: 10.5px !important;
+    padding: 7px 12px !important;
+    border-radius: 6px !important;
+    background: #f7f8fb !important;
+    border-color: #e0e5ed !important;
+    color: #46536a !important;
+    box-shadow: none !important;
+}
+.dt-corporate #historialTabsDet .nav-link.active {
+    background: #332c47 !important;
+    border-color: #332c47 !important;
+    color: #fff !important;
+}
+.dt-corporate #det-historial > .form-section > .tab-content {
+    max-height: 570px !important;
+    scrollbar-color: #c2c9d6 transparent;
+}
+.dt-corporate #det-historial .tab-content .rounded {
+    border-radius: 5px !important;
+    transition: none;
+}
+
+/* Notebook, tablet y teléfono: las formas siempre tienen lectura completa. */
+@media (max-width: 1250px) {
+    .dt-corporate #det-maritimo .op-hero {
+        grid-template-columns: minmax(0,1fr);
+        align-items: start;
+    }
+    .dt-corporate #det-maritimo .op-chips { justify-content: flex-start; }
+    .dt-corporate #det-documental .doc-corp { --dc-side: 198px; }
+}
+@media (max-width: 1090px) {
+    .dt-corporate #det-documental .doc-corp .pro-content-area {
+        padding: 16px !important;
+    }
+    .dt-corporate #form-matriz-bl .mbl-track-summary .step-title { font-size: 8px; }
+}
+@media (max-width: 991.98px) {
+    .dt-corporate #form-matriz-bl .mbl-right-rail { margin-top: 0; }
+    .dt-corporate #det-documental .doc-corp { --dc-side: 174px; }
+    .dt-corporate #det-almacenamiento .form-section > .row.g-4 > .col-md-6 {
+        padding-inline: 12px !important;
+    }
+}
+@media (max-width: 767.98px) {
+    .dt-corporate #det-documental .doc-corp { --dc-side: 0px; }
+    .dt-corporate #det-documental .doc-corp .pro-wrapper {
+        display: flex;
+        flex-direction: column;
+        background: #fff !important;
+        overflow: visible;
+    }
+    .dt-corporate #det-documental .doc-corp .pro-sidebar {
+        position: static;
+        width: 100% !important;
+        padding: 12px !important;
+        border-bottom: 1px solid #e0e5ed !important;
+    }
+    .dt-corporate #det-documental .doc-corp .pro-content-area {
+        width: 100%;
+        min-width: 0;
+        padding: 15px !important;
+    }
+    .dt-corporate #det-almacenamiento .form-section > .row.g-4 > .col-md-6 + .col-md-6 {
+        border-left: none !important;
+        border-top: 1px solid #e0e5ed !important;
+        padding-top: 18px;
+    }
+    .dt-corporate #det-courier .section-title-sm > .d-flex {
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        width: 100%;
+    }
+    .dt-corporate #historialTabsDet .nav-link {
+        padding: 7px 10px !important;
+    }
+}
+
+
+/* Matriz y B/L: el contenedor exterior deja de sumar otra tarjeta redundante.
+   Permanecen el título desplegable y los paneles interiores intactos. */
+.dt-corporate #det-maritimo .form-section:has(> .op-toggle-wrap) {
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+.dt-corporate #det-maritimo .form-section:has(> .op-toggle-wrap) > .op-toggle-wrap > .op-toggle {
+    background: #fff;
+    border: 1px solid #dfe5ed;
+    border-radius: 8px;
+    padding: 12px 15px;
+}
+.dt-corporate #det-maritimo .form-section:has(> .op-toggle-wrap) > .op-toggle-wrap > .collapse > .op-toggle-body {
+    border: 1px solid #e0e5ed;
+    border-top: 0;
+    padding: 16px;
+    background: #fff;
+    border-radius: 0 0 8px 8px;
+}
+.dt-corporate #det-maritimo .form-section:has(> .op-toggle-wrap) > .op-toggle-wrap > .op-toggle[aria-expanded="true"] {
+    border-radius: 8px 8px 0 0;
+}
+@media (max-width: 767.98px) {
+    .dt-corporate #det-maritimo .form-section:has(> .op-toggle-wrap) > .op-toggle-wrap > .collapse > .op-toggle-body {
+        padding: 12px;
+    }
+}
+
+
+/* Noviembre 24 · cierre Matriz/B-L: tres paneles realmente alineados
+   (Matriz / B-L / Trazabilidad), dropdowns y acciones compactas. */
+.dt-corporate #form-matriz-bl .mbl-editor-grid {
+    --bs-gutter-x: 12px;
+    --bs-gutter-y: 12px;
+    align-items: stretch;
+    margin-bottom: 0 !important;
+}
+.dt-corporate #form-matriz-bl .mbl-matrix-col,
+.dt-corporate #form-matriz-bl .mbl-right-rail,
+.dt-corporate #form-matriz-bl .mbl-trace-col {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.dt-corporate #form-matriz-bl .mbl-matrix-col > .form-subcard,
+.dt-corporate #form-matriz-bl .mbl-right-rail > .form-subcard,
+.dt-corporate #form-matriz-bl .mbl-trace-col > .form-subcard {
+    height: 100% !important;
+    width: 100%;
+    padding: 15px !important;
+    border-radius: 8px;
+    border-color: #e0e5ed;
+}
+.dt-corporate #form-matriz-bl .mbl-editor-grid .form-subcard-title {
+    font-size: 10.5px;
+    font-weight: 760;
+    margin-bottom: 11px;
+}
+.dt-corporate #form-matriz-bl .embl--matriz {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+}
+.dt-corporate #form-matriz-bl .embl--matriz .embl-native-options {
+    display: none !important;
+}
+.dt-corporate #form-matriz-bl .embl--matriz .embl-select {
+    width: 100%;
+    display: block;
+    min-height: 37px;
+    font-size: 12px;
+    font-weight: 620;
+    padding: 8px 34px 8px 11px;
+    border: 1px solid #cfd7e4;
+    background-color: #fff;
+    border-radius: 6px;
+    box-shadow: none;
+}
+.dt-corporate #form-matriz-bl .embl--matriz .embl-select:focus {
+    outline: 0;
+    border-color: #796994;
+    box-shadow: 0 0 0 3px rgba(107,91,145,.11);
+}
+.dt-corporate #form-matriz-bl .embl--matriz .embl-select.is-invalid {
+    border-color: #dc3545;
+}
+.dt-corporate #form-matriz-bl .embl--matriz .embl-lugar {
+    padding-top: 10px;
+    margin-top: 1px;
+    border-top: 1px solid #e6eaf1;
+    gap: 7px;
+}
+.dt-corporate #form-matriz-bl .embl--matriz .embl-otro {
+    width: 100%;
+    font-size: 12px;
+}
+.dt-corporate #form-matriz-bl .mbl-matrix-col .status-toggle-row {
+    margin: 0 0 10px !important;
+    min-height: 30px;
+}
+.dt-corporate #form-matriz-bl .mbl-matrix-col .form-subcard > .mt-3 {
+    margin-top: 12px !important;
+}
+.dt-corporate #form-matriz-bl .mbl-matrix-col .form-subcard > .mt-3.pt-3 {
+    padding-top: 12px !important;
+}
+.dt-corporate #form-matriz-bl .mbl-matrix-col .mbl-send-evidence {
+    width: auto !important;
+    min-width: 0;
+    padding: 8px 12px !important;
+}
+.dt-corporate #form-matriz-bl .mbl-trace-col .mbl-track-summary {
+    padding: 15px 14px !important;
+    margin: 0 !important;
+    min-height: 0;
+}
+.dt-corporate #form-matriz-bl .mbl-trace-col .stepper-trazabilidad {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 0;
+    margin: 4px 0 0;
+    padding: 0;
+    width: 100%;
+}
+.dt-corporate #form-matriz-bl .mbl-trace-col .stepper-trazabilidad::before {
+    top: 15px;
+    bottom: 15px;
+    left: 11px;
+    right: auto;
+    width: 1px;
+    height: auto;
+    background: #d9dfe9;
+}
+.dt-corporate #form-matriz-bl .mbl-trace-col .step-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100% !important;
+    padding: 8px 0;
+    text-align: left;
+    cursor: default;
+    transition: none;
+}
+.dt-corporate #form-matriz-bl .mbl-trace-col .step-item .step-circle {
+    width: 23px;
+    height: 23px;
+    min-width: 23px;
+    border-width: 1px;
+    margin: 0;
+    flex: 0 0 23px;
+    font-size: 11px;
+}
+.dt-corporate #form-matriz-bl .mbl-trace-col .step-item .step-circle i {
+    font-size: 11px !important;
+}
+.dt-corporate #form-matriz-bl .mbl-trace-col .step-title {
+    font-size: 10px;
+    letter-spacing: .05px;
+    line-height: 1.3;
+    text-align: left;
+    margin: 0;
+}
+.dt-corporate #form-matriz-bl .mbl-save-footer {
+    padding-top: 0;
+}
+.dt-corporate #form-matriz-bl .mbl-save-footer .mbl-save-row {
+    display: flex;
+    justify-content: flex-end;
+    margin: 0 !important;
+    padding: 10px 0 0 !important;
+    border-top: 1px solid #e7ebf1;
+}
+.dt-corporate #form-matriz-bl .mbl-save-footer .mbl-save-action {
+    width: auto !important;
+    min-width: 200px;
+    padding-inline: 16px !important;
+}
+
+/* Marítimo: enlace de ruta de trazo sencillo; sin flecha triangular ni
+   símbolo flotante. La nave y el texto forman un único indicador central. */
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route {
+    gap: 8px;
+    padding: 17px 19px;
+    align-items: center;
+}
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-port {
+    justify-content: center;
+}
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector {
+    flex: 0 0 90px;
+    align-self: stretch;
+    min-width: 0;
+    position: relative;
+}
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector::after {
+    display: none !important;
+}
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector-line {
+    left: 0;
+    right: 0;
+    top: 50%;
+    border-top: 1px solid #b9c2d2;
+}
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-marker {
+    width: 26px;
+    height: 26px;
+    border: 1px solid #a1abc2;
+    background: #fff;
+    box-shadow: 0 0 0 5px #f8fafc;
+    color: #52617a;
+    font-size: 11px;
+}
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector-caption {
+    top: calc(50% + 20px);
+    width: 90px;
+    font-size: 9px;
+    font-weight: 650;
+    color: #6b7890;
+    letter-spacing: .1px;
+    text-transform: none;
+}
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-port--end {
+    align-items: flex-start;
+    text-align: left;
+}
+
+/* Las tres columnas pasan a disposición vertical solo cuando falta espacio. */
+@media (max-width: 1199.98px) {
+    .dt-corporate #form-matriz-bl .mbl-matrix-col,
+    .dt-corporate #form-matriz-bl .mbl-right-rail {
+        flex-basis: 50%;
+        max-width: 50%;
+        width: 50%;
+    }
+    .dt-corporate #form-matriz-bl .mbl-trace-col {
+        flex-basis: 100%;
+        width: 100%;
+        max-width: 100%;
+    }
+    .dt-corporate #form-matriz-bl .mbl-trace-col .stepper-trazabilidad {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0,1fr));
+    }
+    .dt-corporate #form-matriz-bl .mbl-trace-col .stepper-trazabilidad::before {
+        display: none;
+    }
+}
+@media (max-width: 767.98px) {
+    .dt-corporate #form-matriz-bl .mbl-matrix-col,
+    .dt-corporate #form-matriz-bl .mbl-right-rail,
+    .dt-corporate #form-matriz-bl .mbl-trace-col {
+        flex-basis: 100%;
+        width: 100%;
+        max-width: 100%;
+    }
+    .dt-corporate #form-matriz-bl .mbl-trace-col .stepper-trazabilidad {
+        display: flex;
+        flex-direction: column;
+    }
+    .dt-corporate #form-matriz-bl .mbl-trace-col .stepper-trazabilidad::before {
+        display: block;
+    }
+    .dt-corporate #form-matriz-bl .mbl-save-footer .mbl-save-action {
+        width: 100% !important;
+        min-width: 0;
+    }
+    .dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector {
+        flex: 0 0 38px;
+        width: 100%;
+    }
+    .dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector-line {
+        top: 2px; bottom: 2px;
+        height: auto; width: 0;
+        left: 50%; right: auto;
+        border-top: 0;
+        border-left: 1px solid #b9c2d2;
+    }
+    .dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector-caption {
+        left: calc(50% + 35px);
+        top: 50%;
+        transform: translateY(-50%);
+    }
+}
+
+
+/* 24-nov · Ruta marítima/terrestre: composición operativa uniforme */
+.dt-corporate #det-transporte .op-conductor-nombre {
+    text-transform: uppercase !important;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: .23px;
+    line-height: 1.22;
+    color: #202a40;
+}
+.dt-corporate #det-transporte .op-hero {
+    border-bottom: 1px solid #e9edf3;
+    padding-bottom: 13px;
+    margin-bottom: 13px;
+}
+.dt-corporate #det-transporte .op-hero-eyebrow {
+    text-transform: uppercase;
+    font-size: 10px;
+    font-weight: 700;
+}
+.dt-corporate #det-transporte .op-chips {
+    justify-content: flex-end;
+    gap: 6px;
+}
+.dt-corporate #det-transporte .op-chip {
+    padding: 6px 9px;
+    font-weight: 650;
+}
+/* Las paradas son los datos protagonistas; las conexiones indican flujo, no tarjetas. */
+.dt-corporate #det-transporte .op-route {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) 80px minmax(0,1.1fr) 80px minmax(0,1fr);
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+    min-height: 132px;
+    overflow: hidden;
+    background: #fff;
+    border: 1px solid #e0e5ed;
+    border-radius: 9px;
+}
+.dt-corporate #det-transporte .op-route-port {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: flex-start !important;
+    text-align: left !important;
+    padding: 23px 20px;
+    gap: 4px;
+    min-width: 0;
+}
+.dt-corporate #det-transporte .op-route-port:nth-of-type(3) {
+    background: #f9fafc;
+}
+.dt-corporate #det-transporte .op-route-eyebrow,
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-eyebrow {
+    font-size: 10px;
+    font-weight: 730;
+    letter-spacing: .35px;
+    color: #707d92;
+}
+.dt-corporate #det-transporte .op-route-nombre,
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-nombre {
+    font-size: 16px;
+    font-weight: 770;
+    line-height: 1.28;
+    letter-spacing: -.25px;
+    color: #202b41;
+    overflow-wrap: anywhere;
+}
+.dt-corporate #det-transporte .op-route-sub,
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-sub {
+    margin: 0;
+    font-size: 10.5px;
+    color: #778298;
+}
+.dt-corporate #det-transporte .op-route-date,
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-date {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    align-items: center;
+    margin-top: 8px;
+    font-size: 10.5px;
+}
+.dt-corporate #det-transporte .op-route-date-label,
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-date-label {
+    font-size: 10px;
+    color: #69788d;
+}
+.dt-corporate #det-transporte .op-route-date-val,
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-date-val {
+    font-size: 11px;
+    font-weight: 730;
+    font-variant-numeric: tabular-nums;
+}
+.dt-corporate #det-transporte .op-route-connector {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+    width: 100%;
+    flex: initial;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(90deg,#fff,#f9fafc);
+}
+.dt-corporate #det-transporte .op-route-connector-line,
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector-line {
+    left: 0;
+    right: 0;
+    width: 100%;
+    top: 50%;
+    height: 1px;
+    border: none;
+    background: #bfc8d5;
+    transform: translateY(-50%);
+}
+.dt-corporate #det-transporte .op-route-connector::after,
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector::after {
+    content: none !important;
+    display: none !important;
+}
+.dt-corporate #det-transporte .op-route-marker,
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-marker {
+    position: relative;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid #c6cfdd;
+    background: #fff;
+    border-radius: 8px;
+    color: #5c657b;
+    box-shadow: 0 0 0 6px #fff;
+    font-size: 13px;
+}
+/* Marítimo: origen, navegación y destino ocupan posiciones proporcionales. */
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) 98px minmax(0,1fr);
+    gap: 0;
+    padding: 0;
+    min-height: 146px;
+    background: #fff;
+    overflow: hidden;
+    align-items: stretch;
+}
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-port {
+    padding: 22px 19px;
+    align-items: flex-start;
+    text-align: left;
+    justify-content: flex-start;
+    gap: 4px;
+}
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-port--end {
+    background: #f9fafc;
+}
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector {
+    position: relative;
+    align-self: stretch;
+    min-height: 0;
+    flex: initial;
+    width: 98px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector-caption {
+    position: absolute;
+    top: calc(50% + 23px);
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    font-size: 10px;
+    white-space: nowrap;
+    color: #53647e;
+    width: auto;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+@media(max-width:1250px){
+    .dt-corporate #det-transporte .op-route {
+        grid-template-columns: minmax(0,1fr) 53px minmax(0,1.1fr) 53px minmax(0,1fr);
+    }
+    .dt-corporate #det-transporte .op-route-port { padding: 19px 14px; }
+}
+@media(max-width:1030px){
+    .dt-corporate #det-transporte .op-route,
+    .dt-corporate #det-maritimo .op-maritime-dashboard .op-route {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .dt-corporate #det-transporte .op-route-port,
+    .dt-corporate #det-maritimo .op-maritime-dashboard .op-route-port { padding: 17px 20px; }
+    .dt-corporate #det-transporte .op-route-connector,
+    .dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector {
+        flex: 0 0 35px;
+        min-height: 35px;
+        width: 100%;
+        align-self: center;
+        background: #fff;
+    }
+    .dt-corporate #det-transporte .op-route-connector-line,
+    .dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector-line {
+        top: 0;
+        bottom: 0;
+        height: 100%;
+        width: 1px;
+        left: 50%;
+        right: auto;
+        transform: translateX(-50%);
+    }
+    .dt-corporate #det-transporte .op-route-marker,
+    .dt-corporate #det-maritimo .op-maritime-dashboard .op-route-marker {
+        width: 26px;
+        height: 26px;
+        box-shadow: 0 0 0 4px #fff;
+    }
+    .dt-corporate #det-maritimo .op-maritime-dashboard .op-route-connector-caption {
+        top: 50%;
+        left: calc(50% + 27px);
+        transform: translateY(-50%);
+    }
+}
+
+
+/* Cabecera unificada: navegación y acciones dentro del mismo bloque ciruela.
+   Evita dos tarjetas superpuestas y reserva el booking para la cifra principal. */
+.dt-corporate .dt-hero > .dt-corp-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+    padding: 0 0 12px;
+    margin: 0 0 16px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid rgba(221, 217, 236, .17);
+    border-radius: 0;
+    box-shadow: none;
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-crumbs {
+    color: #b8b0cc;
+    font-size: 10.5px;
+    font-weight: 660;
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-crumbs a {
+    color: #dad6e7;
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-crumbs a:hover {
+    color: #fff;
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-crumbs-current {
+    color: #eeeaf6;
+    font-weight: 690;
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 5px;
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-hbtn {
+    min-height: 30px;
+    padding: 5px 8px;
+    gap: 6px;
+    border-radius: 7px;
+    color: #ded8ec;
+    background: rgba(255,255,255,.045);
+    border: 1px solid rgba(224,219,239,.19);
+    font-size: 10px;
+    font-weight: 650;
+    box-shadow: none;
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-hbtn:hover:not(:disabled) {
+    color: #fff;
+    background: rgba(255,255,255,.12);
+    border-color: rgba(237,233,247,.42);
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-hbtn-primary {
+    color: #2b2342;
+    background: #f1ecfa;
+    border-color: #f1ecfa;
+    font-weight: 750;
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-hbtn-primary:hover:not(:disabled) {
+    color: #211b36;
+    background: #fff;
+    border-color: #fff;
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-hbtn-emphasis {
+    color: #f0e9fc;
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-hbtn-accent {
+    color: #f1eafa;
+    background: rgba(214,197,239,.11);
+    border-color: rgba(214,197,239,.22);
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-hbtn-complete:not(:disabled) {
+    color: #bbf7d0 !important;
+    background: rgba(44,126,86,.15);
+    border-color: rgba(120,211,153,.34);
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-hbtn-attention {
+    color: #fed7aa;
+    background: rgba(170,86,31,.15);
+    border-color: rgba(247,182,124,.33);
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-hbtn:disabled {
+    color: #a59db9;
+    background: transparent;
+    border-color: rgba(214,207,231,.15);
+    opacity: .55;
+}
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-hbtn:focus-visible,
+.dt-corporate .dt-hero > .dt-corp-toolbar .dt-crumbs a:focus-visible {
+    outline: 2px solid #d7c4f6;
+    outline-offset: 2px;
+}
+@media (max-width: 1020px) {
+    .dt-corporate .dt-hero > .dt-corp-toolbar {
+        align-items: flex-start;
+        margin-bottom: 14px;
+    }
+    .dt-corporate .dt-hero > .dt-corp-toolbar .dt-hero-actions {
+        justify-content: flex-start;
+    }
+}
+@media (max-width: 640px) {
+    .dt-corporate .dt-hero > .dt-corp-toolbar {
+        flex-direction: column;
+        padding-bottom: 10px;
+    }
+    .dt-corporate .dt-hero > .dt-corp-toolbar .dt-hbtn {
+        padding: 6px 8px;
+    }
+    .dt-corporate .dt-hero > .dt-corp-toolbar .dt-hbtn span { display: inline; }
+}
+
+/* 30-nov · Matriz y B/L: trazabilidad horizontal a todo el ancho y dos fichas parejas. */
+.dt-corporate .mbl-traza { padding: 13px 16px 14px; border: 1px solid #e0e5ed; border-radius: 10px; background: #fbfafd; }
+.dt-corporate .mbl-traza__cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; margin-bottom: 12px; }
+.dt-corporate .mbl-traza__titulo { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #3d3155; }
+.dt-corporate .mbl-traza__siguiente { padding: 3px 11px; border-radius: 999px; background: #f1ecf9; color: #5b4680; font-size: 11px; font-weight: 700; }
+.dt-corporate .mbl-traza__siguiente.is-ok { background: #eaf7f0; color: #1f6f4d; }
+.dt-corporate .mbl-traza__siguiente.is-rechazo { background: #fdf0f1; color: #a12d3a; }
+.dt-corporate .mbl-traza__pasos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0; }
+.dt-corporate .mbl-traza__pasos > li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; text-align: center; color: #8c8a9c; font-size: 11px; font-weight: 700; line-height: 1.25; }
+.dt-corporate .mbl-traza__pasos > li::after { content: ""; position: absolute; top: 13px; left: calc(50% + 19px); width: calc(100% - 38px); height: 2px; border-radius: 2px; background: #e4e0ec; }
+.dt-corporate .mbl-traza__pasos > li:last-child::after { content: none; }
+.dt-corporate .mbl-traza__dot { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid #ddd8e8; border-radius: 50%; background: #fff; color: #9590a6; font-size: 11px; font-weight: 800; }
+.dt-corporate .mbl-traza__pasos > li.is-done { color: #2f7556; }
+.dt-corporate .mbl-traza__pasos > li.is-done .mbl-traza__dot { background: #398565; border-color: #398565; color: #fff; }
+.dt-corporate .mbl-traza__pasos > li.is-done::after { background: #9fcbb1; }
+.dt-corporate .mbl-traza__pasos > li.is-current { color: #4f3b75; }
+.dt-corporate .mbl-traza__pasos > li.is-current .mbl-traza__dot { border-color: #7d62a8; background: #f2ecfa; color: #4f3b75; box-shadow: 0 0 0 4px rgba(125, 98, 168, .13); }
+.dt-corporate .mbl-traza__pasos > li.is-rejected { color: #b0303e; }
+.dt-corporate .mbl-traza__pasos > li.is-rejected .mbl-traza__dot { background: #c8414f; border-color: #c8414f; color: #fff; }
+.dt-corporate #form-matriz-bl .mbl-save-action { width: auto !important; min-width: 220px; }
+
+/* 1-dic · fecha, hora y usuario en cada paso, y registro completo de la matriz y el B/L. */
+.dt-corporate .mbl-traza__txt { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 4px; }
+.dt-corporate .mbl-traza__txt small { color: #6b7488; font-size: 10px; font-weight: 600; line-height: 1.3; }
+.dt-corporate .mbl-registro { margin-top: 13px; border-top: 1px dashed #d9d4e6; padding-top: 10px; }
+.dt-corporate .mbl-registro > summary { cursor: pointer; font-size: 11.5px; font-weight: 800; color: #3d3155; }
+.dt-corporate .mbl-registro__vacio { margin: 8px 0 0; font-size: 11.5px; color: #6b7488; }
+.dt-corporate .mbl-registro ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 232px; overflow-y: auto; border: 1px solid #e6e3ee; border-radius: 9px; background: #fff; }
+.dt-corporate .mbl-registro li { display: grid; grid-template-columns: 112px 138px minmax(0, 1fr) minmax(90px, auto); gap: 10px; align-items: baseline; padding: 7px 11px; font-size: 11.5px; border-top: 1px solid #f0eef5; }
+.dt-corporate .mbl-registro li:first-child { border-top: 0; }
+.dt-corporate .mbl-registro time { font-weight: 800; color: #322a47; white-space: nowrap; }
+.dt-corporate .mbl-registro__tipo { justify-self: start; padding: 2px 8px; border-radius: 999px; background: #f1ecf9; color: #4f3b75; font-size: 10.5px; font-weight: 800; }
+.dt-corporate .mbl-registro__tipo[data-tipo="mbl-cambios"] { background: #fdf0f1; color: #a12d3a; }
+.dt-corporate .mbl-registro__tipo[data-tipo="mbl-ok"] { background: #eaf7f0; color: #1f6f4d; }
+.dt-corporate .mbl-registro__tipo[data-tipo="mbl-cliente"] { background: #e0f2fe; color: #075985; }
+.dt-corporate .mbl-registro__detalle { color: #3c455a; overflow-wrap: anywhere; }
+.dt-corporate .mbl-registro__detalle a { white-space: nowrap; margin-left: 6px; font-weight: 700; color: #5b4680; }
+.dt-corporate .mbl-registro__usuario { color: #6b7488; overflow-wrap: anywhere; }
+.dt-corporate .mbl-evidencias > [class*="col-"] { min-width: 0; }
+.dt-corporate .mbl-evidencias input[type="file"] { width: 100%; max-width: 100%; }
+.dt-corporate .mbl-respaldo__nota { display: block; margin-top: 6px; font-size: 10.5px; color: #6b7488; }
+.dt-corporate .mbl-respaldo { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 150px; overflow-y: auto; }
+.dt-corporate .mbl-respaldo li { display: flex; flex-direction: column; min-width: 0; padding: 5px 9px; border: 1px solid #bbf7d0; border-radius: 8px; background: #f0fdf4; }
+.dt-corporate .mbl-respaldo a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #15803d; font-size: 11px; font-weight: 700; text-decoration: none; }
+.dt-corporate .mbl-respaldo small { color: #52705f; font-size: 10px; }
+@media (max-width: 767.98px) {
+    .dt-corporate .mbl-registro li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+    .dt-corporate .mbl-registro__tipo { justify-self: end; }
+    .dt-corporate .mbl-registro__detalle, .dt-corporate .mbl-registro__usuario { grid-column: 1 / -1; }
+}
+@media (max-width: 575.98px) {
+    .dt-corporate .mbl-traza__pasos > li { font-size: 10px; }
+    .dt-corporate #form-matriz-bl .mbl-save-action { width: 100% !important; }
+}
+
+/* ==========================================================================
+   30-nov · Centro de la operación, actualización sin recarga y legibilidad.
+   ========================================================================== */
+
+/* Barra superior mientras la vista se actualiza. */
+.dt-vivo-barra { position: fixed; inset: 0 0 auto 0; z-index: 2000; height: 3px; overflow: hidden; opacity: 0; pointer-events: none; transition: opacity .2s ease; background: #e7e1f2; }
+.dt-vivo-barra.is-activa { opacity: 1; }
+.dt-vivo-barra > span { display: block; width: 38%; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #4b3b6b, #8b6bd0); }
+.dt-vivo-barra.is-activa > span { animation: dt-vivo 1.05s ease-in-out infinite; }
+@keyframes dt-vivo { 0% { transform: translateX(-100%); } 100% { transform: translateX(270%); } }
+
+/* Centro de la operación */
+.dt-corporate .dt-centro { margin-bottom: 13px; border: 1px solid #e1e6ed; border-radius: 11px; background: #fff; box-shadow: 0 1px 3px rgba(22, 29, 49, .045); }
+.dt-corporate .dt-centro.tiene-urgentes { border-color: #efc9cd; }
+.dt-corporate .dt-centro__cab { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 14px; }
+.dt-corporate .dt-centro__titulo { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 0; border: 0; background: none; text-align: left; color: #211b36; }
+.dt-corporate .dt-centro__logo { display: grid; place-items: center; flex: 0 0 auto; width: 36px; height: 36px; border-radius: 9px; background: linear-gradient(135deg, #3d3155, #6b5393); color: #fff; font-size: 17px; }
+.dt-corporate .dt-centro__nombre { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.dt-corporate .dt-centro__nombre strong { font-size: 13.5px; font-weight: 800; }
+.dt-corporate .dt-centro__nombre small { color: #647089; font-size: 11.5px; font-weight: 600; }
+.dt-corporate .dt-centro__flecha { color: #77849a; font-size: 12px; transition: transform .18s ease; }
+.dt-corporate .dt-centro.is-plegado .dt-centro__flecha { transform: rotate(-90deg); }
+.dt-corporate .dt-centro__chips { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dt-corporate .dt-centro__chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 750; white-space: nowrap; }
+.dt-corporate .dt-centro__chip.is-urg { background: #fdecee; color: #a8243a; }
+.dt-corporate .dt-centro__chip.is-ate { background: #fff3e0; color: #8f5200; }
+.dt-corporate .dt-centro__chip.is-pen { background: #f1ecf9; color: #55427a; }
+.dt-corporate .dt-centro__chip.is-ok { background: #e8f6ee; color: #1f6f4d; }
+.dt-corporate .dt-centro__cambio { color: #1f6f4d; font-size: 11px; font-weight: 750; }
+.dt-corporate .dt-centro__cambio:not(:empty) { animation: dt-aparece .35s ease; }
+@keyframes dt-aparece { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+.dt-corporate .dt-centro__cuerpo { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid #eef0f4; }
+.dt-corporate .dt-centro.is-plegado .dt-centro__cuerpo { display: none; }
+.dt-corporate .dt-centro__col { min-width: 0; padding: 12px 14px 14px; }
+.dt-corporate .dt-centro__col + .dt-centro__col { border-left: 1px solid #eef0f4; }
+.dt-corporate .dt-centro__col h2 { display: flex; align-items: center; gap: 6px; margin: 0 0 9px; color: #3d3155; font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.dt-corporate .dt-centro__col h2 small { margin-left: auto; color: #8a93a6; font-size: 10px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.dt-corporate .dt-centro__lista { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.dt-corporate .dt-centro__vacio { display: flex; align-items: flex-start; gap: 9px; margin: 0; padding: 12px; border-radius: 9px; background: #eef8f2; color: #1f6f4d; font-size: 12px; font-weight: 600; }
+.dt-corporate .dt-centro__vacio.is-neutro { background: #f7f8fa; color: #647089; }
+.dt-corporate .dt-centro__vacio i { font-size: 16px; line-height: 1.1; }
+
+.dt-corporate .dt-aviso { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 8px 7px 10px; border: 1px solid #e7e9ef; border-left: 3px solid #8a73b8; border-radius: 8px; background: #fff; }
+.dt-corporate .dt-aviso.es-extra { display: none; }
+.dt-corporate .dt-centro.ver-todos .dt-aviso.es-extra { display: grid; }
+.dt-corporate .dt-aviso.is-urg { border-left-color: #c8384c; background: #fffafa; }
+.dt-corporate .dt-aviso.is-ate { border-left-color: #d9861b; }
+.dt-corporate .dt-aviso__ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: #f1ecf9; color: #55427a; font-size: 14px; }
+.dt-corporate .dt-aviso.is-urg .dt-aviso__ico { background: #fdecee; color: #a8243a; }
+.dt-corporate .dt-aviso.is-ate .dt-aviso__ico { background: #fff3e0; color: #8f5200; }
+.dt-corporate .dt-aviso__txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.dt-corporate .dt-aviso__txt b { color: #1f2941; font-size: 12.5px; font-weight: 750; }
+.dt-corporate .dt-aviso__txt small { color: #647089; font-size: 11.5px; }
+.dt-corporate .dt-aviso__ir { display: inline-flex; align-items: center; gap: 1px; min-height: 30px; padding: 4px 8px 4px 12px; border: 1px solid #d9d0ea; border-radius: 7px; background: #fff; color: #4f3b75; font-size: 11.5px; font-weight: 800; white-space: nowrap; }
+.dt-corporate .dt-aviso__ir:hover { background: #3d3155; border-color: #3d3155; color: #fff; }
+.dt-corporate .dt-aviso__ir i { font-size: 15px; }
+.dt-corporate .dt-centro__mas { margin-top: 8px; padding: 2px 0; border: 0; background: none; color: #4f3b75; font-size: 11.5px; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+
+.dt-corporate .dt-plazo > button { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 9px; width: 100%; padding: 7px 9px; border: 1px solid #e7e9ef; border-radius: 8px; background: #fff; text-align: left; color: #1f2941; }
+.dt-corporate .dt-plazo > button:hover { border-color: #c9bce2; background: #fcfbfe; }
+.dt-corporate .dt-plazo > button > i { color: #6b5b91; font-size: 14px; }
+.dt-corporate .dt-plazo span { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.dt-corporate .dt-plazo b { font-size: 12px; font-weight: 750; }
+.dt-corporate .dt-plazo small { color: #77849a; font-size: 10.5px; }
+.dt-corporate .dt-plazo em { padding: 3px 8px; border-radius: 999px; background: #eef1f6; color: #46526b; font-size: 10.5px; font-style: normal; font-weight: 800; white-space: nowrap; }
+.dt-corporate .dt-plazo.is-warn em { background: #fff3e0; color: #8f5200; }
+.dt-corporate .dt-plazo.is-crit em, .dt-corporate .dt-plazo.is-past em { background: #fdecee; color: #a8243a; }
+
+.dt-corporate .dt-rec { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 10px; border: 1px solid #ece6d4; border-radius: 8px; background: #fffdf4; }
+.dt-corporate .dt-rec span { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.dt-corporate .dt-rec b { color: #2f2a1d; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
+.dt-corporate .dt-rec small { color: #8a7f5c; font-size: 10.5px; }
+.dt-corporate .dt-rec.is-vencido { border-color: #efc9cd; background: #fff8f8; }
+.dt-corporate .dt-rec.is-vencido small { color: #a8243a; font-weight: 800; }
+.dt-corporate .dt-rec button { display: grid; place-items: center; flex: 0 0 auto; width: 28px; height: 28px; border: 1px solid #d8e6dc; border-radius: 7px; background: #fff; color: #1f6f4d; }
+.dt-corporate .dt-rec button:hover { background: #1f6f4d; border-color: #1f6f4d; color: #fff; }
+.dt-corporate .dt-rec-vacio { color: #77849a; font-size: 11.5px; line-height: 1.45; }
+.dt-corporate .dt-rec-form { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.dt-corporate .dt-rec-form > div { display: flex; gap: 6px; }
+.dt-corporate .dt-rec-form input { width: 100%; min-width: 0; height: 33px; padding: 5px 10px; border: 1px solid #d9dee7; border-radius: 7px; color: #1f2941; font-size: 12px; }
+.dt-corporate .dt-rec-form input:focus { border-color: #7d62a8; outline: 0; box-shadow: 0 0 0 3px rgba(125, 98, 168, .15); }
+.dt-corporate .dt-rec-form button { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; height: 33px; padding: 0 12px; border: 0; border-radius: 7px; background: #3d3155; color: #fff; font-size: 11.5px; font-weight: 750; }
+.dt-corporate .dt-rec-form button:hover { background: #514171; }
+.dt-corporate .dt-centro button:focus-visible { outline: 2px solid #6b5b91; outline-offset: 2px; }
+
+@media (max-width: 1280px) {
+    .dt-corporate .dt-centro__cuerpo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .dt-corporate .dt-centro__col--avisos { grid-column: 1 / -1; border-bottom: 1px solid #eef0f4; }
+    .dt-corporate .dt-centro__col--avisos + .dt-centro__col { border-left: 0; }
+}
+@media (max-width: 720px) {
+    .dt-corporate .dt-centro__cuerpo { grid-template-columns: minmax(0, 1fr); }
+    .dt-corporate .dt-centro__col + .dt-centro__col { border-left: 0; border-top: 1px solid #eef0f4; }
+    .dt-corporate .dt-aviso { grid-template-columns: minmax(0, 1fr) auto; }
+    .dt-corporate .dt-aviso__ico { display: none; }
+}
+
+/* Pestañas: más legibles, con el número de pendientes de cada una. */
+.dt-corporate #detalleTabs { flex-wrap: wrap; row-gap: 0 !important; }
+.dt-corporate #detalleTabs .nav-link { display: inline-flex; align-items: center; gap: 2px; padding-inline: 8px !important; font-size: 11px !important; letter-spacing: 0 !important; }
+@media (max-width: 1750px) {
+    /* En pantallas medianas se ocultan los iconos para que quepan todas las pestañas. */
+    .dt-corporate #detalleTabs .nav-link > .bi { display: none; }
+}
+.dt-corporate .dt-tab-badge { display: inline-grid; place-items: center; min-width: 17px; height: 17px; margin-left: 5px; padding: 0 5px; border-radius: 999px; background: #ece6f6; color: #55427a; font-size: 10px; font-weight: 800; line-height: 1; letter-spacing: 0; }
+.dt-corporate .dt-tab-badge.is-urg { background: #c8384c; color: #fff; }
+.dt-corporate .dt-tab-badge.is-ate { background: #fdeacb; color: #7f4800; }
+
+/* Destaca el dato al que se llegó con «Ir». */
+.dt-corporate .dt-destello { animation: dt-destello 2.3s ease; border-radius: 8px; scroll-margin: 90px; }
+@keyframes dt-destello {
+    0%, 70% { outline: 3px solid rgba(125, 98, 168, .75); outline-offset: 4px; background-color: rgba(125, 98, 168, .07); }
+    100% { outline: 3px solid rgba(125, 98, 168, 0); outline-offset: 4px; }
+}
+
+/* Campos: foco visible y lectura cómoda en todas las pestañas. */
+.dt-corporate > .tab-content .form-control:focus,
+.dt-corporate > .tab-content .form-select:focus { border-color: #7d62a8; box-shadow: 0 0 0 3px rgba(125, 98, 168, .16); }
+.dt-corporate > .tab-content .btn:focus-visible { outline: 2px solid #6b5b91; outline-offset: 2px; }
+
+/* Courier: el estado reemplaza al antiguo interruptor «aplica / no aplica». */
+.dt-corporate .dt-courier-estado { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 14px; padding: 11px 14px; border: 1px solid #e2d9f1; border-radius: 9px; background: #faf8fe; color: #3b3350; font-size: 12px; line-height: 1.45; }
+.dt-corporate .dt-courier-estado > i { color: #6b5393; font-size: 17px; line-height: 1.1; }
+.dt-corporate .dt-courier-estado.is-activo { border-color: #cbe6d6; background: #f1faf5; color: #21533d; }
+.dt-corporate .dt-courier-estado.is-activo > i { color: #1f6f4d; }
+
+.dt-corporate .ter-gps-aviso { display: flex; align-items: center; gap: 9px; padding: 9px 13px; border: 1px dashed #d5cce8; border-radius: 9px; background: #fbfaff; color: #55506b; font-size: 11.5px; }
+.dt-corporate .ter-gps-aviso > i { color: #6b5393; font-size: 15px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .dt-vivo-barra.is-activa > span, .dt-corporate .dt-centro__cambio:not(:empty) { animation: none; }
+    .dt-vivo-barra.is-activa > span { width: 100%; }
+    .dt-corporate .dt-destello { animation: none; outline: 3px solid rgba(125, 98, 168, .75); outline-offset: 4px; }
+}

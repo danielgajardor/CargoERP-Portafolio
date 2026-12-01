@@ -2883,3 +2883,70 @@ select.inline-field:not(:disabled), select.banner-input:not(:disabled), select.e
 .naves-hint--error { color: #b45309; }
 .naves-hint a { font-weight: 700; }
 .edit-mode .naves-hint.edit-only-inline { display: block !important; }
+
+/* 16-nov: selectores «Pagado por» / «Responsable» de la tabla de extracostos */
+.ext-resp-select { font-size: 10px; font-weight: 700; padding: 2px 22px 2px 6px; min-width: 96px; border-color: #e2e8f0; background-color: #f8fafc; color: #334155; }
+.ext-resp-select.ext-resp-atilson { background-color: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+
+/* 18-nov: tramos de la ruta estimada (de dónde a dónde, km y tiempo). */
+.ter-ruta-tramos { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.ter-ruta-tramo { display: grid; grid-template-columns: 210px minmax(0, 1fr) 150px; gap: 10px; align-items: center; padding: 6px 10px; border: 1px solid var(--border-color, #e2e8f0); border-radius: 6px; font-size: 11px; background: #fff; }
+.ter-ruta-tramo .tt-tipo { font-weight: 800; color: var(--txt-main, #0f172a); }
+.ter-ruta-tramo .tt-desde { color: var(--txt-muted, #64748b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ter-ruta-tramo .tt-km { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.ter-ruta-tramo.principal { border-color: #c4b5fd; background: #f5f3ff; }
+.ter-ruta-tramo.principal .tt-tipo, .ter-ruta-tramo.principal .tt-km { color: #443094; }
+.ter-ruta-tramo.total { background: var(--bg-soft, #f8fafc); }
+@media (max-width: 768px) {
+    .ter-ruta-tramo { grid-template-columns: 1fr; gap: 2px; }
+    .ter-ruta-tramo .tt-km { text-align: left; }
+}
+
+/* 18-nov: resumen documental al final de la parte documental, agrupado por estado. */
+.doc-resumen { margin-top: 1rem; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; padding: 12px 14px; }
+.doc-resumen__cab { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; margin-bottom: 12px; }
+.doc-resumen__titulo { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: #0f172a; white-space: nowrap; }
+.doc-resumen__titulo i { color: #94a3b8; margin-right: 4px; }
+.doc-resumen__barra { display: flex; height: 6px; border-radius: 99px; background: #fee2e2; overflow: hidden; }
+.doc-resumen__seg { display: block; height: 100%; }
+.doc-resumen__seg--ok { background: #16a34a; }
+.doc-resumen__seg--pendiente { background: #f59e0b; }
+.doc-resumen__cifra { font-size: 11px; color: #64748b; white-space: nowrap; }
+.doc-resumen__cifra strong { color: #0f172a; }
+.doc-resumen__grupos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.doc-grupo { border-radius: 8px; padding: 9px 10px; background: #f8fafc; border: 1px solid #eef2f6; min-width: 0; }
+.doc-grupo__tit { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: #334155; margin-bottom: 7px; }
+.doc-grupo__punto { flex: 0 0 7px; width: 7px; height: 7px; border-radius: 50%; }
+.doc-grupo__n { margin-left: auto; font-size: 10px; font-weight: 800; padding: 0 7px; border-radius: 99px; line-height: 17px; }
+.doc-grupo__items { display: flex; flex-wrap: wrap; gap: 5px; }
+.doc-tag { font-size: 10.5px; font-weight: 600; color: #334155; background: #fff; border: 1px solid #e2e8f0; border-radius: 99px; padding: 1px 9px; line-height: 18px; white-space: nowrap; }
+.doc-grupo__vacio { font-size: 10.5px; color: #94a3b8; }
+.doc-grupo--falta .doc-grupo__punto { background: #dc2626; }
+.doc-grupo--falta .doc-grupo__n { background: #fee2e2; color: #b91c1c; }
+.doc-grupo--pendiente .doc-grupo__punto { background: #f59e0b; }
+.doc-grupo--pendiente .doc-grupo__n { background: #fef3c7; color: #b45309; }
+.doc-grupo--ok .doc-grupo__punto { background: #16a34a; }
+.doc-grupo--ok .doc-grupo__n { background: #dcfce7; color: #15803d; }
+@media (max-width: 991.98px) {
+    .doc-resumen__grupos { grid-template-columns: 1fr; }
+    .doc-resumen__cab { grid-template-columns: 1fr auto; }
+    .doc-resumen__barra { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* 18-nov: Asig. Final — contenedor, tara y sello alineados, cada uno con su respaldo. */
+.asig-fin-campo { display: flex; gap: 6px; align-items: stretch; }
+.asig-fin-campo .form-control { flex: 1 1 0; width: auto; min-width: 0; }
+/* El selector de archivo queda oculto dentro del botón (lo abre el clic en «Respaldo»); la regla
+   general .edit-only-file lo deja como bloque y ensanchaba el botón aplastando el campo. */
+.asig-fin-adjuntar .edit-only-file { display: none !important; }
+.asig-fin-adjuntar { flex: 0 0 auto; width: auto; display: flex; align-items: center; gap: 5px; margin: 0; padding: 0 10px; cursor: not-allowed; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 11px; font-weight: 700; color: #94a3b8; white-space: nowrap; }
+.asig-fin-adjuntar i { font-size: 14px; }
+.edit-mode .asig-fin-adjuntar { cursor: pointer; color: #475569; }
+.edit-mode .asig-fin-adjuntar:hover { background: #f1f5f9; border-color: #cbd5e1; }
+.asig-fin-estado { display: flex; align-items: center; gap: 6px; min-height: 22px; margin-top: 4px; }
+.asig-fin-estado .file-status-txt { font-size: 10px; max-width: 160px; }
+
+/* 20-nov: Matriz y B/L · archivo ya guardado */
+.mbl-guardado { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 5px 10px; border-radius: 8px; background: #f0fdf4; border: 1px solid #bbf7d0; color: #15803d; font-size: 11px; font-weight: 700; text-decoration: none; }
+.mbl-guardado:hover { background: #dcfce7; color: #166534; }
+.mbl-guardado span { font-weight: 600; color: #16a34a; }

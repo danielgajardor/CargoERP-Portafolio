@@ -1,0 +1,64 @@
+@model AtilsonCargoSpa.Models.PanelServicioInformativoVm
+@using System.Linq
+@using AtilsonCargoSpa.Helpers
+@* 20-nov: tramo completo (depósito → planta(s) → puerto) y los tres correos de transporte. *@
+<div class="table-container opidx-premium opi-tabla-wrap">
+<table class="table table-exec opi-tabla opi-tabla-transporte">
+    <thead><tr>
+        <th>Booking / Cliente</th><th>Tramo</th><th>Transportista</th><th>Conductor / Patentes</th>
+        <th>Correos de transporte</th><th>Carga / Stacking</th><th>Estado</th><th></th>
+    </tr></thead>
+    <tbody>
+    @foreach (var op in Model.Operaciones)
+    {
+        var t = PanelServicioHelper.TerrestrePrincipal(op);
+        var estado = OperacionesPanelEstado.Transporte(t);
+        var pasos = PanelServicioHelper.CorreosTransporte(op);
+        var tramo = PanelServicioHelper.Tramo(t, op);
+        int contenedores = op.Unidadestecnicas?.Count ?? 0;
+        int gestiones = op.OperacionesTerrestres?.Count(x => !string.IsNullOrWhiteSpace(x.EmpresaTransporte)) ?? 0;
+        string url = $"/Operaciones/Detalle/{op.Id}";
+        var pasosLista = new[] { ("Solicitud", pasos.Solicitud), ("Preliminar", pasos.Preliminar), ("Final", pasos.Final) };
+        <tr tabindex="0" role="link" class="row-main opi-row-clic" onclick="window.location.href='@url'"
+            onkeydown="if(event.key==='Enter')window.location.href='@url'">
+            <td>
+                <a class="opi-bkg booking-txt" href="@url" onclick="event.stopPropagation()">@op.NumeroBooking</a>
+                <small>@(op.IdClienteNavigation?.RazonSocial ?? "Cliente sin informar")</small>
+                <span class="opi-tag">@OperacionesPanelEstado.TipoServicio(op.IdTipoServicio)@(contenedores > 1 ? $" · {contenedores} cont." : "")</span>
+            </td>
+            <td>
+                @if (tramo.Count == 0)
+                {
+                    <span class="opi-vacio-txt">Tramo por definir</span>
+                }
+                else
+                {
+                    <ol class="opi-tramo">
+                        @foreach (var p in tramo)
+                        {
+                            <li title="@p.Tipo"><i class="bi @p.Icono"></i><span><em>@p.Tipo</em>@p.Nombre</span></li>
+                        }
+                    </ol>
+                }
+            </td>
+            <td><strong>@(t?.EmpresaTransporte ?? "Por asignar")</strong><small>@(t?.RutTransporte ?? "")@(gestiones > 1 ? $" · {gestiones} asignaciones" : "")</small></td>
+            <td><strong>@(t?.NombreConductor ?? "Por asignar")</strong><small>Tracto @(t?.Patente ?? "—") · Rampla @(t?.PatenteRampla ?? "—")</small></td>
+            <td>
+                <ol class="opi-pasos">
+                    @foreach (var (nombre, paso) in pasosLista)
+                    {
+                        <li class="@(paso.Enviado ? "hecho" : "")" title="@(paso.Enviado ? $"{nombre} enviada" + (paso.Fecha.HasValue ? " el " + paso.Fecha.Value.ToString("dd-MM-yyyy HH:mm") : "") : $"{nombre} sin enviar")">
+                            <span class="opi-paso-marca"><i class="bi @(paso.Enviado ? "bi-check-lg" : "bi-dot")"></i></span>
+                            <span class="opi-paso-txt">@nombre<small>@(paso.Enviado ? (paso.Fecha?.ToString("dd-MM HH:mm") ?? "Enviada") : "Pendiente")</small></span>
+                        </li>
+                    }
+                </ol>
+            </td>
+            <td><strong>@(t?.FechaCarga?.ToString("dd-MM-yyyy HH:mm") ?? "Carga pendiente")</strong><small>Stacking: @(op.FechaStacking?.ToString("dd-MM-yyyy") ?? "pendiente")</small></td>
+            <td><span class="opi-chip opi-chip-@estado.Clase" title="@estado.Detalle">@estado.Texto</span><small>@(t?.LlegadaPlanta.HasValue == true ? "En planta " + t.LlegadaPlanta.Value.ToString("dd-MM HH:mm") : t?.SalidaPlanta.HasValue == true ? "Salió de planta " + t.SalidaPlanta.Value.ToString("dd-MM HH:mm") : "")</small></td>
+            <td class="opi-celda-abrir"><i class="bi bi-chevron-right"></i></td>
+        </tr>
+    }
+    </tbody>
+</table>
+</div>

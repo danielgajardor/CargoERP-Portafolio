@@ -26,6 +26,11 @@ namespace AtilsonCargoSpa.Pages
         [BindProperty]
         public string Password { get; set; }
 
+        // Pestaña elegida en el login: no basta con cambiarla en JavaScript.
+        // Se valida en el servidor contra el rol real antes de crear la cookie.
+        [BindProperty]
+        public string? TipoAcceso { get; set; }
+
         public string ErrorMessage { get; set; }
 
         // Página a la que volver tras entrar (la pone el sistema al pedir login, p. ej. el
@@ -80,11 +85,24 @@ namespace AtilsonCargoSpa.Pages
                 return Page();
             }
 
-            // Búsqueda solo por correo — la validación de contraseña se hace aparte
-            // para poder distinguir entre hash BCrypt (usuarios ya migrados) y texto
-            // plano (usuarios legacy aún no migrados), sin romper el acceso de nadie.
+            if (TipoAcceso != "cliente" && TipoAcceso != "interno")
+            {
+                ErrorMessage = "Selecciona Clientes o Equipo Atilson antes de ingresar.";
+                return Page();
+            }
+
+            // Correo normalizado: no rechazar un acceso legítimo por espacios al
+            // copiar la dirección. La contraseña NO se recorta: los espacios son parte de ella.
+            Correo = Correo.Trim();
+            string correoNormalizado = Correo.ToLowerInvariant();
+
+            // Prioriza el índice único de correo. En BD con collation sensible a
+            // mayúsculas, usa una segunda búsqueda normalizada solamente si hace falta.
             var usuario = await _context.Usuarios
                 .FirstOrDefaultAsync(u => u.Correo == Correo && u.Activo == 1);
+            if (usuario == null)
+                usuario = await _context.Usuarios
+                    .FirstOrDefaultAsync(u => u.Correo.ToLower() == correoNormalizado && u.Activo == 1);
 
             bool credencialesValidas = false;
 
@@ -103,18 +121,41 @@ namespace AtilsonCargoSpa.Pages
                     // Usuario legacy: aún tiene la contraseña en texto plano.
                     credencialesValidas = usuario.Password == Password;
 
-                    if (credencialesValidas)
-                    {
-                        // Migración transparente: se rehashea con BCrypt en este mismo
-                        // login, para que la próxima vez ya entre por la rama de arriba.
-                        usuario.Password = BCrypt.Net.BCrypt.HashPassword(Password);
-                        await _context.SaveChangesAsync();
-                    }
+                    // La migración a BCrypt se hará solo después de validar el tipo
+                    // de acceso y el rol de la cuenta (nunca en un intento rechazado).
                 }
             }
 
             if (credencialesValidas && usuario != null)
-            {   
+            {
+                bool esCliente = usuario.Rol == "Cliente";
+                bool esInterno = Array.Exists(
+                    AtilsonCargoSpa.Helpers.PermisosEquipo.RolesInternos,
+                    rol => rol == usuario.Rol);
+
+                if (!esCliente && !esInterno)
+                {
+                    ErrorMessage = "Tu cuenta no tiene un rol de acceso habilitado. Contacta al administrador.";
+                    return Page();
+                }
+
+                // No crear sesión si la pestaña elegida no corresponde al rol de BD.
+                if ((TipoAcceso == "cliente" && !esCliente) ||
+                    (TipoAcceso == "interno" && !esInterno))
+                {
+                    ErrorMessage = esCliente
+                        ? "Esta cuenta corresponde a Clientes. Selecciona la pestaña Clientes para ingresar."
+                        : "Esta cuenta corresponde a Equipo Atilson. Selecciona la pestaña Equipo Atilson para ingresar.";
+                    return Page();
+                }
+
+                // Migración transparente de contraseñas antiguas, solo en un login válido.
+                if (!usuario.Password.StartsWith("$2"))
+                {
+                    usuario.Password = BCrypt.Net.BCrypt.HashPassword(Password);
+                    await _context.SaveChangesAsync();
+                }
+
                 var claims = new List<Claim>
                 {
                     new Claim(ClaimTypes.Name, usuario.NombreCompleto),

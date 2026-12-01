@@ -62,10 +62,10 @@
                         <span class="av-ico" style="--c:@t.Color"><i class="bi @t.Icono"></i></span>
                         <div class="av-cuerpo">
                             <div class="av-meta"><span class="av-tipo" style="color:@t.Color">@t.Nombre</span> · <time datetime="@n.Fecha.ToString("s")" title="@n.Fecha.ToString("dd/MM/yyyy HH:mm")">@NotificacionesClienteService.Hace(n.Fecha, ahora)</time></div>
-                            <a class="av-titulo" asp-page-handler="Abrir" asp-route-id="@n.Id">@n.Titulo</a>
+                            <a class="av-titulo" asp-page-handler="Abrir" asp-route-id="@n.Id">@AtilsonCargoSpa.Services.NotificacionesClienteService.BookingEnMayuscula(n.Titulo)</a>
                             @if (!string.IsNullOrWhiteSpace(n.Mensaje))
                             {
-                                <div class="av-msg">@n.Mensaje</div>
+                                <div class="av-msg">@AtilsonCargoSpa.Services.NotificacionesClienteService.BookingEnMayuscula(n.Mensaje)</div>
                             }
                         </div>
                         <div class="av-acciones">

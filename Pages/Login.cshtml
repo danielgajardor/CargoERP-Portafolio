@@ -1,5 +1,6 @@
 ﻿@page
 @model AtilsonCargoSpa.Pages.LoginModel
+@inject AtilsonCargoSpa.Services.SitioWebInfo SitioPublico
 @{
     Layout = null;
     bool abrirInterno = !Model.VieneDelPortal && !string.IsNullOrEmpty(Model.ReturnUrl);
@@ -113,7 +114,7 @@
 
     <div class="login">
         <aside class="ac-marca" style="--iso: url('@Url.Content("~/img/marca/atilson-isotipo.svg")')">
-            <a href="/" class="ac-marca-logo" aria-label="Atilson Cargo, ir al sitio">
+            <a href="@SitioPublico.InicioSitio" class="ac-marca-logo" aria-label="Atilson Cargo">
                 <img src="~/img/marca/atilson-logo-blanco.svg" alt="Atilson Servicios Logísticos" asp-append-version="true" />
             </a>
             <div class="ac-globo" aria-hidden="true">
@@ -128,7 +129,11 @@
 
         <main class="login-form">
             <div class="login-form-top">
-                <a href="/" class="ac-volver"><i class="bi bi-arrow-left"></i> Volver al sitio</a>
+                @* Con el sitio web oculto (SitioWeb:Visible = false) no hay sitio al que volver. *@
+                @if (SitioPublico.Visible)
+                {
+                    <a href="/" class="ac-volver"><i class="bi bi-arrow-left"></i> Volver al sitio</a>
+                }
             </div>
 
             <div class="login-caja">
@@ -159,6 +164,7 @@
 
                 <form method="post" id="loginForm" novalidate>
                     <input type="hidden" asp-for="ReturnUrl" />
+                    <input type="hidden" name="TipoAcceso" id="tipoAcceso" value="cliente" />
                     <div class="campo">
                         <label for="inpCorreo">Correo</label>
                         <div class="campo-input">
@@ -172,6 +178,8 @@
                             <button type="button" class="ver-clave" id="btnVerClave" aria-label="Mostrar contraseña" aria-pressed="false"><i class="bi bi-eye"></i></button>
                         </div>
                     </div>
+
+                    <div class="text-end" style="margin:-7px 0 14px; font-size:13px;"><a href="/RecuperarClave" style="color:#514171;font-weight:700;text-decoration:none;">¿Olvidaste tu contraseña?</a></div>
 
                     <button type="submit" class="ac-btn" id="btnSubmit">Entrar al portal</button>
 
@@ -206,7 +214,7 @@
                 ayuda: '¿Eres del equipo y aún no tienes cuenta?',
                 enlace: 'Solicita tu cuenta', href: '/RegistroEquipo',
                 cargando: 'Entrando al sistema…',
-                placeholder: 'nombre@cargoflow-demo.cl'
+                placeholder: 'nombre@atilson.com'
             }
         };
 
@@ -215,6 +223,7 @@
             const x = TEXTOS[t];
             const tabCliente = document.getElementById('tabCliente');
             const tabInterno = document.getElementById('tabInterno');
+            document.getElementById('tipoAcceso').value = t;
             tabCliente.classList.toggle('active', t === 'cliente');
             tabInterno.classList.toggle('active', t === 'interno');
             tabCliente.setAttribute('aria-selected', t === 'cliente');
@@ -236,9 +245,16 @@
         }
 
         (function () {
-            let inicial = '@(Model.VieneDelPortal ? "cliente" : abrirInterno ? "interno" : "")' || null;
-            if (!inicial) { try { inicial = sessionStorage.getItem('atilson.login.tab'); } catch (e) { } }
-            if (inicial === 'interno') switchLogin('interno');
+            // Si el POST falló, respetar la pestaña enviada para mostrar el error
+            // en el contexto correcto. En GET se conserva la preferencia previa.
+            const esPost = '@(ViewContext.HttpContext.Request.Method == "POST" ? "true" : "false")' === 'true';
+            let inicial = esPost
+                ? '@(Model.TipoAcceso == "interno" ? "interno" : "cliente")'
+                : ('@(Model.VieneDelPortal ? "cliente" : abrirInterno ? "interno" : "")' || null);
+            if (!esPost && !inicial) {
+                try { inicial = sessionStorage.getItem('atilson.login.tab'); } catch (e) { }
+            }
+            switchLogin(inicial === 'interno' ? 'interno' : 'cliente');
         })();
 
         document.getElementById('btnVerClave').addEventListener('click', function () {

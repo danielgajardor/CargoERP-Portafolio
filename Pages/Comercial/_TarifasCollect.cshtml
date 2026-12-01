@@ -57,7 +57,9 @@
             <div class="faf-g"><label>Late Arrival</label><label class="faf-check m-0" style="text-transform:none; font-weight:700;"><input type="checkbox" name="LateArrivalSinCosto" value="true" class="form-check-input m-0"> <span style="font-size:11px;">Sin costo</span></label></div>
             <div class="faf-g"><label>Extra Late Arrival</label><label class="faf-check m-0" style="text-transform:none; font-weight:700;"><input type="checkbox" name="ExtraLateSinCosto" value="true" class="form-check-input m-0"> <span style="font-size:11px;">Sin costo</span></label></div>
             <div class="faf-g"><label>Días libres origen</label><input name="DiasLibresOrigen" class="form-control-xs text-uppercase" maxlength="50" placeholder="Ej: 20"></div>
-            <div class="faf-g"><label>Días libres destino</label><input name="DiasLibresDestino" class="form-control-xs text-uppercase" maxlength="50" placeholder="Ej: 15 combinados"></div>
+            <div class="faf-g"><label>Días libres destino</label><input name="DiasLibresDestino" class="form-control-xs text-uppercase" maxlength="30" placeholder="Ej: 15"></div>
+            @* 18-nov: los días libres en destino dicen si son Demurrage, Detention o Combinado. *@
+            <div class="faf-g"><label>Tipo días destino</label><select name="TipoDiasLibresDestino" class="form-select-xs"><option value="">- Tipo -</option><option value="DEMURRAGE">Demurrage</option><option value="DETENTION">Detention</option><option value="COMBINADO">Combinado (Dem + Det)</option></select></div>
             <div class="faf-g"><label>Plug</label><input name="Plug" class="form-control-xs text-uppercase" maxlength="50" placeholder="Ej: 5"></div>
             <div class="faf-g"><label>Vigente desde</label><input name="FechaInicioVigencia" type="date" class="form-control-xs" value="@DateTime.Today.ToString("yyyy-MM-dd")" required></div>
             <div class="faf-g"><label>Vigente hasta</label><input name="FechaFinVigencia" type="date" class="form-control-xs"></div>

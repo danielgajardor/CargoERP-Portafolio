@@ -62,7 +62,7 @@ namespace AtilsonCargoSpa.Pages.PortalCliente
                     var t = NotificacionesClienteService.Tipo(n.Tipo);
                     return new
                     {
-                        n.Id, n.Titulo, mensaje = n.Mensaje, tipo = t.Nombre, icono = t.Icono, color = t.Color,
+                        n.Id, Titulo = NotificacionesClienteService.BookingEnMayuscula(n.Titulo), mensaje = NotificacionesClienteService.BookingEnMayuscula(n.Mensaje), tipo = t.Nombre, icono = t.Icono, color = t.Color,
                         hace = NotificacionesClienteService.Hace(n.Fecha, ahora), leida = n.FechaLeida != null,
                         url = Url.Page("/PortalCliente/Notificaciones", "Abrir", new { id = n.Id })
                     };

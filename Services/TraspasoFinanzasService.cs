@@ -187,7 +187,9 @@ namespace AtilsonCargoSpa.Services
             "GuardarDepositoRetiro", "GuardarEmisionBl", "FinalizarServicio", "UpdateLar", "ToggleIngreso",
             "ActualizarModalidadCert", "Delete", "EnviarFinanzas",
             // nov-2026: el terminal del ISPS (servicio solo documental) cambia el costo y el cobro.
-            "GuardarTerminalIsps"
+            "GuardarTerminalIsps",
+            // 30-nov: contenedor, tara y sello desde Documental (igual que en Transporte).
+            "GuardarDatosContenedor"
         };
 
         // Cambio de estado del contenedor: con la tarea finalizada solo se permiten los
@@ -225,7 +227,7 @@ namespace AtilsonCargoSpa.Services
             static string Monto((string Moneda, string Monto) m)
             {
                 decimal.TryParse(m.Monto, NumberStyles.Any, CultureInfo.InvariantCulture, out var v);
-                return $"{m.Moneda} {v.ToString(m.Moneda == "CLP" ? "N0" : "N2", new CultureInfo("es-CL"))}";
+                return $"{m.Moneda} {v.MontoFmt(m.Moneda == "CLP" ? "N0" : "N2", new CultureInfo("es-CL"))}";
             }
 
             var a = Parse(antes);

@@ -1,0 +1,310 @@
+/* =========================================================================
+   CENTROS MARÍTIMO Y TRANSPORTE (30-nov)
+   Misma estructura que el Centro documental: encabezado, menú por sección,
+   contenido y resumen.
+   ========================================================================= */
+.dt-corporate .dt-hub {
+    --hub-borde: #e6e7ef;
+    --hub-suave: #f7f8fc;
+    --hub-tinta: #26213b;
+    --hub-tenue: #768098;
+    --hub-sombra: 0 12px 32px -27px rgba(33, 27, 54, .34);
+    display: grid;
+    grid-template-columns: minmax(205px, 232px) minmax(0, 1fr);
+    align-items: start;
+    gap: 14px;
+}
+.dt-corporate .dt-hub-oculto { display: none !important; }
+
+/* Encabezado */
+.dt-corporate .dt-hub__cab {
+    grid-column: 1 / -1;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+    padding: 13px 17px; border: 1px solid var(--hub-borde); border-radius: 12px;
+    background: linear-gradient(110deg, #f8f7fc 0%, #fff 72%);
+}
+.dt-corporate .dt-hub__icono {
+    width: 36px; height: 36px; flex: none; display: grid; place-items: center;
+    border-radius: 9px; background: #efecf7; color: #655082; font-size: 17px;
+}
+.dt-corporate .dt-hub__nombre { flex: 1 1 220px; min-width: 0; }
+.dt-corporate .dt-hub__nombre h2 { margin: 0; font-size: 15px; font-weight: 780; letter-spacing: -.3px; color: var(--hub-tinta); }
+.dt-corporate .dt-hub__nombre p { margin: 2px 0 0; font-size: 11px; color: var(--hub-tenue); }
+.dt-corporate .dt-hub__avance { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; font-size: 11px; color: var(--hub-tenue); }
+.dt-corporate .dt-hub__avance strong { color: var(--hub-tinta); }
+.dt-corporate .dt-hub__barra { display: block; width: 160px; height: 6px; border-radius: 99px; background: #eceaf3; overflow: hidden; }
+.dt-corporate .dt-hub__barra span { display: block; height: 100%; border-radius: inherit; background: #16a34a; transition: width .35s ease; }
+
+/* Menú lateral */
+.dt-corporate .dt-hub__menu {
+    display: flex; flex-direction: column; gap: 3px; min-width: 0;
+    position: sticky; top: 14px; padding: 11px;
+    border: 1px solid var(--hub-borde); border-radius: 12px; background: #fff; box-shadow: var(--hub-sombra);
+}
+.dt-corporate .dt-hub__grupo {
+    display: block; padding: 10px 9px 4px; color: #8190a2;
+    font-size: 9.5px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;
+}
+.dt-corporate .dt-hub__grupo ~ .dt-hub__grupo { margin-top: 4px; border-top: 1px solid #edf1f5; padding-top: 13px; }
+.dt-corporate .dt-hub__btn {
+    display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 11px;
+    width: 100%; min-height: 44px; padding: 7px 9px; text-align: left;
+    border: 1px solid transparent; border-radius: 8px; background: transparent;
+    transition: background .16s ease, border-color .16s ease;
+}
+.dt-corporate .dt-hub__btn:hover { background: #f5f3fa; }
+.dt-corporate .dt-hub__btn.is-activa { background: #f0edf7; border-color: #ded6ec; }
+.dt-corporate .dt-hub__btn:focus-visible { outline: 2px solid #6d2d9e; outline-offset: 1px; }
+.dt-corporate .dt-hub__txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.dt-corporate .dt-hub__seccion { font-size: 11.5px; font-weight: 700; color: #393850; }
+.dt-corporate .dt-hub__btn.is-activa .dt-hub__seccion { color: #4c3b70; }
+.dt-corporate .dt-hub__txt small { margin-top: 2px; font-size: 10px; font-weight: 650; color: #8190a2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dt-corporate .dt-hub__txt small.is-ok { color: #15803d; }
+.dt-corporate .dt-hub__txt small.is-warning { color: #b45309; }
+.dt-corporate .dt-hub__txt small.is-danger { color: #b91c1c; }
+.dt-corporate .dt-hub__ir { font-size: 9px; color: #b6b2c6; opacity: 0; transition: opacity .16s ease, transform .16s ease; }
+.dt-corporate .dt-hub__btn:hover .dt-hub__ir, .dt-corporate .dt-hub__btn.is-activa .dt-hub__ir { opacity: 1; transform: translateX(1px); }
+.dt-corporate .dt-hub__punto { width: 8px; height: 8px; border-radius: 50%; background: #aab2c0; }
+.dt-corporate .dt-hub__punto.is-ok, .dt-corporate .dt-hub__leyenda i.is-ok { background: #16a34a; }
+.dt-corporate .dt-hub__punto.is-warning, .dt-corporate .dt-hub__leyenda i.is-warning { background: #d97706; }
+.dt-corporate .dt-hub__punto.is-danger, .dt-corporate .dt-hub__leyenda i.is-danger { background: #dc2626; }
+.dt-corporate .dt-hub__leyenda {
+    display: flex; flex-wrap: wrap; gap: 5px 11px; margin-top: 10px; padding: 9px 10px;
+    border: 1px solid var(--hub-borde); border-radius: 9px; background: var(--hub-suave); font-size: 10px; color: var(--hub-tenue);
+}
+.dt-corporate .dt-hub__leyenda span { display: inline-flex; align-items: center; gap: 5px; }
+.dt-corporate .dt-hub__leyenda i { width: 7px; height: 7px; border-radius: 50%; }
+
+/* Contenido */
+.dt-corporate .dt-hub__contenido { min-width: 0; }
+.dt-corporate .dt-hub__contenido .form-section { margin: 0; }
+.dt-corporate .dt-hub__contenido [data-hub-sec]:not(.dt-hub-oculto) { animation: dt-hub-entra .2s ease-out; }
+@keyframes dt-hub-entra { from { opacity: .35; } to { opacity: 1; } }
+
+/* Marítimo: cada bloque usa todo el ancho de su sección */
+.dt-corporate .dt-hub .op-maritime-dashboard { display: block; }
+.dt-corporate .dt-hub .op-form-core > .row > [data-hub-sec="itinerario"]:first-child:nth-last-child(4),
+.dt-corporate .dt-hub .op-form-core > .row > [data-hub-sec="itinerario"]:first-child:nth-last-child(4) ~ * { flex: 1 1 240px; width: auto; }
+.dt-corporate .dt-hub .op-transbordo-row > [data-hub-sec] { flex: 1 1 320px; width: auto; }
+.dt-corporate .dt-hub .resp-widget[data-hub-sec] { margin-top: 14px; }
+.dt-corporate .dt-hub .resp-widget[data-hub-sec] { flex-wrap: wrap; }
+.dt-corporate .dt-hub .resp-widget select { min-width: min(170px, 100%); max-width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid #e2e8f0; border-radius: 8px; background-color: #fff; font-size: 12px; font-weight: 700; }
+
+/* Fechas y cierres: una tarjeta por fecha, con el valor bajo su nombre */
+.dt-corporate #det-maritimo .dt-hub .op-maritime-dashboard .op-timeline-strip {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px;
+    border: 0; background: transparent; overflow: visible;
+}
+.dt-corporate #det-maritimo .dt-hub .op-maritime-dashboard .op-timeline-item {
+    display: flex; align-items: flex-start; gap: 11px; padding: 13px 14px;
+    border: 1px solid #e4e8ef; border-radius: 9px; background: #fbfcfd;
+}
+.dt-corporate #det-maritimo .dt-hub .op-maritime-dashboard .op-timeline-item > div { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
+.dt-corporate #det-maritimo .dt-hub .op-maritime-dashboard .op-timeline-label { margin: 0; font-size: 9.5px; font-weight: 750; letter-spacing: .4px; text-transform: uppercase; color: #707d92; }
+.dt-corporate #det-maritimo .dt-hub .op-maritime-dashboard .op-timeline-val { margin: 0; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* Roleo: la sección ya es la tarjeta */
+.dt-corporate .dt-hub .form-subcard[data-hub-sec="roleo"] { padding: 0 !important; border: 0; background: transparent; box-shadow: none; }
+.dt-corporate .dt-hub .form-subcard[data-hub-sec="roleo"] > .d-flex > .mod-label { font-size: 12px !important; font-weight: 800; letter-spacing: .8px !important; color: #26213b !important; }
+
+/* Título de la sección */
+.dt-corporate .dt-hub .section-title-sm { padding-left: 0 !important; }
+.dt-corporate .dt-hub .section-title-sm::before { display: none; }
+
+/* Campos alineados con su etiqueta (algunos traían margen negativo) */
+.dt-corporate .dt-hub .inline-field { margin-left: 0 !important; margin-right: 0 !important; }
+.dt-corporate .dt-hub .form-subcard[data-hub-sec] { margin-top: 0 !important; }
+
+/* Condiciones: datos en vista */
+.dt-corporate .dt-hub__datos {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 0 0 4px;
+}
+.dt-corporate .dt-hub__datos > div { padding: 12px 14px; border: 1px solid #e4e8ef; border-radius: 9px; background: #fbfcfd; }
+.dt-corporate .dt-hub__datos dt { margin-bottom: 4px; font-size: 9.5px; font-weight: 750; letter-spacing: .4px; text-transform: uppercase; color: #707d92; }
+.dt-corporate .dt-hub__datos dd { margin: 0; font-size: 13.5px; font-weight: 750; color: #202b41; overflow-wrap: anywhere; }
+.dt-corporate .dt-hub__datos > div.is-falta { border-color: #fecaca; background: #fff7f7; }
+.dt-corporate .dt-hub__datos > div.is-falta dd { color: #b91c1c; }
+
+/* Transporte */
+.dt-corporate .dt-hub .form-section:not(.edit-mode) .ter-interplanta--vacia { display: none; }
+.dt-corporate .dt-hub .ter-gps-aviso, .dt-corporate .dt-hub .ter-ruta-wrap { margin: 0; }
+.dt-corporate .dt-hub .ter-asig__paso > .p-3 { padding: 0 !important; border: 0 !important; }
+.dt-corporate .dt-hub .ter-asig__paso .section-title-sm {
+    margin-bottom: 12px !important; padding-bottom: 0 !important; border: 0 !important;
+    font-size: 10px !important; color: #707d92 !important;
+}
+.dt-corporate .dt-hub .ter-asig__paso label > input[type="file"] { display: none !important; }
+.dt-corporate .dt-hub .ter-cobro__titulo { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; font-weight: 800; letter-spacing: .8px; text-transform: uppercase; color: #26213b; }
+.dt-corporate .dt-hub .ter-cobro__titulo i { color: #6d2d9e; font-size: 15px; }
+.dt-corporate .dt-hub .ter-cobro__ayuda { margin: 6px 0 14px; padding-bottom: 14px; border-bottom: 1px solid #e9edf3; font-size: 11px; color: #768098; }
+.dt-corporate .dt-hub .ter-cobro__fila { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.dt-corporate .dt-hub .ter-cobro__campo { flex: 1 1 200px; max-width: 320px; margin: 0; }
+.dt-corporate .dt-hub .ter-cobro__campo span { display: block; margin-bottom: 5px; font-size: 9.5px; font-weight: 750; letter-spacing: .4px; text-transform: uppercase; color: #707d92; }
+.dt-corporate .dt-hub .ter-cobro__campo .form-select { min-height: 38px; border-radius: 9px; font-size: 12.5px; font-weight: 700; }
+.dt-corporate .dt-hub .ter-cobro__campo .resp-responsable { color: #b91c1c; }
+.dt-corporate .dt-hub .ter-cobro__flecha { padding-bottom: 10px; color: #a795cc; font-size: 16px; }
+
+/* ---------------- Tarjetas de ruta ----------------
+   Cada punto es una tarjeta; entre ellas, un solo trazo continuo con flecha hacia el destino.
+   Punteado = pendiente · morado = en curso · verde = cumplido. */
+.dt-corporate .dt-ruta-caja { container-type: inline-size; }
+.dt-corporate .dt-ruta {
+    display: grid; align-items: stretch;
+    grid-template-columns: minmax(0, 1fr) minmax(120px, .85fr) minmax(0, 1fr);
+}
+.dt-corporate .dt-ruta--tres { grid-template-columns: minmax(0, 1fr) minmax(62px, .42fr) minmax(0, 1fr) minmax(62px, .42fr) minmax(0, 1fr); }
+.dt-corporate .dt-ruta__parada {
+    display: flex; flex-direction: column; min-width: 0; padding: 15px 17px 14px;
+    border: 1px solid #e3e1ec; border-radius: 12px; background: #fff; box-shadow: var(--hub-sombra);
+}
+.dt-corporate .dt-ruta__parada--fin { background: linear-gradient(180deg, #faf9fd 0%, #fff 70%); }
+.dt-corporate .dt-ruta__cab {
+    display: flex; align-items: center; gap: 7px; margin-bottom: 8px;
+    font-size: 9.5px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: #6f6a86;
+}
+.dt-corporate .dt-ruta__cab i {
+    width: 24px; height: 24px; flex: none; display: grid; place-items: center;
+    border-radius: 7px; background: #f0edf8; color: #5b4386; font-size: 12px;
+}
+.dt-corporate .dt-ruta__nombre { font-size: 17px; font-weight: 800; line-height: 1.25; letter-spacing: -.3px; color: #1f2540; overflow-wrap: anywhere; }
+.dt-corporate .dt-ruta__sub { margin-top: 3px; font-size: 10.5px; color: #768098; overflow-wrap: anywhere; }
+.dt-corporate .dt-ruta__fechas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 12px; }
+.dt-corporate .dt-ruta__fecha {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+    border: 1px solid #e6e7ef; border-radius: 8px; background: #f7f8fc; font-size: 10.5px; font-weight: 650; color: #5d6780;
+}
+.dt-corporate .dt-ruta__fecha b { font-weight: 800; color: #1f2540; font-variant-numeric: tabular-nums; }
+.dt-corporate .dt-ruta__fecha.is-real { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
+.dt-corporate .dt-ruta__fecha.is-real b { color: #14532d; }
+.dt-corporate .dt-ruta__fecha.is-vacia { border-style: dashed; background: transparent; color: #94a0b4; }
+
+/* El trazo ocupa todo el espacio entre tarjetas; el ícono queda justo al centro. */
+.dt-corporate .dt-ruta__tramo { --tramo: #a795cc; position: relative; min-height: 96px; }
+.dt-corporate .dt-ruta__linea {
+    position: absolute; top: calc(50% - 1px); left: 0; right: 8px; height: 2px;
+    background: repeating-linear-gradient(90deg, var(--tramo) 0 6px, transparent 6px 11px);
+}
+.dt-corporate .dt-ruta__linea::before {
+    content: ""; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; box-sizing: border-box;
+    border: 2px solid var(--tramo); border-radius: 50%; background: #fff;
+}
+.dt-corporate .dt-ruta__linea::after {
+    content: ""; position: absolute; right: -8px; top: -5px;
+    border-top: 6px solid transparent; border-bottom: 6px solid transparent; border-left: 9px solid var(--tramo);
+}
+.dt-corporate .dt-ruta__tramo.is-curso { --tramo: #6d2d9e; }
+.dt-corporate .dt-ruta__tramo.is-hecho { --tramo: #16a34a; }
+.dt-corporate .dt-ruta__tramo.is-curso .dt-ruta__linea, .dt-corporate .dt-ruta__tramo.is-hecho .dt-ruta__linea { background: var(--tramo); }
+.dt-corporate .dt-ruta__icono {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 36px; height: 36px; display: grid; place-items: center; box-sizing: border-box;
+    border: 2px solid var(--tramo); border-radius: 50%; background: #fff; color: #4c3b70; font-size: 15px;
+    box-shadow: 0 0 0 5px #fff;
+}
+.dt-corporate .dt-ruta__tramo.is-hecho .dt-ruta__icono { color: #15803d; }
+.dt-corporate .dt-ruta__nota {
+    position: absolute; top: calc(50% + 27px); left: 50%; transform: translateX(-50%); max-width: calc(100% - 12px);
+    padding: 3px 10px; border: 1px solid #e3ddf0; border-radius: 99px; background: #f7f5fc;
+    font-size: 10px; font-weight: 750; color: #4c3b70; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dt-corporate .dt-hub .dt-ruta-caja + .dt-hub__datos, .dt-corporate .dt-hub .dt-ruta-caja + .op-route-nota { margin-top: 12px; }
+
+/* Poco ancho: las tarjetas se apilan y el trazo baja de una a otra. */
+@container (max-width: 620px) {
+    .dt-corporate .dt-ruta, .dt-corporate .dt-ruta--tres { grid-template-columns: minmax(0, 1fr); }
+    .dt-corporate .dt-ruta__tramo { min-height: 58px; }
+    .dt-corporate .dt-ruta__linea {
+        top: 0; bottom: 8px; left: 28px; right: auto; width: 2px; height: auto;
+        background: repeating-linear-gradient(180deg, var(--tramo) 0 6px, transparent 6px 11px);
+    }
+    .dt-corporate .dt-ruta__linea::before { left: -4px; top: -5px; }
+    .dt-corporate .dt-ruta__linea::after {
+        right: auto; left: -5px; top: auto; bottom: -8px;
+        border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 9px solid var(--tramo); border-bottom: 0;
+    }
+    .dt-corporate .dt-ruta__icono { left: 29px; width: 30px; height: 30px; font-size: 13px; }
+    .dt-corporate .dt-ruta__nota { top: 50%; left: 56px; transform: translateY(-50%); }
+}
+
+/* Al editar: el mismo trazo, centrado entre las tarjetas */
+.dt-corporate .dt-hub .op-route-edit .op-route-edit-connector { flex: 0 0 46px; align-self: stretch; }
+.dt-corporate .dt-hub .op-route-edit .op-route-edit-connector::before {
+    top: calc(50% - 1px); bottom: auto; left: 2px; right: 9px; height: 2px; width: auto; border: 0;
+    background: repeating-linear-gradient(90deg, #a795cc 0 5px, transparent 5px 9px);
+}
+.dt-corporate .dt-hub .op-route-edit .op-route-edit-connector::after {
+    top: 50%; bottom: auto; right: 1px; left: auto; transform: translateY(-50%);
+    border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 8px solid #a795cc; border-right: 0;
+}
+.dt-corporate .dt-hub .op-route-edit .op-route-edit-marker {
+    top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; box-sizing: border-box;
+    border: 2px solid #a795cc; background: #fff; color: #4c3b70; font-size: 12px; box-shadow: 0 0 0 3px #fff;
+}
+@media (max-width: 767.98px) {
+    .dt-corporate .dt-hub .op-route-edit .op-route-edit-connector { flex: 0 0 56px; width: 100%; }
+    .dt-corporate .dt-hub .op-route-edit .op-route-edit-connector::before {
+        top: 2px; bottom: 9px; left: calc(50% - 1px); right: auto; width: 2px; height: auto;
+        background: repeating-linear-gradient(180deg, #a795cc 0 5px, transparent 5px 9px);
+    }
+    .dt-corporate .dt-hub .op-route-edit .op-route-edit-connector::after {
+        top: auto; bottom: 1px; left: 50%; right: auto; transform: translateX(-50%);
+        border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 8px solid #a795cc; border-bottom: 0;
+    }
+}
+
+/* El adjunto del folio es solo el clip (antes asomaba el selector de archivos del navegador) */
+.dt-corporate .dt-hub .op-route-edit-stop .input-group { flex-wrap: nowrap; }
+.dt-corporate .dt-hub .op-route-edit-stop .input-group label > input[type="file"] { display: none !important; }
+.dt-corporate .dt-hub .op-route-edit-stop .input-group > label.input-group-text { flex: 0 0 auto; }
+
+/* Con poco ancho, las tarjetas de edición de Transporte se apilan para que ningún campo se salga */
+.dt-corporate .dt-hub .op-form-core { container-type: inline-size; }
+.dt-corporate .dt-hub .op-route-edit .form-control, .dt-corporate .dt-hub .op-route-edit .form-select { min-width: 0; max-width: 100%; }
+.dt-corporate #det-transporte .dt-hub .op-route-edit .op-route-edit-sub { grid-template-columns: repeat(auto-fit, minmax(188px, 1fr)); }
+@container (max-width: 880px) {
+    .dt-corporate #det-transporte .dt-hub .op-route-edit { flex-direction: column; }
+    .dt-corporate #det-transporte .dt-hub .op-route-edit .op-route-edit-stop { flex: 0 0 auto; width: 100%; }
+    .dt-corporate #det-transporte .dt-hub .op-route-edit .op-route-edit-connector { flex: 0 0 56px; width: 100%; }
+    .dt-corporate #det-transporte .dt-hub .op-route-edit .op-route-edit-connector::before {
+        top: 2px; bottom: 9px; left: calc(50% - 1px); right: auto; width: 2px; height: auto;
+        background: repeating-linear-gradient(180deg, #a795cc 0 5px, transparent 5px 9px);
+    }
+    .dt-corporate #det-transporte .dt-hub .op-route-edit .op-route-edit-connector::after {
+        top: auto; bottom: 1px; left: 50%; right: auto; transform: translateX(-50%);
+        border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 8px solid #a795cc; border-bottom: 0;
+    }
+}
+
+/* Resumen */
+.dt-corporate .dt-hub__resumen {
+    grid-column: 1 / -1;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+    padding: 13px; border: 1px solid var(--hub-borde); border-radius: 12px; background: #fff; box-shadow: var(--hub-sombra);
+}
+.dt-corporate .dt-hub__col { min-width: 0; padding: 11px 13px; border: 1px solid #eef0f4; border-radius: 10px; }
+.dt-corporate .dt-hub__colTit { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 780; color: var(--hub-tinta); }
+.dt-corporate .dt-hub__colTit span { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; }
+.dt-corporate .dt-hub__colTit b { margin-left: auto; min-width: 22px; padding: 1px 7px; border-radius: 99px; background: #dcfce7; color: #166534; font-size: 10px; text-align: center; }
+.dt-corporate .dt-hub__col.is-falta .dt-hub__colTit span { background: #dc2626; }
+.dt-corporate .dt-hub__col.is-falta .dt-hub__colTit b { background: #fee2e2; color: #b91c1c; }
+.dt-corporate .dt-hub__col.is-pendiente .dt-hub__colTit span { background: #d97706; }
+.dt-corporate .dt-hub__col.is-pendiente .dt-hub__colTit b { background: #fef3c7; color: #92400e; }
+.dt-corporate .dt-hub__col p { margin: 8px 0 0; font-size: 11px; color: #94a3b8; }
+.dt-corporate .dt-hub__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.dt-corporate .dt-hub__chips button {
+    padding: 4px 10px; border: 1px solid #e2e8f0; border-radius: 99px; background: #fff;
+    font-size: 10.5px; font-weight: 700; color: #334155; transition: border-color .15s ease, background .15s ease;
+}
+.dt-corporate .dt-hub__chips button:hover { border-color: #b9a9d6; background: #f6f3fb; }
+
+@media (max-width: 900px) {
+    .dt-corporate .dt-hub { grid-template-columns: minmax(0, 1fr); }
+    .dt-corporate .dt-hub__menu { position: static; flex-direction: row; overflow-x: auto; padding: 8px; }
+    .dt-corporate .dt-hub__grupo, .dt-corporate .dt-hub__leyenda, .dt-corporate .dt-hub__ir { display: none; }
+    .dt-corporate .dt-hub__btn { width: auto; flex: 0 0 auto; max-width: 220px; }
+    .dt-corporate .dt-hub__resumen { grid-template-columns: minmax(0, 1fr); }
+    .dt-corporate .dt-hub__avance { align-items: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .dt-corporate .dt-hub__contenido [data-hub-sec] { animation: none; }
+}

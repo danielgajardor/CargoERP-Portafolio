@@ -388,7 +388,7 @@
         config.forEach(cfg => {
             const item = dataSource.querySelector(cfg.selector);
             if (!item || item.style.display === 'none' || !item.innerHTML.trim()) return;
-            activas.push({ cfg, html:item.innerHTML, priority:prioridad(item.innerHTML) });
+            activas.push({ cfg, html:item.innerHTML, priority: item.dataset.informativa === 'true' ? 2 : prioridad(item.innerHTML), informativa: item.dataset.informativa === 'true' });
         });
         activas.sort((a,b) => a.priority - b.priority);
 
@@ -414,7 +414,7 @@
 
                 html += `
                     <section class="ops-alert-card ${clasePrioridad(a.priority)}">
-                        <div class="ops-alert-card-head"><span><i class="bi ${cfg.icon}"></i>${cfg.label}</span></div>
+                        <div class="ops-alert-card-head"><span><i class="bi ${cfg.icon}"></i>${cfg.label}</span>${a.informativa ? `<button type="button" class="ops-alert-cerrar" title="Ocultar este aviso informativo" aria-label="Ocultar aviso" onclick="descartarAlertaInfo('${idOp}', this)"><i class="bi bi-x-lg"></i></button>` : ''}</div>
                         <div class="ops-alert-card-body">${a.html}</div>
                         ${action}
                     </section>`;
@@ -423,6 +423,26 @@
 
         alertBody.innerHTML = html;
         bootstrap.Modal.getOrCreateInstance(document.getElementById('modalAlertas')).show();
+    };
+
+    // 20-nov: cerrar un aviso informativo de logística (solo para este usuario y esta operación).
+    window.descartarAlertaInfo = function(idOp, btn) {
+        const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
+        const fd = new FormData(); fd.append('idOperacion', idOp);
+        btn.disabled = true;
+        fetch('?handler=DescartarAlertaInfo', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: fd })
+            .then(r => r.json()).then(d => {
+                if (!d.success) throw new Error();
+                btn.closest('.ops-alert-card')?.remove();
+                const fila = document.querySelector(`tr.row-main[data-op-id="${idOp}"]`);
+                fila?.querySelector('.alert-data-source .hover-transporte')?.remove();
+                const quedan = fila?.querySelectorAll('.alert-data-source .alert-item');
+                if (fila && (!quedan || !quedan.length)) {
+                    fila.classList.remove('row-alert');
+                    const ico = fila.querySelector('.alert-icon-main'); if (ico) ico.style.display = 'none';
+                }
+                Swal.fire({ icon: 'success', title: 'Aviso ocultado', toast: true, position: 'top-end', timer: 1200, showConfirmButton: false });
+            }).catch(() => { btn.disabled = false; Swal.fire('Error', 'No se pudo ocultar el aviso.', 'error'); });
     };
 
         window.abrirDesdeNotificacionRoleo = function(idOp, tabTargetId) {
@@ -731,8 +751,10 @@
                 : 'Primer envío: V1';
             const destino = document.getElementById('modalCorreoDestino');
             if (inicial && !destino.value.trim()) destino.value = json.correo || '';
+            // 18-nov: el PDF de la reserva va adjunto al correo.
+            const adjTxt = json.adjunto ? 'Adjunto: ' + json.adjunto + '. ' : '';
             aviso.textContent = json.smtpConfigurado
-                ? 'Vista previa generada. Revisa destinatario, asunto y contenido antes de enviar. ' + (json.smtpMensaje || '')
+                ? 'Vista previa generada. ' + adjTxt + 'Revisa destinatario, asunto y contenido antes de enviar. ' + (json.smtpMensaje || '')
                 : (json.smtpMensaje || 'SMTP no configurado: el correo no podrá enviarse.');
             aviso.className = json.smtpConfigurado ? 'small text-success mb-2' : 'small text-danger mb-2';
             botonEnviar.disabled = !json.smtpConfigurado;
@@ -1278,6 +1300,10 @@ window.eliminarOperacion = function (idOp, ev) {
         }
 
         set('fsCorreoCliente', '');
+        const adjAviso = document.getElementById('fsAdjuntosAviso');
+        if (adjAviso) adjAviso.value = '';
+        const adjTxt = document.getElementById('fsAdjuntosTxt');
+        if (adjTxt) adjTxt.textContent = 'Hasta 10 archivos de 10 MB. Separa varios correos con «;».';
         set('fsLlegadaPlanta', llegadaPlanta);
         set('fsSalidaPlanta', salidaPlanta);
         set('fsLlegadaPuerto', llegadaPuerto);
@@ -1304,6 +1330,48 @@ window.eliminarOperacion = function (idOp, ev) {
         const divEscaner = document.getElementById('fsSorteoEscanerFileDiv');
         if (chkEscaner && divEscaner) {
             chkEscaner.addEventListener('change', () => { divEscaner.style.display = chkEscaner.checked ? '' : 'none'; });
+        }
+
+        // 18-nov: varios respaldos adjuntos y vista previa del correo antes de finalizar.
+        const adjAviso = document.getElementById('fsAdjuntosAviso');
+        const adjTxt = document.getElementById('fsAdjuntosTxt');
+        if (adjAviso && adjTxt) {
+            adjAviso.addEventListener('change', () => {
+                const n = adjAviso.files ? adjAviso.files.length : 0;
+                const grandes = Array.from(adjAviso.files || []).filter(f => f.size > 10 * 1024 * 1024).length;
+                adjTxt.textContent = n === 0 ? 'Hasta 10 archivos de 10 MB. Separa varios correos con «;».'
+                    : `${n} archivo(s) seleccionado(s)` + (n > 10 ? ' · solo se enviarán los 10 primeros' : '') + (grandes ? ` · ${grandes} supera(n) 10 MB y no se adjuntará(n)` : '');
+            });
+        }
+        const btnPrev = document.getElementById('fsBtnPrevisualizar');
+        if (btnPrev) {
+            btnPrev.addEventListener('click', async () => {
+                const form = modalEl.querySelector('form');
+                const fd = new FormData(form);
+                fd.delete('EvidenciaEscaner');
+                const token = form.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+                btnPrev.disabled = true;
+                try {
+                    const res = await fetch('/Operaciones/Index?handler=PrevisualizarAvisoFinalizado', {
+                        method: 'POST', body: fd, credentials: 'same-origin', headers: { 'RequestVerificationToken': token }
+                    });
+                    const json = await res.json();
+                    if (!res.ok || !json.success) throw new Error(json.message || 'No se pudo preparar la vista previa.');
+                    const esc = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+                    const para = (document.getElementById('fsCorreoCliente')?.value || '').trim();
+                    await Swal.fire({
+                        width: 720,
+                        title: 'Vista previa del aviso',
+                        html: `<div style="text-align:left;font-size:12px;margin-bottom:8px;"><div><strong>Para:</strong> ${para ? esc(para) : '<span class="text-danger">sin correo · no se enviará aviso</span>'}</div><div><strong>Asunto:</strong> ${esc(json.asunto)}</div></div><iframe id="fsPrevFrame" style="width:100%;height:440px;border:1px solid #e2e8f0;border-radius:6px;background:#fff;"></iframe>`,
+                        didOpen: () => { const fr = document.getElementById('fsPrevFrame'); if (fr) fr.srcdoc = json.html; },
+                        confirmButtonText: 'Cerrar', confirmButtonColor: '#0f172a'
+                    });
+                } catch (err) {
+                    Swal.fire('No se pudo previsualizar', err.message || 'Error al preparar el correo.', 'error');
+                } finally {
+                    btnPrev.disabled = false;
+                }
+            });
         }
     }
 

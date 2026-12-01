@@ -41,7 +41,7 @@ namespace AtilsonCargoSpa.Pages
         // Ficha del encabezado (datos que ya están en el sitio).
         public static readonly (string Etiqueta, string Valor)[] Ficha =
         {
-            ("Oficina central", "Av. Demo 1234, of. 101, Valparaíso"),
+            ("Oficina central", "A. Prat 814, of. 503, Valparaíso"),
             ("Servicios", "Marítimo, terrestre, documental y aduanas"),
             ("Puertos", "San Antonio, Valparaíso y Biobío"),
             ("Portal", "Propio, disponible las 24 horas"),
@@ -89,6 +89,6 @@ namespace AtilsonCargoSpa.Pages
             new("Nombre Apellido", "Desarrollo y sistemas", "Tecnología"),
         };
 
-        public const string MapaUrl = "https://www.google.com/maps/search/?api=1&query=Av.+Demo+1234,+Valpara%C3%ADso,+Chile";
+        public const string MapaUrl = "https://www.google.com/maps/search/?api=1&query=Prat+814,+Valpara%C3%ADso,+Chile";
     }
 }

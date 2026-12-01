@@ -38,18 +38,48 @@ namespace AtilsonCargoSpa.Helpers
                 ? "LATE_ARRIVAL_REEFER"
                 : tc.Length > 0 ? "LATE_ARRIVAL_DRY" : null;
 
-            var candidatos = await context.TarifasMaestras
+            var hoy = DateOnly.FromDateTime(DateTime.Today);
+            var candidatos = (await context.TarifasMaestras.AsNoTracking()
                 .Where(t => t.Categoria == "Marítimo"
-                    && t.IdNaviera == idNaviera
+                    && (t.IdNaviera == idNaviera || t.IdNaviera == null)
                     && t.EsActiva
                     && t.GrupoConcepto != null
                     && (t.GrupoConcepto == grupoEspecifico || t.GrupoConcepto == "LATE_ARRIVAL_GENERICO"))
-                .ToListAsync();
+                .ToListAsync())
+                .Where(t => (!t.FechaVigenciaDesde.HasValue || t.FechaVigenciaDesde.Value <= hoy)
+                    && (!t.FechaVigenciaHasta.HasValue || t.FechaVigenciaHasta.Value >= hoy)
+                    && (string.IsNullOrWhiteSpace(t.TipoContenedor)
+                        || t.TipoContenedor.Equals("All", StringComparison.OrdinalIgnoreCase)
+                        || (grupoEspecifico == "LATE_ARRIVAL_REEFER"
+                            ? t.TipoContenedor.Contains("Reefer", StringComparison.OrdinalIgnoreCase)
+                            : grupoEspecifico == "LATE_ARRIVAL_DRY"
+                                ? t.TipoContenedor.Contains("Dry", StringComparison.OrdinalIgnoreCase)
+                                : true)))
+                .ToList();
 
-            var match = (grupoEspecifico == null ? null : candidatos.FirstOrDefault(t => t.GrupoConcepto == grupoEspecifico))
-                ?? candidatos.FirstOrDefault(t => t.GrupoConcepto == "LATE_ARRIVAL_GENERICO");
+            // Mismo orden que Comercial: naviera propia, equipo específico, versión
+            // de mayor vigencia. Nunca tomar el primer registro arbitrario de SQL.
+            var match = candidatos
+                .OrderBy(t => t.IdNaviera == idNaviera ? 0 : 1)
+                .ThenBy(t => grupoEspecifico != null && t.GrupoConcepto == grupoEspecifico ? 0 : 1)
+                .ThenByDescending(t => t.FechaVigenciaDesde)
+                .ThenByDescending(t => t.Id)
+                .FirstOrDefault();
 
             if (match == null) return null;
+
+            // Si varios tramos de Late Arrival tienen la misma prioridad y difieren
+            // en sus ventanas/monto, no tenemos aquí el instante exacto del atraso.
+            // Evitar precargar una tarifa arbitraria: se deja a valoración manual.
+            var mismaPrioridad = candidatos
+                .Where(t => t.IdNaviera == match.IdNaviera && t.GrupoConcepto == match.GrupoConcepto)
+                .ToList();
+            if (mismaPrioridad.Count > 1 && mismaPrioridad.Any(t =>
+                    t.HorasDesdeEvento != match.HorasDesdeEvento
+                    || t.HorasHastaEvento != match.HorasHastaEvento
+                    || t.ValorNeto != match.ValorNeto
+                    || !string.Equals(t.Moneda, match.Moneda, StringComparison.OrdinalIgnoreCase)))
+                return null;
 
             // No se incluye IdNavieraNavigation acá (no hace falta un Include extra solo
             // para el texto): quien llama ya conoce la naviera a través de idNaviera.

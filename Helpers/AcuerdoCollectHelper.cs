@@ -66,9 +66,11 @@ namespace AtilsonCargoSpa.Helpers
         public const string MarcaSinCosto = "Sin costo por acuerdo Collect";
         // Oct-2026: tarifa cargada en $0 (ej. Gate de un depósito que no cobra). Tampoco es "Por asignar".
         public const string MarcaSinCostoTarifa = "Sin costo según tarifa";
+        // 20-nov-2026: Gate pagado por la agencia de aduanas con mandato de pago: no es egreso de ATILSON.
+        public const string MarcaSinCostoMandato = "Sin costo · mandato de pago agencia aduana";
 
         public static bool EsMarcaSinCosto(string? justificacion) =>
-            justificacion != null && (justificacion.StartsWith(MarcaSinCosto) || justificacion.StartsWith(MarcaSinCostoTarifa));
+            justificacion != null && (justificacion.StartsWith(MarcaSinCosto) || justificacion.StartsWith(MarcaSinCostoTarifa) || justificacion.StartsWith(MarcaSinCostoMandato));
 
         public static bool EsCollect(Operacione op) => op.CondicionPago == 3 || op.CondicionPago == 4;
 

@@ -122,14 +122,14 @@
                     }
                     else
                     {
-                        <span>Usa al menos 8 caracteres, con letras y números. Te enviaremos un aviso por correo al cambiarla.</span>
+                        <span>Elige una contraseña distinta de la actual, con al menos 8 caracteres, letras y números.</span>
                     }
                 </p>
                 @if (Model.ErrorPassword != null)
                 {
                     <div class="pf-aviso error" role="alert"><i class="bi bi-exclamation-circle"></i><span>@Model.ErrorPassword</span></div>
                 }
-                <form method="post" asp-page-handler="Password" class="pf-campos" autocomplete="off">
+                <form method="post" asp-page-handler="Password" id="pfPasswordForm" class="pf-campos" autocomplete="off">
                     <input type="text" name="usuario" value="@u.Correo" autocomplete="username" class="visually-hidden" tabindex="-1" aria-hidden="true" readonly />
                     <div class="pf-campo full">
                         <label for="pfActual">Contraseña actual</label>
@@ -137,16 +137,18 @@
                     </div>
                     <div class="pf-campo">
                         <label for="pfNueva">Nueva contraseña</label>
-                        <input id="pfNueva" name="passwordNueva" type="password" autocomplete="new-password" minlength="8" required class="@(Model.CampoError == "PasswordNueva" ? "error" : "")" />
+                        <input id="pfNueva" name="passwordNueva" type="password" autocomplete="new-password" minlength="8" maxlength="128" required class="@(Model.CampoError == "PasswordNueva" ? "error" : "")" />
                         <div class="pf-fuerza" aria-hidden="true"><span id="pfFuerza"></span></div>
                         <span class="pf-ayuda" id="pfFuerzaTexto">Mínimo 8 caracteres, con letras y números.</span>
                     </div>
                     <div class="pf-campo">
                         <label for="pfConfirmar">Repite la nueva contraseña</label>
-                        <input id="pfConfirmar" name="passwordConfirmar" type="password" autocomplete="new-password" required class="@(Model.CampoError == "PasswordConfirmar" ? "error" : "")" />
+                        <input id="pfConfirmar" name="passwordConfirmar" type="password" autocomplete="new-password" maxlength="128" required class="@(Model.CampoError == "PasswordConfirmar" ? "error" : "")" />
                     </div>
-                    <div class="pf-pie"><button type="submit" class="pf-btn"><i class="bi bi-key"></i> Cambiar contraseña</button></div>
+                    <p class="pf-ayuda pf-campo full" id="pfPasswordMensaje" aria-live="polite" style="margin:0; grid-column:1/-1;">Tras guardar, ATILSON comprobará en SQL Server que puedes iniciar sesión con la nueva contraseña. El correo es solo un aviso de seguridad, no una confirmación obligatoria.</p>
+                    <div class="pf-pie"><button type="submit" class="pf-btn" id="pfPasswordGuardar"><i class="bi bi-key"></i> Guardar nueva contraseña</button></div>
                 </form>
+                <p class="pf-ayuda mb-0 mt-2">Al cambiar tu contraseña, ATILSON enviará automáticamente un aviso al correo registrado: <strong>@u.Correo</strong>.</p>
             </section>
         </div>
     </div>
@@ -198,6 +200,39 @@
             barra.dataset.nivel = n;
             texto.textContent = v.length === 0 ? 'Mínimo 8 caracteres, con letras y números.' : niveles[n][1] + (pts < 2 ? ' · usa al menos 8 caracteres con letras y números' : '');
         });
+
+        // Validación amistosa en navegador; la validación definitiva ocurre en
+        // el servicio y la escritura confirmada por SQL Server.
+        const formPass = document.getElementById('pfPasswordForm');
+        const repetir = document.getElementById('pfConfirmar');
+        const mensajePass = document.getElementById('pfPasswordMensaje');
+        if (formPass && nueva && repetir && mensajePass) {
+            formPass.addEventListener('submit', function (e) {
+                const valor = nueva.value;
+                const largoBytes = new TextEncoder().encode(valor).length;
+                let error = '';
+                if (valor.length < 8 || !Array.from(valor).some(c => /[a-záéíóúüñ]/i.test(c)) || !/[0-9]/.test(valor))
+                    error = 'La nueva contraseña necesita 8 caracteres, letras y números.';
+                else if (largoBytes > 72)
+                    error = 'La nueva contraseña es demasiado larga. El límite es 72 bytes.';
+                else if (valor !== repetir.value)
+                    error = 'Las contraseñas nuevas no coinciden.';
+                if (error) {
+                    e.preventDefault();
+                    mensajePass.textContent = error;
+                    mensajePass.style.color = '#a12828';
+                    (valor !== repetir.value ? repetir : nueva).focus();
+                    return;
+                }
+                const boton = document.getElementById('pfPasswordGuardar');
+                if (boton) {
+                    boton.disabled = true;
+                    boton.innerText = 'Guardando y verificando…';
+                }
+                mensajePass.textContent = 'Guardando y comprobando la nueva contraseña en el sistema…';
+                mensajePass.style.color = '#51617b';
+            });
+        }
 
         // Lleva a la sección recién guardada.
         const sec = document.querySelector('.pf').dataset.seccion;

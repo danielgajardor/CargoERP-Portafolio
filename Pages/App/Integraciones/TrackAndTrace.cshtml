@@ -9,7 +9,7 @@
             <h1 class="h3 mb-1">Seguimiento marítimo</h1>
             <p class="text-muted">Consulta de hitos y movimientos · Hapag-Lloyd Track &amp; Trace</p>
         </div>
-        <span class="badge bg-light text-dark border">API Beta · Solo lectura</span>
+        <span class="badge bg-light text-dark border">Plan Basic · Solo lectura</span>
     </div>
     <div class="alert alert-info small">Los datos son informativos y pueden diferir del portal de Hapag-Lloyd.
         Esta consulta no modifica los estados internos de Operaciones.</div>
@@ -33,8 +33,8 @@
                     <button type="submit" class="btn btn-primary w-100">Consultar seguimiento</button>
                 </div>
             </form>
-            <p class="text-muted small mb-0 mt-3">Tryout: máximo 100 solicitudes por día y 1 por minuto.
-                Se reutilizan resultados durante 15 minutos para evitar consumo innecesario.</p>
+            <p class="text-muted small mb-0 mt-3">Plan Basic: Hapag-Lloyd administra la cuota de solicitudes.
+                Se reutilizan resultados durante 15 minutos para evitar consultas innecesarias.</p>
         </div>
     </div>
     @if (Model.Resultado is not null)

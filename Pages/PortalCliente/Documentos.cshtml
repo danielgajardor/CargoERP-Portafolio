@@ -436,7 +436,7 @@
                                 </div>
                                 <div style="min-width:0;">
                                     <span class="pc-lbl">Booking</span>
-                                    <span class="pc-bkg mono">@(op.NumeroBooking ?? "S/N")</span>
+                                    <span class="pc-bkg mono">@((op.NumeroBooking ?? "S/N").ToUpperInvariant())</span>
                                     <span class="pc-cont mono">@(op.NumeroContenedor ?? "Contenedor por asignar")</span>
                                 </div>
                             </div>

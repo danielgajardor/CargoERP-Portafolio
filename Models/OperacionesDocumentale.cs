@@ -62,6 +62,12 @@ namespace AtilsonCargoSpa.Models
 
         public bool? CertificadoOrigen { get; set; }
 
+        // Destinos con declaración autovisada: no se emite certificado físico de origen.
+        // Solo se marca por decisión explícita desde Documental, no por inferencia del país.
+        public bool OrigenAutovisativo { get; set; }
+        public string? EstadoRevisionSanitario { get; set; }
+        public string? EstadoRevisionCaptura { get; set; }
+
         public bool? CertificadoSeguro { get; set; }
 
         public bool? CertificadoFito { get; set; }

@@ -107,10 +107,7 @@ namespace AtilsonCargoSpa.Pages.PortalCliente
                 string baseUploads = Path.GetFullPath(Path.Combine(_env.WebRootPath, "uploads")) + Path.DirectorySeparatorChar;
                 string fisica = Path.GetFullPath(Path.Combine(_env.WebRootPath, local.TrimStart('/').Replace('/', Path.DirectorySeparatorChar)));
                 if (!fisica.StartsWith(baseUploads, StringComparison.OrdinalIgnoreCase)) return null;
-                string ext = Path.GetExtension(fisica).ToLowerInvariant();
-                if (ext is not (".pdf" or ".jpg" or ".jpeg" or ".png" or ".webp" or ".tif" or ".tiff"
-                            or ".xlsx" or ".xls" or ".docx" or ".doc" or ".zip"))
-                    return null;
+                if (!AtilsonCargoSpa.Helpers.ArchivosDocumentales.Permitido(fisica)) return null;
                 return System.IO.File.Exists(fisica) ? fisica : null;
             }
             catch { return null; }
@@ -141,18 +138,8 @@ namespace AtilsonCargoSpa.Pages.PortalCliente
             var archivo = ResolverRutaFisica(ruta);
             if (archivo == null) return NotFound();
 
-            string extension = Path.GetExtension(archivo).ToLowerInvariant();
-            string mime = extension switch
-            {
-                ".pdf" => "application/pdf", ".jpg" or ".jpeg" => "image/jpeg",
-                ".png" => "image/png", ".webp" => "image/webp", ".tif" or ".tiff" => "image/tiff",
-                ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                ".xls" => "application/vnd.ms-excel",
-                ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                ".doc" => "application/msword", ".zip" => "application/zip",
-                _ => ""
-            };
-            if (mime.Length == 0) return NotFound();
+            string mime = AtilsonCargoSpa.Helpers.ArchivosDocumentales.Mime(archivo);
+            descargar |= !AtilsonCargoSpa.Helpers.ArchivosDocumentales.SeMuestraEnNavegador(archivo);
             Response.Headers["X-Content-Type-Options"] = "nosniff";
             Response.Headers["Cache-Control"] = "private, no-store";
             return new PhysicalFileResult(archivo, mime)

@@ -1,0 +1,46 @@
+@model AtilsonCargoSpa.Models.AdjuntosInlineVm
+@{
+    var registrados = Model.Documentos.Where(x => x.ClaveDocumento == Model.Clave &&
+        x.SlotDocumento == Model.Slot && x.IdUnidadTecnica == Model.IdUnidadTecnica)
+        .OrderBy(x => x.FechaRegistro).ToList();
+}
+@* 20-nov: «+ Respaldo» compacto. Agregar y ver los respaldos se hace en una ventana, así no se
+   desordena la tarjeta ni la tabla del certificado. *@
+<div class="doc-adj" data-adjunto-doc data-id-op="@Model.IdOperacion"
+     data-id-unidad="@Model.IdUnidadTecnica" data-clave="@Model.Clave" data-slot="@Model.Slot" data-titulo="@Model.Titulo" data-bloqueado="@(Model.Bloqueado ? "true" : "false")">
+    @if (!Model.Bloqueado)
+    {
+    <button type="button" class="doc-adj-btn" title="Agregar otro respaldo a @Model.Titulo (no crea reemisión ni cobro)"
+            aria-label="Agregar respaldo a @Model.Titulo" onclick="abrirAdjuntoInline(this)">
+        <i class="bi bi-paperclip" aria-hidden="true"></i><span>Respaldo</span><i class="bi bi-plus-lg doc-adj-mas" aria-hidden="true"></i>
+    </button>
+    }
+    @if (registrados.Count > 0)
+    {
+        <button type="button" class="doc-adj-cuenta" title="Ver @registrados.Count respaldo(s) adicional(es)" onclick="verAdjuntosInline(this)">
+            <i class="bi bi-files" aria-hidden="true"></i>@registrados.Count
+        </button>
+        <template class="doc-adj-plantilla">
+            @foreach (var extra in registrados)
+            {
+                <div class="doc-adj-item-shell">
+                <a class="doc-adj-item" href="@extra.RutaArchivo" target="_blank" rel="noopener noreferrer">
+                    <i class="bi @AtilsonCargoSpa.Helpers.ArchivosDocumentales.Icono(extra.RutaArchivo)"></i>
+                    <span><strong>@(!string.IsNullOrWhiteSpace(extra.Numero) ? "N° " + extra.Numero : extra.NombreOriginal)</strong>
+                        <small>@extra.NombreOriginal · @extra.FechaRegistro.ToString("dd-MM-yyyy HH:mm") · @extra.UsuarioRegistro</small></span>
+                    <i class="bi bi-box-arrow-up-right"></i>
+                </a>
+                @if (!Model.Bloqueado)
+                {
+                    <button type="button" class="doc-adj-remove" title="Retirar respaldo adicional antes del envío a Finanzas"
+                            data-id-op="@Model.IdOperacion" data-id-unidad="@Model.IdUnidadTecnica"
+                            data-clave="@Model.Clave" data-slot="@Model.Slot" data-id-adjunto="@extra.Id"
+                            onclick="quitarRespaldoAdicional(this)">
+                        <i class="bi bi-x-circle"></i> Quitar
+                    </button>
+                }
+                </div>
+            }
+        </template>
+    }
+</div>

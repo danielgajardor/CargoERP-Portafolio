@@ -1,0 +1,33 @@
+﻿@model AtilsonCargoSpa.Pages.Comercial.AcuerdosOperativosModel.BookingPricingDTO
+@using AtilsonCargoSpa.Helpers
+@{
+    var faltan = Model.ConceptosPendientes.Select(AcuerdoVista.ConceptoBase).Distinct().ToList();
+}
+@if (Model.TieneConceptoPendiente)
+{
+    <span class="ao-estado ao-estado--falta" title="Faltan tarifas: @string.Join(", ", faltan)"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Falta tarifa (@faltan.Count)</span>
+}
+else if (Model.Transacciones.Any())
+{
+    <span class="ao-estado ao-estado--ok"><i class="bi bi-check2" aria-hidden="true"></i> Valorizado</span>
+}
+else
+{
+    <span class="ao-estado">Sin cobros</span>
+}
+@if (Model.TieneInterplanta)
+{
+    <span class="ao-estado ao-estado--ruta" title="Operación con varias plantas: @Model.RutaInterplanta"><i class="bi bi-signpost-split" aria-hidden="true"></i> Interplanta</span>
+}
+@if (Model.EsClienteEspecial)
+{
+    <span class="ao-estado ao-estado--plana" title="Cliente con tarifa plana paquetizada"><i class="bi bi-box-seam" aria-hidden="true"></i> Tarifa plana</span>
+}
+@if (Model.TieneAlmacenamiento)
+{
+    <span class="ao-estado" title="El booking incluye almacenamiento"><i class="bi bi-boxes" aria-hidden="true"></i> Almacén</span>
+}
+@if (Model.OperacionBloqueada)
+{
+    <span class="ao-estado" title="Operación liquidada y bloqueada en Finanzas"><i class="bi bi-lock-fill" aria-hidden="true"></i> Bloqueada</span>
+}

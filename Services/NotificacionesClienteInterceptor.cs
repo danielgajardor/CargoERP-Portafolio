@@ -220,7 +220,7 @@ namespace AtilsonCargoSpa.Services
                 ev.Add(new Evento
                 {
                     Tipo = NotificacionesClienteService.TSolicitud, OpNueva = op, IdCliente = op.IdCliente,
-                    Titulo = $"Nuevo booking registrado · {op.NumeroBooking ?? "S/N"}",
+                    Titulo = $"Nuevo booking registrado · {(op.NumeroBooking ?? "S/N").Trim().ToUpperInvariant()}",
                     Lineas =
                     {
                         string.Join(" · ", new[] { op.Nave, op.EtdPol != null ? "ETD " + F(op.EtdPol) : null, op.EtaPod != null ? "ETA " + F(op.EtaPod) : null }.Where(x => !string.IsNullOrWhiteSpace(x)))
@@ -361,7 +361,7 @@ namespace AtilsonCargoSpa.Services
                 || (Cambio<string>(e, nameof(TransaccionesFinanciera.NumeroDocumento), out var nAntes, out var n) && !string.IsNullOrWhiteSpace(n) && string.IsNullOrWhiteSpace(nAntes));
             if (!nueva) return;
             string numero = string.IsNullOrWhiteSpace(tx.NumeroDocumento) ? "" : $"N° {tx.NumeroDocumento.Trim()} · ";
-            string linea = $"Factura {numero}{tx.Concepto} · {tx.Moneda} {tx.MontoNeto.ToString("N2", new CultureInfo("es-CL"))}";
+            string linea = $"Factura {numero}{tx.Concepto} · {tx.Moneda} {tx.MontoNeto.MontoFmt("N2", new CultureInfo("es-CL"))}";
             var g = ev.FirstOrDefault(x => x.Tipo == NotificacionesClienteService.TFactura && x.IdOperacion == tx.IdOperacion && x.IdCliente == tx.IdCliente);
             if (g == null)
             {
@@ -470,7 +470,8 @@ namespace AtilsonCargoSpa.Services
                     if (e.IdTicket != null && tickets.TryGetValue(e.IdTicket.Value, out var cliTicket)) e.IdCliente ??= cliTicket;
                     if (e.IdCliente is not > 0 || e.Lineas.Count == 0 && string.IsNullOrWhiteSpace(e.Titulo)) continue;
 
-                    string b = string.IsNullOrWhiteSpace(booking) ? "S/N" : booking.Trim();
+                    // 17-nov: el N° de booking va siempre en mayúscula en los avisos.
+                    string b = string.IsNullOrWhiteSpace(booking) ? "S/N" : booking.Trim().ToUpperInvariant();
                     if (string.IsNullOrWhiteSpace(e.Titulo) && e.Lineas.Count > 0)
                     {
                         string primera = e.Lineas[0].Length > 110 ? e.Lineas[0][..110] + "…" : e.Lineas[0];

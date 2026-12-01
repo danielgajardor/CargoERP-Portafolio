@@ -110,7 +110,7 @@ namespace AtilsonCargoSpa.Services
         private static Font FontTotalValue => new Font(Font.FontFamily.HELVETICA, 13, Font.BOLD, BaseColor.WHITE);
 
         private static string FormatMonto(string moneda, decimal monto) =>
-            moneda == "USD" ? $"USD {monto:N2}" : $"$ {monto:N0}";
+            moneda == "USD" ? $"USD {AtilsonCargoSpa.FormatoMonto.N2(monto)}" : $"$ {monto:N0}";
 
         public byte[] GenerarPdfOperacion(LiquidacionOperacionDto dto)
         {
@@ -199,8 +199,8 @@ namespace AtilsonCargoSpa.Services
 
             if (dto.TotalUSD > 0)
             {
-                totalsCell.AddElement(new Paragraph($"TOTAL USD: USD {dto.TotalUSD:N2}   |   PAGADO: USD {dto.PagadoUSD:N2}", new Font(Font.FontFamily.HELVETICA, 8, Font.NORMAL, new BaseColor(203, 213, 225))));
-                totalsCell.AddElement(new Paragraph($"SALDO PENDIENTE USD: USD {dto.SaldoUSD:N2}", FontTotalValue));
+                totalsCell.AddElement(new Paragraph($"TOTAL USD: USD {AtilsonCargoSpa.FormatoMonto.N2(dto.TotalUSD)}   |   PAGADO: USD {AtilsonCargoSpa.FormatoMonto.N2(dto.PagadoUSD)}", new Font(Font.FontFamily.HELVETICA, 8, Font.NORMAL, new BaseColor(203, 213, 225))));
+                totalsCell.AddElement(new Paragraph($"SALDO PENDIENTE USD: USD {AtilsonCargoSpa.FormatoMonto.N2(dto.SaldoUSD)}", FontTotalValue));
             }
             if (dto.TotalCLP > 0)
             {
@@ -223,7 +223,7 @@ namespace AtilsonCargoSpa.Services
             using var wb = new XLWorkbook();
             var ws = wb.Worksheets.Add("Liquidación");
 
-            ws.Cell(1, 1).Value = "CARGOFLOW DEMO SPA"; ws.Cell(1, 1).Style.Font.Bold = true; ws.Cell(1, 1).Style.Font.FontSize = 16;
+            ws.Cell(1, 1).Value = "ATILSON CARGO SPA"; ws.Cell(1, 1).Style.Font.Bold = true; ws.Cell(1, 1).Style.Font.FontSize = 16;
             ws.Cell(2, 1).Value = dto.TituloDocumento;
             ws.Cell(3, 1).Value = $"Booking: {dto.NumeroBooking}"; ws.Cell(3, 1).Style.Font.Bold = true;
             ws.Cell(4, 1).Value = $"Fecha Emisión: {DateTime.Now:dd-MM-yyyy}";
@@ -318,9 +318,9 @@ namespace AtilsonCargoSpa.Services
             {
                 void Td(string txt, int align = Element.ALIGN_LEFT) => t.AddCell(new PdfPCell(new Phrase(txt, FontTableCell)) { Padding = 6, HorizontalAlignment = align });
                 Td(o.NumeroBooking);
-                Td(o.IngresoUsd > 0 ? $"USD {o.IngresoUsd:N2}" : "-", Element.ALIGN_RIGHT);
+                Td(o.IngresoUsd > 0 ? $"USD {AtilsonCargoSpa.FormatoMonto.N2(o.IngresoUsd)}" : "-", Element.ALIGN_RIGHT);
                 Td(o.IngresoClp > 0 ? $"$ {o.IngresoClp:N0}" : "-", Element.ALIGN_RIGHT);
-                Td(o.EgresoUsd > 0 ? $"USD {o.EgresoUsd:N2}" : "-", Element.ALIGN_RIGHT);
+                Td(o.EgresoUsd > 0 ? $"USD {AtilsonCargoSpa.FormatoMonto.N2(o.EgresoUsd)}" : "-", Element.ALIGN_RIGHT);
                 Td(o.EgresoClp > 0 ? $"$ {o.EgresoClp:N0}" : "-", Element.ALIGN_RIGHT);
                 Td($"$ {(o.IngresoClp - o.EgresoClp):N0}", Element.ALIGN_RIGHT);
             }
@@ -329,8 +329,8 @@ namespace AtilsonCargoSpa.Services
             doc.Add(new Paragraph(" "));
             var totalsTable = new PdfPTable(1) { WidthPercentage = 100 };
             var cell = new PdfPCell() { BackgroundColor = ColorDark, Padding = 15 };
-            cell.AddElement(new Paragraph($"TOTAL INGRESOS: USD {dto.TotalIngresoUsd:N2}  /  $ {dto.TotalIngresoClp:N0}", FontTotalLabel));
-            cell.AddElement(new Paragraph($"TOTAL EGRESOS: USD {dto.TotalEgresoUsd:N2}  /  $ {dto.TotalEgresoClp:N0}", FontTotalLabel));
+            cell.AddElement(new Paragraph($"TOTAL INGRESOS: USD {AtilsonCargoSpa.FormatoMonto.N2(dto.TotalIngresoUsd)}  /  $ {dto.TotalIngresoClp:N0}", FontTotalLabel));
+            cell.AddElement(new Paragraph($"TOTAL EGRESOS: USD {AtilsonCargoSpa.FormatoMonto.N2(dto.TotalEgresoUsd)}  /  $ {dto.TotalEgresoClp:N0}", FontTotalLabel));
             cell.AddElement(new Paragraph($"RENTABILIDAD CLP: $ {(dto.TotalIngresoClp - dto.TotalEgresoClp):N0}", FontTotalValue));
             totalsTable.AddCell(cell);
             doc.Add(totalsTable);
@@ -406,10 +406,10 @@ namespace AtilsonCargoSpa.Services
                     t.AddCell(new PdfPCell(new Phrase(txt, f)) { Padding = 6, HorizontalAlignment = align });
                 }
                 Td(o.NumeroBooking);
-                Td(o.TotalUsd > 0 ? $"USD {o.TotalUsd:N2}" : "-", Element.ALIGN_RIGHT);
-                Td(o.PagadoUsd > 0 ? $"USD {o.PagadoUsd:N2}" : "-", Element.ALIGN_RIGHT);
+                Td(o.TotalUsd > 0 ? $"USD {AtilsonCargoSpa.FormatoMonto.N2(o.TotalUsd)}" : "-", Element.ALIGN_RIGHT);
+                Td(o.PagadoUsd > 0 ? $"USD {AtilsonCargoSpa.FormatoMonto.N2(o.PagadoUsd)}" : "-", Element.ALIGN_RIGHT);
                 Td(o.TotalClp > 0 ? $"$ {o.TotalClp:N0}" : "-", Element.ALIGN_RIGHT);
-                string saldoTxt = ((o.SaldoUsd > 0 ? $"USD {o.SaldoUsd:N2} " : "") + (o.SaldoClp > 0 ? $"$ {o.SaldoClp:N0}" : "")).Trim();
+                string saldoTxt = ((o.SaldoUsd > 0 ? $"USD {AtilsonCargoSpa.FormatoMonto.N2(o.SaldoUsd)} " : "") + (o.SaldoClp > 0 ? $"$ {o.SaldoClp:N0}" : "")).Trim();
                 if (string.IsNullOrWhiteSpace(saldoTxt)) saldoTxt = "$ 0";
                 Td(saldoTxt, Element.ALIGN_RIGHT, (o.SaldoUsd > 0 || o.SaldoClp > 0) ? ColorRed : ColorGreen);
             }
@@ -418,7 +418,7 @@ namespace AtilsonCargoSpa.Services
             doc.Add(new Paragraph(" "));
             var totalsTable = new PdfPTable(1) { WidthPercentage = 100 };
             var cell = new PdfPCell() { BackgroundColor = ColorDark, Padding = 15 };
-            if (dto.TotalUsd > 0) cell.AddElement(new Paragraph($"SALDO PENDIENTE USD: USD {dto.SaldoUsd:N2}", FontTotalValue));
+            if (dto.TotalUsd > 0) cell.AddElement(new Paragraph($"SALDO PENDIENTE USD: USD {AtilsonCargoSpa.FormatoMonto.N2(dto.SaldoUsd)}", FontTotalValue));
             if (dto.TotalClp > 0) cell.AddElement(new Paragraph($"SALDO PENDIENTE CLP: $ {dto.SaldoClp:N0}", FontTotalValue) { SpacingBefore = 6 });
             totalsTable.AddCell(cell);
             doc.Add(totalsTable);

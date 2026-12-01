@@ -220,15 +220,16 @@ namespace AtilsonCargoSpa.Services
                 string? autor = u == null ? null : (u.IdUsuario == idYo ? "Tú" : (personas.TryGetValue(u.IdUsuario, out var pa) ? PrimerNombre(pa.Nombre) : "Alguien"));
                 if (c.Tipo == ChatConversacion.TipoGeneral)
                 {
-                    lista.Add(new ChatResumen(c.Id, c.Tipo, c.Nombre ?? NombreGeneral, $"{miembros} personas", null, null, "",
-                        u?.Texto, autor, u?.IdUsuario == idYo, u?.FechaEnvio ?? c.FechaUltimoMensaje, n));
+                    lista.Add(new ChatResumen(c.Id, c.Tipo, c.Nombre ?? NombreGeneral, $"{miembros} personas", null,
+                        string.IsNullOrWhiteSpace(c.FotoGrupoArchivo) ? null : $"/App/Chat?handler=FotoGrupo&id={c.Id}&v={Uri.EscapeDataString(c.FotoGrupoArchivo)}", "",
+                        u == null ? null : string.IsNullOrWhiteSpace(u.Texto) ? "📎 Archivo adjunto" : u.Texto, autor, u?.IdUsuario == idYo, u?.FechaEnvio ?? c.FechaUltimoMensaje, n));
                 }
                 else
                 {
                     int idOtro = otros[c.Id];
                     var p = personas.TryGetValue(idOtro, out var po) ? po : Desconocido(idOtro);
                     lista.Add(new ChatResumen(c.Id, c.Tipo, p.Nombre, p.Cargo, idOtro, p.FotoUrl, p.Iniciales,
-                        u?.Texto, autor, u?.IdUsuario == idYo, u?.FechaEnvio ?? c.FechaUltimoMensaje, n));
+                        u == null ? null : string.IsNullOrWhiteSpace(u.Texto) ? "📎 Archivo adjunto" : u.Texto, autor, u?.IdUsuario == idYo, u?.FechaEnvio ?? c.FechaUltimoMensaje, n));
                 }
             }
             return lista
@@ -275,13 +276,13 @@ namespace AtilsonCargoSpa.Services
         }
 
         /// <summary>Guarda un mensaje (verificar antes con AccesoAsync). Devuelve el error para mostrar, o el mensaje.</summary>
-        public async Task<(ChatMensajeVista? Mensaje, string? Error)> EnviarAsync(int idConv, Usuario yo, string? texto)
+        public async Task<(ChatMensajeVista? Mensaje, string? Error)> EnviarAsync(int idConv, Usuario yo, string? texto, int? idRespuesta = null)
         {
             texto = (texto ?? "").Replace("\r\n", "\n").Trim();
             if (texto.Length == 0) return (null, "Escribe un mensaje.");
             if (texto.Length > ChatMensaje.LargoMaximo) return (null, $"El mensaje es muy largo (máximo {ChatMensaje.LargoMaximo:N0} caracteres).");
 
-            var m = new ChatMensaje { IdConversacion = idConv, IdUsuario = yo.Id, Texto = texto, FechaEnvio = DateTime.Now };
+            var m = new ChatMensaje { IdConversacion = idConv, IdUsuario = yo.Id, Texto = texto, IdRespuesta = idRespuesta, FechaEnvio = DateTime.Now };
             _context.ChatMensajes.Add(m);
             await _context.SaveChangesAsync();
 

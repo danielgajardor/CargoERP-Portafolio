@@ -38,6 +38,9 @@ namespace AtilsonCargoSpa.Pages.App.Naves
             public bool Activo { get; set; } = true;
 
             public long Version { get; set; }
+
+            /// <summary>20-nov: otras navieras que operan la nave (además de la armadora).</summary>
+            public List<int> NavierasAdicionales { get; set; } = new();
         }
 
         [BindProperty]
@@ -46,6 +49,8 @@ namespace AtilsonCargoSpa.Pages.App.Naves
         public bool EsNuevo => Form.Id == 0;
         public string? NombreOriginal { get; set; }
         public List<Naviera> Navieras { get; set; } = new();
+        /// <summary>Navieras para las casillas «también opera con» (activas + las ya marcadas).</summary>
+        public List<Naviera> NavierasCasillas { get; set; } = new();
         public int SalidasUsan { get; set; }
         public int BookingsUsan { get; set; }
         public List<string> Parecidas { get; set; } = new();
@@ -67,7 +72,9 @@ namespace AtilsonCargoSpa.Pages.App.Naves
                     Nombre = n.Nombre,
                     IdNaviera = n.IdNaviera,
                     Activo = !n.IsDeleted,
-                    Version = n.FechaModificacion.Ticks
+                    Version = n.FechaModificacion.Ticks,
+                    NavierasAdicionales = await _context.NavesNavieras.AsNoTracking()
+                        .Where(x => x.IdNave == n.Id).Select(x => x.IdNaviera).ToListAsync()
                 };
             }
             await CargarAsync();
@@ -94,6 +101,13 @@ namespace AtilsonCargoSpa.Pages.App.Naves
 
             Naviera? naviera = Form.IdNaviera == null ? null : await _context.Navieras.AsNoTracking().FirstOrDefaultAsync(x => x.Id == Form.IdNaviera && !x.IsDeleted);
             if (Form.IdNaviera != null && naviera == null) ModelState.AddModelError("Form.IdNaviera", "La naviera elegida no existe.");
+
+            // 20-nov: navieras adicionales (la armadora no se repite aquí).
+            var adicionalesPedidas = (Form.NavierasAdicionales ?? new List<int>()).Distinct().Where(id => id != Form.IdNaviera).ToList();
+            var adicionalesValidas = adicionalesPedidas.Count == 0 ? new List<Naviera>()
+                : await _context.Navieras.AsNoTracking().Where(x => adicionalesPedidas.Contains(x.Id)).ToListAsync();
+            if (adicionalesValidas.Count != adicionalesPedidas.Count)
+                ModelState.AddModelError("Form.NavierasAdicionales", "Una de las navieras marcadas ya no existe. Recarga la página.");
 
             // Duplicado: misma nave activa en la misma naviera (el índice único lo exige).
             if (Form.Nombre != null && naviera != null && Form.Activo)
@@ -156,7 +170,10 @@ namespace AtilsonCargoSpa.Pages.App.Naves
                 };
                 _context.Naves.Add(n);
                 await _context.SaveChangesAsync();
-                MaestrosAuditoria.RegistrarEvento(_context, MaestrosAuditoria.EntNave, n.Id, "Registro creado", usuario, n.Nombre + " · " + naviera.NombreNaviera);
+                foreach (var navExtra in adicionalesValidas)
+                    _context.NavesNavieras.Add(new NaveNaviera { IdNave = n.Id, IdNaviera = navExtra.Id, FechaCreacion = ahora, UsuarioCreador = usuarioCorto });
+                MaestrosAuditoria.RegistrarEvento(_context, MaestrosAuditoria.EntNave, n.Id, "Registro creado", usuario,
+                    n.Nombre + " · " + naviera.NombreNaviera + (adicionalesValidas.Count > 0 ? " · también: " + string.Join(", ", adicionalesValidas.Select(x => x.NombreNaviera).OrderBy(x => x)) : ""));
                 await _context.SaveChangesAsync();
                 TempData["ToastOk"] = $"Nave «{n.Nombre}» creada por {usuario}.";
                 return RedirectToPage("./Index", new { resaltar = n.Id });
@@ -167,6 +184,16 @@ namespace AtilsonCargoSpa.Pages.App.Naves
             cambios.Comparar("Nombre", n.Nombre, Form.Nombre);
             cambios.Comparar("Naviera", navieraAntes, naviera!.NombreNaviera);
             cambios.Comparar("Estado", n.IsDeleted ? "Inactiva" : "Activa", Form.Activo ? "Activa" : "Inactiva");
+            var adicionalesAntes = await _context.NavesNavieras.Where(x => x.IdNave == n.Id).ToListAsync();
+            var idsAntes = adicionalesAntes.Select(x => x.IdNaviera).ToHashSet();
+            var idsDespues = adicionalesValidas.Select(x => x.Id).ToHashSet();
+            if (!idsAntes.SetEquals(idsDespues))
+            {
+                var nombresNav = await _context.Navieras.AsNoTracking().Where(x => idsAntes.Contains(x.Id) || idsDespues.Contains(x.Id))
+                    .ToDictionaryAsync(x => x.Id, x => x.NombreNaviera);
+                string Lista(IEnumerable<int> ids) { var l = ids.Select(i => nombresNav.TryGetValue(i, out var nm) ? nm : "#" + i).OrderBy(x => x).ToList(); return l.Count == 0 ? "Ninguna" : string.Join(", ", l); }
+                cambios.Comparar("Navieras adicionales", Lista(idsAntes), Lista(idsDespues));
+            }
 
             if (!cambios.Hay)
             {
@@ -198,6 +225,10 @@ namespace AtilsonCargoSpa.Pages.App.Naves
             n.Nombre = Form.Nombre!;
             n.IdNaviera = naviera.Id;
             n.IsDeleted = !Form.Activo;
+            // Navieras adicionales: se quitan las desmarcadas y se agregan las nuevas.
+            _context.NavesNavieras.RemoveRange(adicionalesAntes.Where(x => !idsDespues.Contains(x.IdNaviera)));
+            foreach (var idNueva in idsDespues.Where(i => !idsAntes.Contains(i)))
+                _context.NavesNavieras.Add(new NaveNaviera { IdNave = n.Id, IdNaviera = idNueva, FechaCreacion = ahora, UsuarioCreador = usuarioCorto });
             n.FechaModificacion = ahora;
             n.UsuarioModificador = usuarioCorto;
             string comentario = salidasRenombrar.Count > 0
@@ -229,6 +260,10 @@ namespace AtilsonCargoSpa.Pages.App.Naves
         private async Task CargarAsync(Nafe? actual = null)
         {
             Navieras = await _context.Navieras.AsNoTracking().Where(x => !x.IsDeleted && (x.Activo == 1 || x.Id == Form.IdNaviera))
+                .OrderBy(x => x.NombreNaviera).ToListAsync();
+            var marcadas = Form.NavierasAdicionales ?? new List<int>();
+            NavierasCasillas = await _context.Navieras.AsNoTracking()
+                .Where(x => (!x.IsDeleted && x.Activo == 1) || marcadas.Contains(x.Id))
                 .OrderBy(x => x.NombreNaviera).ToListAsync();
             if (Form.Id <= 0) return;
             actual ??= await _context.Naves.AsNoTracking().FirstOrDefaultAsync(x => x.Id == Form.Id);

@@ -75,7 +75,7 @@ namespace AtilsonCargoSpa.Pages.Operaciones
             CorreoTransporte = terr?.CorreoTransporte ?? "";
 
             // ASUNTO EXACTO AL EJEMPLO
-            AsuntoTransporte = $"SOLICITUD SERVICIO TRANSPORTE {empresaTrans}***** MN {naveStr} // BOOKING: {Operacion.NumeroBooking} ({containerStr}) // {nombreCliente} // {naviera} // CARGOFLOW DEMO SPA";
+            AsuntoTransporte = $"SOLICITUD SERVICIO TRANSPORTE {empresaTrans}***** MN {naveStr} // BOOKING: {Operacion.NumeroBooking} ({containerStr}) // {nombreCliente} // {naviera} // ATILSON CARGO SPA";
 
             // CUERPO EXACTO AL EJEMPLO
             TextoTransporte = "Estimado/a equipo, buenos días:\n\n" +
@@ -125,16 +125,16 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                                "--\n" +
                                "Saludos Cordiales / Best Regards\n\n" +
                                "Operaciones Atilson\n" +
-                               "CARGOFLOW DEMO SPA\n" +
+                               "ATILSON CARGO SPA\n" +
                                "___________________________________________________________\n" +
-                               "Av. Demo 1234 Of. 101, Valparaíso, Chile.\n" +
-                               "operaciones@cargoflow-demo.cl\n" +
-                               "www.cargoflow-demo.cl";
+                               "A. Prat 814 Of. 503, Valparaíso, Chile.\n" +
+                               "operaciones@atilson.com\n" +
+                               "www.atilson.com";
             // ==========================================
             // PREPARACIÓN: CORREO ADUANA
             // ==========================================
             CorreoAduana = "";
-            AsuntoAduana = $"SOLICITUD TRAMITACIÓN DUS // BOOKING: {Operacion.NumeroBooking} // {nombreCliente} // CARGOFLOW DEMO SPA";
+            AsuntoAduana = $"SOLICITUD TRAMITACIÓN DUS // BOOKING: {Operacion.NumeroBooking} // {nombreCliente} // ATILSON CARGO SPA";
 
             TextoDoc = "Estimado equipo de Aduanas, buenos días:\n\n" +
                        "Junto con saludar, favor considerar la siguiente tramitación documental para inicio de gestión:\n\n" +
@@ -152,10 +152,10 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                        "--\n" +
                        "Saludos Cordiales / Best Regards\n\n" +
                        "Operaciones Atilson\n" +
-                       "CARGOFLOW DEMO SPA\n" +
+                       "ATILSON CARGO SPA\n" +
                        "___________________________________________________________\n" +
-                       "Av. Demo 1234 Of. 101, Valparaíso, Chile.\n" +
-                       "www.cargoflow-demo.cl";
+                       "A. Prat 814 Of. 503, Valparaíso, Chile.\n" +
+                       "www.atilson.com";
 
             return Page();
         }

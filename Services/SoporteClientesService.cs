@@ -236,7 +236,7 @@ namespace AtilsonCargoSpa.Services
             if (detalle.Length < 10) return (false, "Cuéntanos un poco más en el detalle (al menos 10 caracteres).", "Detalle", null);
             if (detalle.Length > MaxTexto) return (false, "El detalle es muy largo: resúmelo en menos de 2.000 caracteres.", "Detalle", null);
             if (referencia.Length > 60) referencia = referencia.Substring(0, 60);
-            if (!await TablaDisponibleAsync()) return (false, "El soporte en línea aún no está activo. Escríbenos a contacto@cargoflow-demo.cl.", null, null);
+            if (!await TablaDisponibleAsync()) return (false, "El soporte en línea aún no está activo. Escríbenos a contacto@atilson.com.", null, null);
 
             // Si la referencia es un booking del cliente, se enlaza a la operación.
             int? idOp = null;

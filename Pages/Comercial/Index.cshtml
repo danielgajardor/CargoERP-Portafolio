@@ -22,7 +22,7 @@
     // gracias a la conversión implícita de C# (DateTime -> DateTime?) — así
     // funcionan sin importar cómo esté declarado el campo en cada tabla.
     bool TieneModificacion(DateTime? fecha) => fecha.HasValue;
-    string InfoModTitulo(string? usuario, DateTime? fecha) => fecha.HasValue ? $"Modificado por {usuario ?? "Sistema"} el {fecha.Value:dd/MM/yyyy HH:mm}" : "";
+    string InfoModTitulo(string? usuario, DateTime? fecha) => fecha.HasValue ? $"Modificado por {usuario ?? "Sistema"} el {fecha.Value:dd/MM/yyyy HH:mm}. Clic para ver historial." : "Ver historial de la tarifa. Los registros antiguos pueden no conservar autor ni fecha de creación.";
     // Quita tildes antes de comparar, así "Lirquén", "LIRQUÉN" o variantes con acento
     // "descompuesto" en la BD igual matchean contra "LIRQUEN".
     string QuitarAcentos(string? texto)
@@ -82,7 +82,7 @@
     string MonedaFmt(string? moneda, decimal valor)
     {
         bool clp = (moneda ?? "CLP").ToUpper() == "CLP";
-        return (clp ? "$" : (moneda ?? "USD").ToUpper()) + " " + valor.ToString(clp ? "N0" : "N2");
+        return (clp ? "$" : (moneda ?? "USD").ToUpper()) + " " + valor.MontoFmt(clp ? "N0" : "N2");
     }
 }
 <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
@@ -115,6 +115,34 @@
             </div>
         </div>
     </div>
+
+    @if (Model.AlertasVigencia.Count > 0)
+    {
+        <details class="faf-alertas-vigencia" id="alertas-vigencia-comercial">
+            <summary>
+                <span class="faf-alertas-title"><i class="bi bi-calendar-event me-1"></i> Vigencia de tarifas <small>Alertas de tarifas activas · clic para revisar</small></span>
+                <span class="faf-alertas-counts">
+                    @if (Model.AlertasVencidas > 0) { <span class="faf-alerta-contador estado-vencida">@Model.AlertasVencidas vencidas</span> }
+                    @if (Model.Alertas7Dias > 0) { <span class="faf-alerta-contador estado-7">@Model.Alertas7Dias · 1 semana</span> }
+                    @if (Model.Alertas14Dias > 0) { <span class="faf-alerta-contador estado-14">@Model.Alertas14Dias · 2 semanas</span> }
+                    @if (Model.Alertas30Dias > 0) { <span class="faf-alerta-contador estado-30">@Model.Alertas30Dias · 1 mes</span> }
+                </span>
+                <i class="bi bi-chevron-down faf-alertas-chevron"></i>
+            </summary>
+            <div class="faf-alertas-contenido">
+                <p>Se revisan tarifas activas de proveedores y clientes. Los avisos se actualizan según la fecha de vencimiento; las tarifas sin término no generan alerta.</p>
+                <div class="faf-alertas-items">
+                    @foreach (var alerta in Model.AlertasVigencia)
+                    {
+                        <div class="faf-alertas-item">
+                            <div><small>@alerta.Seccion</small><strong>@alerta.Descripcion</strong></div>
+                            <span class="tarifa-vigencia-estado @Model.ClaseVigencia((DateOnly?)alerta.Fecha)">@alerta.Fecha.ToString("dd/MM/yyyy") · @Model.EtiquetaVigencia((DateOnly?)alerta.Fecha)</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        </details>
+    }
     <!-- PESTAÑAS PRINCIPALES (NIVEL 1) -->
     <ul class="nav nav-tabs-main" id="mainTabs" role="tablist">
         <li class="nav-item" role="presentation"><button class="nav-link active" id="tab-proveedores" data-bs-toggle="tab" data-bs-target="#panel-proveedores" type="button" role="tab"><i class="bi bi-truck me-2"></i> Proveedores</button></li>
@@ -253,8 +281,11 @@
                                                                 <div class="faf-g"><label>Flete Neto USD</label><div class="faf-money"><span class="input-group-text bg-light p-1 px-2 border" style="font-size:11px;">$</span><input asp-for="NuevoCostoMaritimo.TarifaUsd" type="number" step="0.01" class="form-control-xs" required value="" placeholder="0"></div></div>
                                                                 <div class="faf-g"><label>Días Libres Origen</label><input asp-for="NuevoCostoMaritimo.DiasLibresOrigen" type="text" class="form-control-xs" placeholder="Ej: 7"></div>
                                                                 <div class="faf-g"><label>Días Libres Destino</label><input asp-for="NuevoCostoMaritimo.DiasLibresDestino" type="text" class="form-control-xs" placeholder="Ej: 5"></div>
-                                                                <div class="faf-g"><label>Late Arrival (USD)</label><input asp-for="NuevoCostoMaritimo.CostoLateArrival" type="number" step="0.01" class="form-control-xs"></div>
-                                                                <div class="faf-g"><label>Corrector B/L</label><input asp-for="NuevoCostoMaritimo.CostoCorrectorBL" type="number" step="0.01" class="form-control-xs"></div>
+                                                            <div class="faf-g"><label>Tipo días destino</label><select asp-for="NuevoCostoMaritimo.TipoDiasLibresDestino" class="form-select-xs" title="Los días libres en destino son de Demurrage, Detention o Combinado"><option value="">- Tipo -</option><option value="DEMURRAGE">Demurrage</option><option value="DETENTION">Detention</option><option value="COMBINADO">Combinado (Dem + Det)</option></select></div>
+                                                                
+                                                                <div class="faf-g faf-g--recargos-catalogo" style="grid-column: span 2;">
+    <span class="small text-secondary"><i class="bi bi-link-45deg me-1"></i><strong>Late Arrival y Corrección B/L:</strong> se mantienen una sola vez en <a href="#" onclick="irARecargosMaritimos(event)">Marítimo › Otros</a> y se consultan automáticamente aquí.</span>
+</div>
                                                                 <div class="faf-g"><label>Vigente desde</label><input asp-for="NuevoCostoMaritimo.FechaInicioVigencia" type="date" class="form-control-xs" required></div>
                                                                 <div class="faf-g"><label>Vigente hasta</label><input asp-for="NuevoCostoMaritimo.FechaFinVigencia" type="date" class="form-control-xs" title="Vacío = vigencia indefinida"></div>
                                                                 <div class="faf-actions">
@@ -273,19 +304,52 @@
                                                 {
                                                     <tr class="main-row" data-bs-toggle="collapse" data-bs-target="#nav-dry-@naviera?.Id" style="cursor: pointer;">
                                                         <td colspan="2" class="ps-4 fw-bold text-uppercase" style="color: var(--atilson-dark); font-size:13px;"><i class="bi bi-ship me-2 text-primary"></i> @(naviera?.NombreNaviera ?? "S/N")</td>
-                                                        <td class="text-end pe-4"><i class="bi bi-chevron-down text-muted"></i></td>
+                                                        <td class="text-end pe-4"><button type="button" class="faf-naviera-info-btn" onclick="abrirInfoRecargosNaviera(event, 'nav-dry-@(naviera?.Id)')" title="Consultar Late Arrival y correcciones de B/L para esta naviera"><i class="bi bi-info-circle"></i> Cargos generales</button><i class="bi bi-chevron-down text-muted"></i></td>
                                                     </tr>
                                                     <tr id="nav-dry-@naviera?.Id" class="collapse detail-row">
                                                         <td colspan="3" class="p-0">
                                                             <div class="p-3 bg-light border-bottom" style="overflow-x: auto;">
-                                                                <table class="table table-sm table-borderless m-0">
+                                                                
+                                                                <details class="faf-naviera-recargos">
+                                                                    <summary><i class="bi bi-info-circle me-1"></i> Late Arrival y correcciones B/L de la naviera <i class="bi bi-chevron-down ms-auto"></i></summary>
+                                                                    <div class="faf-naviera-recargos-body">
+                                                                        <p>Conceptos generales, independientes de POL/POD. Pueden variar por equipo, condición y fecha. Se administran en <strong>Marítimo › Otros</strong>.</p>
+                                                                        @{
+                                                                            var cargosGenerales = Model.RecargosGeneralesNaviera(grupo.Key);
+                                                                        }
+                                                                        @if (cargosGenerales.Count == 0)
+                                                                        {
+                                                                            <div class="faf-naviera-sin-recargos"><i class="bi bi-info-circle me-1"></i> Sin cargos generales registrados. Revisa Marítimo › Otros.</div>
+                                                                        }
+                                                                        else
+                                                                        {
+                                                                            <ul class="faf-naviera-recargos-lista">
+                                                                                @foreach (var cargoGeneral in cargosGenerales)
+                                                                                {
+                                                                                    <li class="faf-naviera-recargo-item">
+                                                                                        <div class="faf-naviera-recargo-texto">
+                                                                                            <strong>@Model.NombreRecargoGeneral(cargoGeneral)</strong>
+                                                                                            <span class="faf-naviera-recargo-concepto">@cargoGeneral.Concepto</span>
+                                                                                            <small>@(cargoGeneral.IdNaviera.HasValue ? "Tarifa de esta naviera" : "Tarifa general") · @(string.IsNullOrWhiteSpace(cargoGeneral.TipoContenedor) ? "Todos los equipos" : cargoGeneral.TipoContenedor) · @(string.IsNullOrWhiteSpace(cargoGeneral.Unidad) ? "Unidad no indicada" : cargoGeneral.Unidad)</small>
+                                                                                            <small>@Model.EtiquetaTramoRecargo(cargoGeneral)</small>
+                                                                                        </div>
+                                                                                        <div class="faf-naviera-recargo-datos">
+                                                                                            <strong>@cargoGeneral.Moneda @cargoGeneral.ValorNeto.MontoFmt(cargoGeneral.Moneda == "CLP" ? "N0" : "N2")</strong>
+                                                                                            <span class="tarifa-vigencia-estado @Model.ClaseVigencia(cargoGeneral.FechaVigenciaHasta)">@(cargoGeneral.FechaVigenciaHasta?.ToString("dd/MM/yyyy") ?? "Indefinida") @Model.EtiquetaVigencia(cargoGeneral.FechaVigenciaHasta)</span>
+                                                                                        </div>
+                                                                                    </li>
+                                                                                }
+                                                                            </ul>
+                                                                        }
+                                                                        <button type="button" class="faf-naviera-gestionar" onclick="irARecargosMaritimos(event, @grupo.Key)"><i class="bi bi-pencil-square me-1"></i> Gestionar conceptos de la naviera</button>
+                                                                    </div>
+                                                                </details>
+<table class="table table-sm table-borderless m-0">
                                                                     <thead class="text-muted" style="font-size: 9px; text-transform: uppercase;">
                                                                         <tr>
                                                                             <th>Ruta (POL ➔ POD)</th>
                                                                             <th>Equipo</th>
                                                                             <th class="text-end text-dark fw-bold">Flete Base (USD)</th>
-                                                                            <th class="text-end">Late Arrival</th>
-                                                                            <th class="text-end">Corr. B/L</th>
                                                                             <th class="text-center">Días Libres Origen</th>
                                                                             <th class="text-center">Días Libres Destino</th>
                                                                             <th class="text-center">Vigencia</th>
@@ -296,21 +360,35 @@
                                                                         @foreach (var tm in tarifasDry)
                                                                         {
                                                                             <tr style="border-bottom: 1px dashed #e2e8f0;">
-                                                                                <td class="text-uppercase fw-bold text-dark" style="font-size: 11px;">@tm.Pol <i class="bi bi-arrow-right text-muted mx-1"></i> @tm.Pod</td>
+                                                                                <td class="text-uppercase fw-bold text-dark" style="font-size: 11px;">
+    <span>@tm.Pol <i class="bi bi-arrow-right text-muted mx-1"></i> @tm.Pod</span>
+    @if (Model.UltimasNotasMaritimas.TryGetValue(tm.Id, out var notaFlete))
+    {
+        <button type="button" class="tarifa-ultima-observacion" title="@notaFlete.Comentario" onclick="event.stopPropagation(); abrirModalHistorial('Maritimo', @tm.Id)">
+            <i class="bi bi-chat-left-text"></i><span>@notaFlete.Comentario</span>
+            <small>@notaFlete.Usuario · @notaFlete.FechaCambio.ToString("dd/MM/yyyy HH:mm")</small>
+        </button>
+    }
+    @if (!string.IsNullOrWhiteSpace(tm.Comentarios))
+    {
+        <div class="tarifa-comentario-vigente" title="@tm.Comentarios"><i class="bi bi-journal-text me-1"></i> @tm.Comentarios</div>
+    }
+</td>
                                                                                 <td><span class="badge-dry">@(tm.Equipamiento ?? "N/A")</span></td>
                                                                                 <td class="text-end font-monospace fw-bold text-danger" style="font-size: 12px;">$@(tm.TarifaUsd.ToString("N0"))</td>
-                                                                                <td class="text-end font-monospace text-muted" style="font-size: 11px;">@(tm.CostoLateArrival != null ? $"${tm.CostoLateArrival}" : "-")</td>
-                                                                                <td class="text-end font-monospace text-muted" style="font-size: 11px;">@(tm.CostoCorrectorBL != null ? $"${tm.CostoCorrectorBL}" : "-")</td>
+                                                                                
+                                                                                
                                                                                 <td class="text-center font-monospace text-primary" style="font-size: 11px;">@(tm.DiasLibresOrigen?.ToString() ?? "0")</td>
-                                                                                <td class="text-center font-monospace text-primary" style="font-size: 11px;">@(tm.DiasLibresDestino?.ToString() ?? "0")</td>
+                                                                                <td class="text-center font-monospace text-primary" style="font-size: 11px;">@AtilsonCargoSpa.Helpers.DiasLibresHelper.Etiqueta(tm.DiasLibresDestino, tm.TipoDiasLibresDestino)</td>
                                                                                 <td class="text-center text-muted font-monospace" style="font-size: 10px; line-height:1.25;">
                                                                                     <span class="d-block">@tm.FechaInicioVigencia.ToString("dd/MM/yyyy")</span>
                                                                                     <span class="d-block">→ @(tm.FechaFinVigencia?.ToString("dd/MM/yyyy") ?? "Indef.")</span>
+                                                                                     @if (Model.DiasParaVencer(tm.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tm.FechaFinVigencia)">@Model.EtiquetaVigencia(tm.FechaFinVigencia)</span> }
                                                                                 </td>
                                                                                 <td class="text-end pe-2">
                                                                                     <div class="d-flex justify-content-end gap-1">
-                                                                                        <i class="bi bi-info-circle info-mod-icon @(TieneModificacion(tm.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tm.UsuarioModificador, tm.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Maritimo', @tm.Id)"></i>
-                                                                                        <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalEditarMaritimo(@tm.Id, '@tm.TarifaUsd', '@tm.FechaInicioVigencia.ToString("yyyy-MM-dd")', '@tm.RebateUsd', '@(tm.FechaFinVigencia?.ToString("yyyy-MM-dd") ?? "")')" title="Actualizar Tarifa">
+                                                                                        <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tm.UsuarioModificador, tm.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Maritimo', @tm.Id)"></i>
+                                                                                        <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="event.stopPropagation(); abrirEditorTarifaFila('Maritimo', @tm.Id, this)" title="Actualizar Tarifa">
                                                                                             <i class="bi bi-pencil"></i>
                                                                                         </button>
                                                                                         <form method="post" asp-page-handler="EliminarCostoMaritimo" onsubmit="return confirm('¿Archivar esta tarifa de forma permanente?');">
@@ -342,8 +420,6 @@
                                                 <th>Ruta (POL ➔ POD)</th>
                                                 <th>Equipo</th>
                                                 <th class="text-end text-dark fw-bold">Flete Base (USD)</th>
-                                                <th class="text-end">Late Arrival</th>
-                                                <th class="text-end">Corr. B/L</th>
                                                 <th class="text-center">Días Libres (Ori/Des)</th>
                                                 <th class="text-center">Vigencia</th>
                                             </tr>
@@ -361,15 +437,27 @@
                                                     </td>
                                                     <td class="fw-bold text-dark" style="font-size: 11px;">
                                                         @tm.Pol <i class="bi bi-arrow-right text-muted mx-1"></i> @tm.Pod
+                                                        @if (Model.UltimasNotasMaritimas.TryGetValue(tm.Id, out var notaRanking))
+                                                        {
+                                                            <button type="button" class="tarifa-ultima-observacion" title="@notaRanking.Comentario" onclick="event.stopPropagation(); abrirModalHistorial('Maritimo', @tm.Id)">
+                                                                <i class="bi bi-chat-left-text"></i><span>@notaRanking.Comentario</span>
+                                                                <small>@notaRanking.Usuario · @notaRanking.FechaCambio.ToString("dd/MM/yyyy HH:mm")</small>
+                                                            </button>
+                                                        }
+                                                        @if (!string.IsNullOrWhiteSpace(tm.Comentarios))
+                                                        {
+                                                            <div class="tarifa-comentario-vigente" title="@tm.Comentarios"><i class="bi bi-journal-text me-1"></i> @tm.Comentarios</div>
+                                                        }
                                                     </td>
                                                     <td><span class="badge-dry me-1">@(tm.Equipamiento ?? "N/A")</span></td>
                                                     <td class="text-end font-monospace fw-bold text-danger" style="font-size: 13px;">$@(tm.TarifaUsd.ToString("N0"))</td>
-                                                    <td class="text-end font-monospace text-muted" style="font-size: 11px;">@(tm.CostoLateArrival != null ? $"${tm.CostoLateArrival}" : "-")</td>
-                                                    <td class="text-end font-monospace text-muted" style="font-size: 11px;">@(tm.CostoCorrectorBL != null ? $"${tm.CostoCorrectorBL}" : "-")</td>
-                                                    <td class="text-center font-monospace text-primary" style="font-size: 11px;">@(tm.DiasLibresOrigen?.ToString() ?? "0") / @(tm.DiasLibresDestino?.ToString() ?? "0")</td>
+                                                    
+                                                    
+                                                    <td class="text-center font-monospace text-primary" style="font-size: 11px;">@(tm.DiasLibresOrigen?.ToString() ?? "0") / @AtilsonCargoSpa.Helpers.DiasLibresHelper.Etiqueta(tm.DiasLibresDestino, tm.TipoDiasLibresDestino)</td>
                                                     <td class="text-center text-muted font-monospace" style="font-size: 10px; line-height:1.25;">
                                                                                     <span class="d-block">@tm.FechaInicioVigencia.ToString("dd/MM/yyyy")</span>
                                                                                     <span class="d-block">→ @(tm.FechaFinVigencia?.ToString("dd/MM/yyyy") ?? "Indef.")</span>
+                                                                                     @if (Model.DiasParaVencer(tm.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tm.FechaFinVigencia)">@Model.EtiquetaVigencia(tm.FechaFinVigencia)</span> }
                                                                                 </td>
                                                 </tr>
                                                 rankMar++;
@@ -419,8 +507,11 @@
                                                             <div class="faf-g"><label class="text-primary">Plug (Reefer USD)</label><input name="PlacPlug_Costo" type="number" step="0.01" class="form-control-xs border-primary" placeholder="USD"></div>
                                                             <div class="faf-g"><label>Días Libres Origen</label><input asp-for="NuevoCostoMaritimo.DiasLibresOrigen" type="text" class="form-control-xs" placeholder="Ej: 7"></div>
                                                             <div class="faf-g"><label>Días Libres Destino</label><input asp-for="NuevoCostoMaritimo.DiasLibresDestino" type="text" class="form-control-xs" placeholder="Ej: 5"></div>
-                                                            <div class="faf-g"><label>Late Arrival (USD)</label><input asp-for="NuevoCostoMaritimo.CostoLateArrival" type="number" step="0.01" class="form-control-xs"></div>
-                                                            <div class="faf-g"><label>Corrector B/L</label><input asp-for="NuevoCostoMaritimo.CostoCorrectorBL" type="number" step="0.01" class="form-control-xs"></div>
+                                                            <div class="faf-g"><label>Tipo días destino</label><select asp-for="NuevoCostoMaritimo.TipoDiasLibresDestino" class="form-select-xs" title="Los días libres en destino son de Demurrage, Detention o Combinado"><option value="">- Tipo -</option><option value="DEMURRAGE">Demurrage</option><option value="DETENTION">Detention</option><option value="COMBINADO">Combinado (Dem + Det)</option></select></div>
+                                                            
+                                                            <div class="faf-g faf-g--recargos-catalogo" style="grid-column: span 2;">
+    <span class="small text-secondary"><i class="bi bi-link-45deg me-1"></i><strong>Late Arrival y Corrección B/L:</strong> se mantienen una sola vez en <a href="#" onclick="irARecargosMaritimos(event)">Marítimo › Otros</a> y se consultan automáticamente aquí.</span>
+</div>
                                                             <div class="faf-g"><label>Vigente desde</label><input asp-for="NuevoCostoMaritimo.FechaInicioVigencia" type="date" class="form-control-xs" required></div>
                                                                 <div class="faf-g"><label>Vigente hasta</label><input asp-for="NuevoCostoMaritimo.FechaFinVigencia" type="date" class="form-control-xs" title="Vacío = vigencia indefinida"></div>
                                                             <div class="faf-actions">
@@ -439,20 +530,53 @@
                                             {
                                                 <tr class="main-row" data-bs-toggle="collapse" data-bs-target="#nav-rf-@naviera?.Id" style="cursor: pointer;">
                                                     <td colspan="2" class="ps-4 fw-bold text-uppercase" style="color: var(--atilson-dark); font-size:13px;"><i class="bi bi-ship me-2 text-primary"></i> @(naviera?.NombreNaviera ?? "S/N")</td>
-                                                    <td class="text-end pe-4"><i class="bi bi-chevron-down text-muted"></i></td>
+                                                    <td class="text-end pe-4"><button type="button" class="faf-naviera-info-btn" onclick="abrirInfoRecargosNaviera(event, 'nav-rf-@(naviera?.Id)')" title="Consultar Late Arrival y correcciones de B/L para esta naviera"><i class="bi bi-info-circle"></i> Cargos generales</button><i class="bi bi-chevron-down text-muted"></i></td>
                                                 </tr>
                                                 <tr id="nav-rf-@naviera?.Id" class="collapse detail-row">
                                                     <td colspan="3" class="p-0">
                                                         <div class="p-3 bg-light border-bottom">
-                                                            <table class="table table-sm table-borderless m-0">
+                                                            
+                                                                <details class="faf-naviera-recargos">
+                                                                    <summary><i class="bi bi-info-circle me-1"></i> Late Arrival y correcciones B/L de la naviera <i class="bi bi-chevron-down ms-auto"></i></summary>
+                                                                    <div class="faf-naviera-recargos-body">
+                                                                        <p>Conceptos generales, independientes de POL/POD. Pueden variar por equipo, condición y fecha. Se administran en <strong>Marítimo › Otros</strong>.</p>
+                                                                        @{
+                                                                            var cargosGenerales = Model.RecargosGeneralesNaviera(grupo.Key);
+                                                                        }
+                                                                        @if (cargosGenerales.Count == 0)
+                                                                        {
+                                                                            <div class="faf-naviera-sin-recargos"><i class="bi bi-info-circle me-1"></i> Sin cargos generales registrados. Revisa Marítimo › Otros.</div>
+                                                                        }
+                                                                        else
+                                                                        {
+                                                                            <ul class="faf-naviera-recargos-lista">
+                                                                                @foreach (var cargoGeneral in cargosGenerales)
+                                                                                {
+                                                                                    <li class="faf-naviera-recargo-item">
+                                                                                        <div class="faf-naviera-recargo-texto">
+                                                                                            <strong>@Model.NombreRecargoGeneral(cargoGeneral)</strong>
+                                                                                            <span class="faf-naviera-recargo-concepto">@cargoGeneral.Concepto</span>
+                                                                                            <small>@(cargoGeneral.IdNaviera.HasValue ? "Tarifa de esta naviera" : "Tarifa general") · @(string.IsNullOrWhiteSpace(cargoGeneral.TipoContenedor) ? "Todos los equipos" : cargoGeneral.TipoContenedor) · @(string.IsNullOrWhiteSpace(cargoGeneral.Unidad) ? "Unidad no indicada" : cargoGeneral.Unidad)</small>
+                                                                                            <small>@Model.EtiquetaTramoRecargo(cargoGeneral)</small>
+                                                                                        </div>
+                                                                                        <div class="faf-naviera-recargo-datos">
+                                                                                            <strong>@cargoGeneral.Moneda @cargoGeneral.ValorNeto.MontoFmt(cargoGeneral.Moneda == "CLP" ? "N0" : "N2")</strong>
+                                                                                            <span class="tarifa-vigencia-estado @Model.ClaseVigencia(cargoGeneral.FechaVigenciaHasta)">@(cargoGeneral.FechaVigenciaHasta?.ToString("dd/MM/yyyy") ?? "Indefinida") @Model.EtiquetaVigencia(cargoGeneral.FechaVigenciaHasta)</span>
+                                                                                        </div>
+                                                                                    </li>
+                                                                                }
+                                                                            </ul>
+                                                                        }
+                                                                        <button type="button" class="faf-naviera-gestionar" onclick="irARecargosMaritimos(event, @grupo.Key)"><i class="bi bi-pencil-square me-1"></i> Gestionar conceptos de la naviera</button>
+                                                                    </div>
+                                                                </details>
+<table class="table table-sm table-borderless m-0">
                                                                 <thead class="text-muted" style="font-size: 9px; text-transform: uppercase;">
                                                                     <tr>
                                                                         <th>Ruta (POL ➔ POD)</th>
                                                                         <th>Equipo</th>
                                                                         <th class="text-end text-dark fw-bold">Flete Base (USD)</th>
                                                                         <th class="text-end">Plug</th>
-                                                                        <th class="text-end">Late Arrival</th>
-                                                                        <th class="text-end">Corr. B/L</th>
                                                                         <th class="text-center">Días Libres Origen</th>
                                                                         <th class="text-center">Días Libres Destino</th>
                                                                         <th class="text-center">Vigencia</th>
@@ -464,22 +588,36 @@
                                                                     {
                                                                         var propPlacPlug = tm.GetType().GetProperty("PlacPlug")?.GetValue(tm, null);
                                                                         <tr style="border-bottom: 1px dashed #e2e8f0;">
-                                                                            <td class="text-uppercase fw-bold text-dark" style="font-size: 11px;">@tm.Pol <i class="bi bi-arrow-right text-muted mx-1"></i> @tm.Pod</td>
+                                                                            <td class="text-uppercase fw-bold text-dark" style="font-size: 11px;">
+    <span>@tm.Pol <i class="bi bi-arrow-right text-muted mx-1"></i> @tm.Pod</span>
+    @if (Model.UltimasNotasMaritimas.TryGetValue(tm.Id, out var notaFlete))
+    {
+        <button type="button" class="tarifa-ultima-observacion" title="@notaFlete.Comentario" onclick="event.stopPropagation(); abrirModalHistorial('Maritimo', @tm.Id)">
+            <i class="bi bi-chat-left-text"></i><span>@notaFlete.Comentario</span>
+            <small>@notaFlete.Usuario · @notaFlete.FechaCambio.ToString("dd/MM/yyyy HH:mm")</small>
+        </button>
+    }
+    @if (!string.IsNullOrWhiteSpace(tm.Comentarios))
+    {
+        <div class="tarifa-comentario-vigente" title="@tm.Comentarios"><i class="bi bi-journal-text me-1"></i> @tm.Comentarios</div>
+    }
+</td>
                                                                             <td><span class="badge-reefer">@(tm.Equipamiento ?? "N/A")</span></td>
                                                                             <td class="text-end font-monospace fw-bold text-danger" style="font-size: 12px;">$@(tm.TarifaUsd.ToString("N0"))</td>
                                                                             <td class="text-end font-monospace text-primary fw-bold" style="font-size: 11px;">@(propPlacPlug != null ? $"${propPlacPlug}" : "No inc.")</td>
-                                                                            <td class="text-end font-monospace text-muted" style="font-size: 11px;">@(tm.CostoLateArrival != null ? $"${tm.CostoLateArrival}" : "-")</td>
-                                                                            <td class="text-end font-monospace text-muted" style="font-size: 11px;">@(tm.CostoCorrectorBL != null ? $"${tm.CostoCorrectorBL}" : "-")</td>
+                                                                            
+                                                                            
                                                                             <td class="text-center font-monospace text-primary" style="font-size: 11px;">@(tm.DiasLibresOrigen?.ToString() ?? "0")</td>
-                                                                            <td class="text-center font-monospace text-primary" style="font-size: 11px;">@(tm.DiasLibresDestino?.ToString() ?? "0")</td>
+                                                                            <td class="text-center font-monospace text-primary" style="font-size: 11px;">@AtilsonCargoSpa.Helpers.DiasLibresHelper.Etiqueta(tm.DiasLibresDestino, tm.TipoDiasLibresDestino)</td>
                                                                             <td class="text-center text-muted font-monospace" style="font-size: 10px; line-height:1.25;">
                                                                                     <span class="d-block">@tm.FechaInicioVigencia.ToString("dd/MM/yyyy")</span>
                                                                                     <span class="d-block">→ @(tm.FechaFinVigencia?.ToString("dd/MM/yyyy") ?? "Indef.")</span>
+                                                                                     @if (Model.DiasParaVencer(tm.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tm.FechaFinVigencia)">@Model.EtiquetaVigencia(tm.FechaFinVigencia)</span> }
                                                                                 </td>
                                                                             <td class="text-end pe-2">
                                                                                 <div class="d-flex justify-content-end align-items-center gap-1">
-                                                                                    <i class="bi bi-info-circle info-mod-icon @(TieneModificacion(tm.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tm.UsuarioModificador, tm.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Maritimo', @tm.Id)"></i>
-                                                                                    <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalEditarMaritimo(@tm.Id, '@tm.TarifaUsd', '@tm.FechaInicioVigencia.ToString("yyyy-MM-dd")', '@tm.RebateUsd', '@(tm.FechaFinVigencia?.ToString("yyyy-MM-dd") ?? "")')" title="Actualizar Tarifa">
+                                                                                    <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tm.UsuarioModificador, tm.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Maritimo', @tm.Id)"></i>
+                                                                                    <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="event.stopPropagation(); abrirEditorTarifaFila('Maritimo', @tm.Id, this)" title="Actualizar Tarifa">
                                                                                         <i class="bi bi-pencil"></i>
                                                                                     </button>
                                                                                     <form method="post" asp-page-handler="EliminarCostoMaritimo" onsubmit="return confirm('¿Archivar esta tarifa de forma permanente?');">
@@ -537,8 +675,11 @@
                                                             <div class="faf-g"><label class="text-primary">Plug (Reefer USD)</label><input name="PlacPlug_Costo" type="number" step="0.01" class="form-control-xs border-primary" placeholder="USD"></div>
                                                             <div class="faf-g"><label>Días Libres Origen</label><input asp-for="NuevoCostoMaritimo.DiasLibresOrigen" type="text" class="form-control-xs" placeholder="Ej: 7"></div>
                                                             <div class="faf-g"><label>Días Libres Destino</label><input asp-for="NuevoCostoMaritimo.DiasLibresDestino" type="text" class="form-control-xs" placeholder="Ej: 5"></div>
-                                                            <div class="faf-g"><label>Late Arrival (USD)</label><input asp-for="NuevoCostoMaritimo.CostoLateArrival" type="number" step="0.01" class="form-control-xs"></div>
-                                                            <div class="faf-g"><label>Corrector B/L</label><input asp-for="NuevoCostoMaritimo.CostoCorrectorBL" type="number" step="0.01" class="form-control-xs"></div>
+                                                            <div class="faf-g"><label>Tipo días destino</label><select asp-for="NuevoCostoMaritimo.TipoDiasLibresDestino" class="form-select-xs" title="Los días libres en destino son de Demurrage, Detention o Combinado"><option value="">- Tipo -</option><option value="DEMURRAGE">Demurrage</option><option value="DETENTION">Detention</option><option value="COMBINADO">Combinado (Dem + Det)</option></select></div>
+                                                            
+                                                            <div class="faf-g faf-g--recargos-catalogo" style="grid-column: span 2;">
+    <span class="small text-secondary"><i class="bi bi-link-45deg me-1"></i><strong>Late Arrival y Corrección B/L:</strong> se mantienen una sola vez en <a href="#" onclick="irARecargosMaritimos(event)">Marítimo › Otros</a> y se consultan automáticamente aquí.</span>
+</div>
                                                             <div class="faf-g"><label>Vigente desde</label><input asp-for="NuevoCostoMaritimo.FechaInicioVigencia" type="date" class="form-control-xs" required></div>
                                                                 <div class="faf-g"><label>Vigente hasta</label><input asp-for="NuevoCostoMaritimo.FechaFinVigencia" type="date" class="form-control-xs" title="Vacío = vigencia indefinida"></div>
                                                             <div class="faf-actions">
@@ -569,8 +710,6 @@
                                                                         <th>Equipo</th>
                                                                         <th class="text-end text-dark fw-bold">Flete Base (USD)</th>
                                                                         <th class="text-end">Plug</th>
-                                                                        <th class="text-end">Late Arrival</th>
-                                                                        <th class="text-end">Corr. B/L</th>
                                                                         <th class="text-center">Días Libres Origen</th>
                                                                         <th class="text-center">Días Libres Destino</th>
                                                                         <th class="text-center">Vigencia</th>
@@ -582,22 +721,36 @@
                                                                     {
                                                                         var propPlacPlug = tm.GetType().GetProperty("PlacPlug")?.GetValue(tm, null);
                                                                         <tr style="border-bottom: 1px dashed #e2e8f0;">
-                                                                            <td class="text-uppercase fw-bold text-dark" style="font-size: 11px;">@tm.Pol <i class="bi bi-arrow-right text-muted mx-1"></i> @tm.Pod</td>
+                                                                            <td class="text-uppercase fw-bold text-dark" style="font-size: 11px;">
+    <span>@tm.Pol <i class="bi bi-arrow-right text-muted mx-1"></i> @tm.Pod</span>
+    @if (Model.UltimasNotasMaritimas.TryGetValue(tm.Id, out var notaFlete))
+    {
+        <button type="button" class="tarifa-ultima-observacion" title="@notaFlete.Comentario" onclick="event.stopPropagation(); abrirModalHistorial('Maritimo', @tm.Id)">
+            <i class="bi bi-chat-left-text"></i><span>@notaFlete.Comentario</span>
+            <small>@notaFlete.Usuario · @notaFlete.FechaCambio.ToString("dd/MM/yyyy HH:mm")</small>
+        </button>
+    }
+    @if (!string.IsNullOrWhiteSpace(tm.Comentarios))
+    {
+        <div class="tarifa-comentario-vigente" title="@tm.Comentarios"><i class="bi bi-journal-text me-1"></i> @tm.Comentarios</div>
+    }
+</td>
                                                                             <td><span class="badge-reefer">@(tm.Equipamiento ?? "N/A")</span></td>
                                                                             <td class="text-end font-monospace fw-bold text-danger" style="font-size: 12px;">$@(tm.TarifaUsd.ToString("N0"))</td>
                                                                             <td class="text-end font-monospace text-primary fw-bold" style="font-size: 11px;">@(propPlacPlug != null ? $"${propPlacPlug}" : "No inc.")</td>
-                                                                            <td class="text-end font-monospace text-muted" style="font-size: 11px;">@(tm.CostoLateArrival != null ? $"${tm.CostoLateArrival}" : "-")</td>
-                                                                            <td class="text-end font-monospace text-muted" style="font-size: 11px;">@(tm.CostoCorrectorBL != null ? $"${tm.CostoCorrectorBL}" : "-")</td>
+                                                                            
+                                                                            
                                                                             <td class="text-center font-monospace text-primary" style="font-size: 11px;">@(tm.DiasLibresOrigen?.ToString() ?? "0")</td>
-                                                                            <td class="text-center font-monospace text-primary" style="font-size: 11px;">@(tm.DiasLibresDestino?.ToString() ?? "0")</td>
+                                                                            <td class="text-center font-monospace text-primary" style="font-size: 11px;">@AtilsonCargoSpa.Helpers.DiasLibresHelper.Etiqueta(tm.DiasLibresDestino, tm.TipoDiasLibresDestino)</td>
                                                                             <td class="text-center text-muted font-monospace" style="font-size: 10px; line-height:1.25;">
                                                                                     <span class="d-block">@tm.FechaInicioVigencia.ToString("dd/MM/yyyy")</span>
                                                                                     <span class="d-block">→ @(tm.FechaFinVigencia?.ToString("dd/MM/yyyy") ?? "Indef.")</span>
+                                                                                     @if (Model.DiasParaVencer(tm.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tm.FechaFinVigencia)">@Model.EtiquetaVigencia(tm.FechaFinVigencia)</span> }
                                                                                 </td>
                                                                             <td class="text-end pe-2">
                                                                                 <div class="d-flex justify-content-end align-items-center gap-1">
-                                                                                    <i class="bi bi-info-circle info-mod-icon @(TieneModificacion(tm.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tm.UsuarioModificador, tm.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Maritimo', @tm.Id)"></i>
-                                                                                    <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalEditarMaritimo(@tm.Id, '@tm.TarifaUsd', '@tm.FechaInicioVigencia.ToString("yyyy-MM-dd")', '@tm.RebateUsd', '@(tm.FechaFinVigencia?.ToString("yyyy-MM-dd") ?? "")')" title="Actualizar Tarifa">
+                                                                                    <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tm.UsuarioModificador, tm.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Maritimo', @tm.Id)"></i>
+                                                                                    <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="event.stopPropagation(); abrirEditorTarifaFila('Maritimo', @tm.Id, this)" title="Actualizar Tarifa">
                                                                                         <i class="bi bi-pencil"></i>
                                                                                     </button>
                                                                                     <form method="post" asp-page-handler="EliminarCostoMaritimo" onsubmit="return confirm('¿Archivar esta tarifa de forma permanente?');">
@@ -663,7 +816,7 @@
                                                                 }
                                                                 else
                                                                 {
-                                                                    <span class="fw-bold @(m.AplicaIva ? "text-danger" : "text-dark")">@m.Moneda @m.ValorNeto.ToString(m.Moneda == "CLP" ? "N0" : "N2")</span>
+                                                                    <span class="fw-bold @(m.AplicaIva ? "text-danger" : "text-dark")">@m.Moneda @m.ValorNeto.MontoFmt(m.Moneda == "CLP" ? "N0" : "N2")</span>
                                                                     <span class="text-muted">@(m.AplicaIva ? " +IVA" : " exento")</span>
                                                                 }
                                                             </td>
@@ -690,20 +843,61 @@
                                                     <form method="post" asp-page-handler="CrearTarifaMaritimoExtra">
                                                         <div class="faf-grid">
                                                             <div class="faf-g"><label>Naviera</label><select asp-for="NuevaTarifaMaritimoExtra.IdNaviera" asp-items="Model.ListaNavieras" class="form-select-xs" title="Sin naviera = tarifa general, aplica a todas"><option value="">- Todas las navieras -</option></select></div>
-                                                            <div class="faf-g"><label>Tipo de recargo</label><select asp-for="NuevaTarifaMaritimoExtra.GrupoConcepto" class="form-select-xs" title="Para que Operaciones y Finanzas lo usen solos"><option value="">- Otro -</option><option value="LATE_ARRIVAL_DRY">Late Arrival Dry</option><option value="LATE_ARRIVAL_REEFER">Late Arrival Reefer</option><option value="LATE_ARRIVAL_GENERICO">Late Arrival (todo equipo)</option><option value="EXTRA_LATE_ARRIVAL">Extra Late Arrival</option><option value="ROLEO">Roleo</option><option value="CANCELACION">Cancelación</option><option value="NO_SHOW">No-Show</option><option value="CORRECCION_BL">Corrección de BL</option></select></div>
-                                                            <div class="faf-g" style="grid-column: span 2;"><label>Concepto</label><input asp-for="NuevaTarifaMaritimoExtra.Concepto" class="form-control-xs text-uppercase" placeholder="Ej: CORRECCION BL ANTES 48HRS" required></div>
+                                                            <div class="faf-g"><label>Tipo de recargo</label><select asp-for="NuevaTarifaMaritimoExtra.GrupoConcepto" class="form-select-xs no-select2" title="Elige un tipo habitual o 'Otro' para nombrar un concepto propio"><option value="">Otro recargo (escribir nombre)</option><option value="LATE_ARRIVAL_DRY">Late Arrival Dry</option><option value="LATE_ARRIVAL_REEFER">Late Arrival Reefer</option><option value="LATE_ARRIVAL_GENERICO">Late Arrival (todo equipo)</option><option value="EXTRA_LATE_ARRIVAL">Extra Late Arrival</option><option value="ROLEO">Roleo</option><option value="CANCELACION">Cancelación</option><option value="NO_SHOW">No-Show</option><option value="CORRECCION_BL">Corrección de BL</option></select><small class="faf-recargo-tipo-ayuda" data-faf-tipo-resumen>Para «Otro», indica el nombre del cargo en el siguiente campo.</small></div>
+                                                            <div class="faf-g faf-recargo-nombre" style="grid-column: span 2;">
+    <label data-faf-nombre-label>Nombre del recargo (si seleccionas «Otro»)</label>
+    <input asp-for="NuevaTarifaMaritimoExtra.Concepto" class="form-control-xs text-uppercase" data-faf-nombre placeholder="Ej.: Cambio de puerto, recargo extraordinario..." required maxlength="100" />
+    <small class="faf-recargo-nombre-ayuda" data-faf-nombre-ayuda>Para un tipo habitual ATILSON genera el concepto automáticamente. Si es «Otro», escribe el nombre del cargo.</small>
+</div>
                                                             <div class="faf-g"><label>Código Naviera</label><input asp-for="NuevaTarifaMaritimoExtra.Codigo" class="form-control-xs text-uppercase" placeholder="Ej: MAF"></div>
                                                             <div class="faf-g"><label>Tipo Contenedor</label><select asp-for="NuevaTarifaMaritimoExtra.TipoContenedor" class="form-select-xs"><option value="">- Todos -</option><option value="All">All</option><option value="Dry">Dry</option><option value="Reefer">Reefer</option></select></div>
-                                                            <div class="faf-g"><label>Unidad de Cobro</label><input asp-for="NuevaTarifaMaritimoExtra.Unidad" class="form-control-xs" placeholder="Ej: Por B/L, Por Contenedor"></div>
+                                                            <div class="faf-g"><label>Unidad de cobro</label><input asp-for="NuevaTarifaMaritimoExtra.Unidad" class="form-control-xs" list="faf-recargo-unidades" placeholder="Ej.: Por enmienda" /><datalist id="faf-recargo-unidades"><option value="Por B/L"></option><option value="Por enmienda"></option><option value="Por contenedor"></option><option value="Por booking"></option></datalist></div>
                                                             <div class="faf-g"><label>Tarifa</label><div class="faf-money"><select asp-for="NuevaTarifaMaritimoExtra.Moneda" class="form-select-xs"><option value="USD">USD</option><option value="CLP">CLP</option></select><input asp-for="NuevaTarifaMaritimoExtra.ValorNeto" type="number" step="0.01" class="form-control-xs fw-bold text-danger" required value="" placeholder="0"></div></div>
                                                             <div class="faf-g"><label>¿Aplica IVA?</label><select asp-for="NuevaTarifaMaritimoExtra.AplicaIva" class="form-select-xs fw-bold text-center"><option value="true">SÍ (+19%)</option><option value="false">EXENTO (0%)</option></select></div>
-                                                            <div class="faf-g" style="grid-column: span 2;"><label>Condición de Aplicación</label><input asp-for="NuevaTarifaMaritimoExtra.CondicionAplicacion" class="form-control-xs" placeholder="Ej: Desde 48 horas después del ETD"></div>
-                                                            <div class="faf-g">
-                                                                <label>Ventana de Horas (evento)</label>
-                                                                <div class="faf-money">
-                                                                    <select asp-for="NuevaTarifaMaritimoExtra.EventoReferencia" class="form-select-xs" style="flex: 0 0 70px;"><option value="">- N/A -</option><option value="ETD">ETD</option></select>
-                                                                    <input asp-for="NuevaTarifaMaritimoExtra.HorasDesdeEvento" type="number" class="form-control-xs" placeholder="Desde (h)" title="Horas desde el evento; negativo = antes">
-                                                                    <input asp-for="NuevaTarifaMaritimoExtra.HorasHastaEvento" type="number" class="form-control-xs" placeholder="Hasta (h)" title="Horas desde el evento; negativo = antes">
+                                                            <div class="faf-recargo-config" data-regla-recargo>
+                                                                <div class="faf-recargo-config-head">
+                                                                    <div>
+                                                                        <strong><i class="bi bi-clock-history me-1"></i> ¿Cuándo se cobra este recargo?</strong>
+                                                                        <small>Selecciona una regla horaria o registra una condición especial. El ETD es la fecha/hora de zarpe.</small>
+                                                                    </div>
+                                                                    <div class="faf-recargo-regla-select">
+                                                                        <label for="faf-recargo-preset">Regla respecto del ETD</label>
+                                                                        <select id="faf-recargo-preset" class="form-select-xs no-select2" data-preset-recargo>
+                                                                            <option value="">No corresponde / sin regla horaria</option>
+                                                                            <option value="personalizado">Personalizar horas del ETD</option>
+                                                                            <option value="antes48">Dentro de las 48 h ANTES del ETD</option>
+                                                                            <option value="antesMas48">Más de 48 h ANTES del ETD</option>
+                                                                            <option value="despues48">Primeras 48 h DESPUÉS del ETD</option>
+                                                                            <option value="despuesMas48">Desde 48 h DESPUÉS del ETD</option>
+                                                                            <option value="sinHoras">No depende de horas (condición especial)</option>
+                                                                        </select>
+                                                                    </div>
+                                                                </div>
+                                                                <details class="faf-recargo-avanzadas" data-faf-recargo-avanzadas>
+                                                                    <summary><i class="bi bi-sliders me-1"></i> Ajustes avanzados: horas y condiciones particulares <span>(opcional)</span></summary>
+                                                                    <p class="faf-recargo-avanzadas-ayuda">Solo necesitas entrar aquí para una regla personalizada o condiciones especiales de la naviera. Los tramos predefinidos configuran las horas automáticamente.</p>
+                                                                    <div class="faf-recargo-config-fields">
+                                                                        <div class="faf-g">
+                                                                            <label>Evento de referencia</label>
+                                                                            <select asp-for="NuevaTarifaMaritimoExtra.EventoReferencia" class="form-select-xs no-select2"><option value="">No aplica</option><option value="ETD">ETD · zarpe</option></select>
+                                                                        </div>
+                                                                        <div class="faf-g">
+                                                                            <label>Desde (horas)</label>
+                                                                            <input asp-for="NuevaTarifaMaritimoExtra.HorasDesdeEvento" type="number" step="1" class="form-control-xs" placeholder="Sin límite" title="-48 = 48h antes del ETD · +48 = 48h después" />
+                                                                        </div>
+                                                                        <div class="faf-g">
+                                                                            <label>Hasta (horas)</label>
+                                                                            <input asp-for="NuevaTarifaMaritimoExtra.HorasHastaEvento" type="number" step="1" class="form-control-xs" placeholder="Sin límite" title="El extremo hasta es excluyente (ej.: 0 a 48h)" />
+                                                                        </div>
+                                                                        <div class="faf-g faf-recargo-condicion-opcional">
+                                                                            <label>Condición especial (opcional)</label>
+                                                                            <input asp-for="NuevaTarifaMaritimoExtra.CondicionAplicacion" class="form-control-xs" maxlength="400" placeholder="Ej.: Solo exportaciones desde puerto específico" />
+                                                                        </div>
+                                                                    </div>
+                                                                </details>
+                                                                <div class="faf-recargo-ejemplo" data-resumen-recargo aria-live="polite">
+                                                                    <i class="bi bi-info-circle me-1"></i>
+                                                                    <span>Valores negativos = ANTES del ETD; positivos = DESPUÉS. Ej.: −48 a 0 cubre las 48 horas anteriores al zarpe.</span>
                                                                 </div>
                                                             </div>
                                                             <div class="faf-g">
@@ -745,7 +939,10 @@
                                                                 </tr>
                                                             </thead>
                                                             <tbody>
-                                                                @foreach (var itemMarExtra in grupoMarExtra.OrderBy(x => x.Concepto))
+                                                                @foreach (var itemMarExtra in grupoMarExtra
+                                                                    .OrderBy(x => Model.OrdenRecargoMaritimo(x))
+                                                                    .ThenBy(x => x.HorasDesdeEvento ?? int.MinValue)
+                                                                    .ThenBy(x => x.Concepto))
                                                                 {
                                                                     <tr style="border-bottom: 1px dashed #e2e8f0;">
                                                                         <td class="fw-bold text-dark" style="font-size: 11px;">
@@ -775,16 +972,26 @@
                                                                             }
                                                                             @if (itemMarExtra.EventoReferencia != null && (itemMarExtra.HorasDesdeEvento != null || itemMarExtra.HorasHastaEvento != null))
                                                                             {
-                                                                                <div><span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25" style="font-size:8.5px;" title="Calculable automáticamente contra @itemMarExtra.EventoReferencia">
-                                                                                    <i class="bi bi-lightning-charge-fill"></i> @(itemMarExtra.HorasDesdeEvento?.ToString() ?? "–")h a @(itemMarExtra.HorasHastaEvento?.ToString() ?? "–")h desde @itemMarExtra.EventoReferencia
+                                                                                <div class="mt-1"><span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25" style="font-size:9px;white-space:normal;text-align:left;" title="Ventana horaria calculable contra @itemMarExtra.EventoReferencia">
+                                                                                    <i class="bi bi-clock-history"></i> @Model.EtiquetaTramoRecargo(itemMarExtra)
+                                                                                </span></div>
+                                                                            }
+                                                                            else if (!string.IsNullOrWhiteSpace(itemMarExtra.CondicionAplicacion)
+                                                                                && (itemMarExtra.CondicionAplicacion.Contains("ETD", StringComparison.OrdinalIgnoreCase)
+                                                                                    || itemMarExtra.CondicionAplicacion.Contains("ZARPE", StringComparison.OrdinalIgnoreCase))
+                                                                                && System.Text.RegularExpressions.Regex.IsMatch(itemMarExtra.CondicionAplicacion, @"\b\d+\s*(H|HRS|HORAS)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                                                                            {
+                                                                                <div class="mt-1"><span class="badge bg-warning bg-opacity-10 text-warning-emphasis border border-warning border-opacity-25" style="font-size:9px;white-space:normal;text-align:left;" title="La condición existe solo en texto. Usa el lápiz para configurar los límites numéricos.">
+                                                                                    <i class="bi bi-exclamation-circle"></i> Falta definir ventana de horas para cálculo automático
                                                                                 </span></div>
                                                                             }
                                                                         </td>
                                                                         <td style="font-size: 10px; line-height:1.3;" class="text-muted font-monospace">
                                                                             <span class="d-block">@(itemMarExtra.FechaVigenciaDesde?.ToString("dd/MM/yyyy") ?? "Inicio libre")</span>
                                                                             <span class="d-block">→ @(itemMarExtra.FechaVigenciaHasta?.ToString("dd/MM/yyyy") ?? "Indef.")</span>
+                                                                            @if (Model.DiasParaVencer(itemMarExtra.FechaVigenciaHasta) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(itemMarExtra.FechaVigenciaHasta)">@Model.EtiquetaVigencia(itemMarExtra.FechaVigenciaHasta)</span> }
                                                                         </td>
-                                                                        <td class="text-end font-monospace fw-bold text-danger" style="font-size: 12px;">@itemMarExtra.Moneda @itemMarExtra.ValorNeto.ToString(itemMarExtra.Moneda == "CLP" ? "N0" : "N2")</td>
+                                                                        <td class="text-end font-monospace fw-bold text-danger" style="font-size: 12px;">@itemMarExtra.Moneda @itemMarExtra.ValorNeto.MontoFmt(itemMarExtra.Moneda == "CLP" ? "N0" : "N2")</td>
                                                                         <td class="text-center">
                                                                             <form method="post" asp-page-handler="CambiarIvaTarifaMaritima" class="d-inline" onsubmit="return confirm('¿Corregir el dato de la naviera a @(itemMarExtra.AplicaIva ? "EXENTO" : "+ IVA")? (Control Financiero sigue la regla del concepto, no este dato.)');">
                                                                                 <input type="hidden" name="tipo" value="MAESTRA" /><input type="hidden" name="idTarifa" value="@itemMarExtra.Id" /><input type="hidden" name="aplicaIva" value="@(itemMarExtra.AplicaIva ? "false" : "true")" />
@@ -793,8 +1000,8 @@
                                                                         </td>
                                                                         <td class="text-end pe-2">
                                                                             <div class="d-flex justify-content-end gap-1">
-                                                                                <button type="button" class="btn btn-sm border-0 text-secondary" style="background:transparent; padding:4px 6px; font-size:13px;" title="Historial de cambios" onclick="abrirModalHistorial('MaritimoExtra', @itemMarExtra.Id)"><i class="bi bi-clock-history"></i></button>
-                                                                                <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@itemMarExtra.Id, '@itemMarExtra.ValorNeto.ToString(System.Globalization.CultureInfo.InvariantCulture)', '@(itemMarExtra.FechaVigenciaHasta?.ToString("yyyy-MM-dd") ?? "")', 'MaritimoExtra')" title="Editar Tarifa">
+                                                                                <button type="button" class="btn btn-sm border-0 text-secondary" style="background:transparent; padding:4px 6px; font-size:13px;" title="Historial de cambios" onclick="event.stopPropagation(); abrirModalHistorial('MaritimoExtra', @itemMarExtra.Id)"><i class="bi bi-clock-history"></i></button>
+                                                                                <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="event.stopPropagation(); abrirEditorTarifaFila('MaritimoExtra', @itemMarExtra.Id, this)" title="Editar Tarifa">
                                                                                     <i class="bi bi-pencil"></i>
                                                                                 </button>
                                                                                 <form method="post" asp-page-handler="EliminarTarifaMaritimoExtra" onsubmit="return confirm('¿Archivar este concepto?');"><input type="hidden" name="idTarifa" value="@itemMarExtra.Id" /><button type="submit" class="btn btn-delete"><i class="bi bi-trash"></i></button></form>
@@ -922,7 +1129,7 @@
                                             if (tramosDry.Any())
                                             {
                                                 <tr class="main-row" data-bs-toggle="collapse" data-bs-target="#prov-dry-@claveGrupo" style="cursor: pointer;">
-                                                    <td colspan="2" class="ps-4 fw-bold text-uppercase" style="color: var(--atilson-dark); font-size:13px;"><i class="bi bi-truck me-2 text-success"></i> @(prov?.NombreProveedor ?? "SIN PROVEEDOR ASIGNADO")@if (grupo.Select(t => t.IdProveedor).Distinct().Count() > 1) { <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-2 fw-semibold text-normal" style="font-size:9.5px; text-transform:none;" title="En Maestros › Transportistas hay más de un registro con este nombre o RUT. Para Finanzas es la misma empresa: se agrupan aquí.">Incluye un registro duplicado del maestro</span> }</td>
+                                                    <td colspan="2" class="ps-4 fw-bold text-uppercase" style="color: var(--atilson-dark); font-size:13px;"><i class="bi bi-truck me-2 text-success"></i> <span class="tc-prov-nombre">@(prov?.NombreProveedor ?? "SIN PROVEEDOR ASIGNADO")</span>@if (grupo.Select(t => t.IdProveedor).Distinct().Count() > 1) { <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-2 fw-semibold text-normal" style="font-size:9.5px; text-transform:none;" title="En Maestros › Transportistas hay más de un registro con este nombre o RUT. Para Finanzas es la misma empresa: se agrupan aquí.">Incluye un registro duplicado del maestro</span> }</td>
                                                     <td class="text-end pe-4 align-middle" style="white-space:nowrap; width:145px;">
                                                         <span class="badge bg-light text-muted border fw-normal d-inline-block text-center" style="font-size:10px; min-width:86px;">@tramosDry.Count @(tramosDry.Count == 1 ? "tramo" : "tramos")</span>
                                                         <i class="bi bi-chevron-down text-muted ms-2"></i>
@@ -952,7 +1159,7 @@
                                                                         {
                                                                             <tr style="border-bottom: 1px dashed #e2e8f0;">
                                                                                 <td class="fw-bold text-dark" style="font-size: 11px;">
-                                                                                    @AbrevUbic(tt.IdCiudadOrigenNavigation?.Nombre) ➔ @(tt.IdCiudadPlantaNavigation?.Nombre) ➔ @AbrevUbic(tt.IdCiudadDestinoNavigation?.Nombre)
+                                                                                    @AbrevUbic(tt.IdCiudadOrigenNavigation?.Nombre) ➔ @(tt.IdCiudadPlantaNavigation?.Nombre) ➔ @AbrevUbic(tt.IdCiudadDestinoNavigation?.Nombre)@if (Model.DiasParaVencer(tt.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tt.FechaFinVigencia)">@Model.EtiquetaVigencia(tt.FechaFinVigencia)</span> }
                                                                                 </td>
                                                                                 <td class="text-end font-monospace fw-bold text-dark" style="font-size: 12px;">$@(tt.ValorNeto?.ToString("N0") ?? "-")</td>
                                                                                 <td class="text-end font-monospace text-muted" style="font-size: 11px;">$@(tt.FalsoFletePlanta.HasValue ? tt.FalsoFletePlanta.Value.ToString("N0") : (tt.ValorNeto * 0.90m)?.ToString("N0") ?? "-")</td>
@@ -965,7 +1172,7 @@
                                                                                 <td class="text-center text-danger font-monospace fw-bold" style="font-size: 11px;">$12.000/hr</td>
                                                                                 <td class="text-end pe-2">
                                                                                     <div class="d-flex justify-content-end gap-1">
-                                                                                        <i class="bi bi-info-circle info-mod-icon @(TieneModificacion(tt.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tt.UsuarioModificador, tt.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Terrestre', @tt.Id)"></i>
+                                                                                        <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tt.UsuarioModificador, tt.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Terrestre', @tt.Id)"></i>
                                                                                         <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalEditarTerrestre(@tt.Id, '@tt.ValorNeto', '@(tt.FechaFinVigencia?.ToString("yyyy-MM-dd") ?? "")')" title="Actualizar Tarifa Maestra">
                                                                                             <i class="bi bi-pencil"></i>
                                                                                         </button>
@@ -1019,7 +1226,7 @@
                                                         <i class="bi bi-truck me-1 @(rankDry == 1 ? "text-success" : "text-muted opacity-50")"></i> @(tt.IdProveedorNavigation?.NombreProveedor ?? "SIN PROVEEDOR")
                                                     </td>
                                                     <td class="fw-bold text-dark" style="font-size: 11px;">
-                                                        @AbrevUbic(tt.IdCiudadOrigenNavigation?.Nombre) ➔ @(tt.IdCiudadPlantaNavigation?.Nombre) ➔ @AbrevUbic(tt.IdCiudadDestinoNavigation?.Nombre)
+                                                        @AbrevUbic(tt.IdCiudadOrigenNavigation?.Nombre) ➔ @(tt.IdCiudadPlantaNavigation?.Nombre) ➔ @AbrevUbic(tt.IdCiudadDestinoNavigation?.Nombre)@if (Model.DiasParaVencer(tt.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tt.FechaFinVigencia)">@Model.EtiquetaVigencia(tt.FechaFinVigencia)</span> }
                                                     </td>
                                                     <td class="text-end font-monospace fw-bold text-dark" style="font-size: 13px;">$@(tt.ValorNeto?.ToString("N0") ?? "-")</td>
                                                     <td class="text-end font-monospace text-muted" style="font-size: 11px;">$@(tt.FalsoFletePlanta.HasValue ? tt.FalsoFletePlanta.Value.ToString("N0") : (tt.ValorNeto * 0.90m)?.ToString("N0") ?? "-")</td>
@@ -1128,7 +1335,7 @@
                                                 int claveGrupo = grupo.Min(t => t.IdProveedor ?? 0);
                                                 var tramosRf = grupo.OrderBy(t => t.IdCiudadOrigenNavigation?.Nombre).ThenBy(t => t.IdCiudadPlantaNavigation?.Nombre).ThenBy(t => t.IdCiudadDestinoNavigation?.Nombre).ToList();
                                                 <tr class="main-row" data-bs-toggle="collapse" data-bs-target="#prov-rf-@claveGrupo" style="cursor: pointer;">
-                                                    <td colspan="2" class="ps-4 fw-bold text-uppercase" style="color: var(--atilson-dark); font-size:13px;"><i class="bi bi-truck me-2 text-primary"></i> @(prov?.NombreProveedor ?? "SIN PROVEEDOR ASIGNADO")@if (grupo.Select(t => t.IdProveedor).Distinct().Count() > 1) { <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-2 fw-semibold text-normal" style="font-size:9.5px; text-transform:none;" title="En Maestros › Transportistas hay más de un registro con este nombre o RUT. Para Finanzas es la misma empresa: se agrupan aquí.">Incluye un registro duplicado del maestro</span> }</td>
+                                                    <td colspan="2" class="ps-4 fw-bold text-uppercase" style="color: var(--atilson-dark); font-size:13px;"><i class="bi bi-truck me-2 text-primary"></i> <span class="tc-prov-nombre">@(prov?.NombreProveedor ?? "SIN PROVEEDOR ASIGNADO")</span>@if (grupo.Select(t => t.IdProveedor).Distinct().Count() > 1) { <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-2 fw-semibold text-normal" style="font-size:9.5px; text-transform:none;" title="En Maestros › Transportistas hay más de un registro con este nombre o RUT. Para Finanzas es la misma empresa: se agrupan aquí.">Incluye un registro duplicado del maestro</span> }</td>
                                                     <td class="text-end pe-4 align-middle" style="white-space:nowrap; width:145px;">
                                                         <span class="badge bg-light text-muted border fw-normal d-inline-block text-center" style="font-size:10px; min-width:86px;">@tramosRf.Count @(tramosRf.Count == 1 ? "tramo" : "tramos")</span>
                                                         <i class="bi bi-chevron-down text-muted ms-2"></i>
@@ -1158,7 +1365,7 @@
                                                                     {
                                                                         <tr style="border-bottom: 1px dashed #e2e8f0;">
                                                                             <td class="fw-bold text-dark" style="font-size: 11px;">
-                                                                                @AbrevUbic(tt.IdCiudadOrigenNavigation?.Nombre) ➔ @(tt.IdCiudadPlantaNavigation?.Nombre) ➔ @AbrevUbic(tt.IdCiudadDestinoNavigation?.Nombre)
+                                                                                @AbrevUbic(tt.IdCiudadOrigenNavigation?.Nombre) ➔ @(tt.IdCiudadPlantaNavigation?.Nombre) ➔ @AbrevUbic(tt.IdCiudadDestinoNavigation?.Nombre)@if (Model.DiasParaVencer(tt.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tt.FechaFinVigencia)">@Model.EtiquetaVigencia(tt.FechaFinVigencia)</span> }
                                                                             </td>
                                                                             <td class="text-end font-monospace fw-bold text-dark" style="font-size: 12px;">$@(tt.ValorNeto?.ToString("N0") ?? "-")</td>
                                                                             <td class="text-end font-monospace text-muted" style="font-size: 11px;">$@(tt.FalsoFletePlanta.HasValue ? tt.FalsoFletePlanta.Value.ToString("N0") : (tt.ValorNeto * 0.90m)?.ToString("N0") ?? "-")</td>
@@ -1171,7 +1378,7 @@
                                                                             <td class="text-center text-danger font-monospace fw-bold" style="font-size: 11px;">$12.000/hr</td>
                                                                             <td class="text-end pe-2">
                                                                                 <div class="d-flex justify-content-end gap-1">
-                                                                                    <i class="bi bi-info-circle info-mod-icon @(TieneModificacion(tt.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tt.UsuarioModificador, tt.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Terrestre', @tt.Id)"></i>
+                                                                                    <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tt.UsuarioModificador, tt.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Terrestre', @tt.Id)"></i>
                                                                                     <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalEditarTerrestre(@tt.Id, '@tt.ValorNeto', '@(tt.FechaFinVigencia?.ToString("yyyy-MM-dd") ?? "")')" title="Actualizar Tarifa Maestra">
                                                                                         <i class="bi bi-pencil"></i>
                                                                                     </button>
@@ -1239,7 +1446,7 @@
                                                         <td class="fw-bold text-uppercase" style="color: var(--atilson-dark); font-size: 11px;">
                                                             <i class="bi bi-truck me-1 @(rankRf == 1 ? "text-success" : "text-muted opacity-50")"></i> @(tt.IdProveedorNavigation?.NombreProveedor ?? "SIN PROVEEDOR")
                                                         </td>
-                                                        <td class="text-muted" style="font-size: 11px;">@AbrevUbic(tt.IdCiudadOrigenNavigation?.Nombre) ➔ @(tt.IdCiudadPlantaNavigation?.Nombre) ➔ @AbrevUbic(tt.IdCiudadDestinoNavigation?.Nombre)</td>
+                                                        <td class="text-muted" style="font-size: 11px;">@AbrevUbic(tt.IdCiudadOrigenNavigation?.Nombre) ➔ @(tt.IdCiudadPlantaNavigation?.Nombre) ➔ @AbrevUbic(tt.IdCiudadDestinoNavigation?.Nombre)@if (Model.DiasParaVencer(tt.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tt.FechaFinVigencia)">@Model.EtiquetaVigencia(tt.FechaFinVigencia)</span> }</td>
                                                         <td class="text-end font-monospace fw-bold text-dark" style="font-size: 13px;">$@(tt.ValorNeto?.ToString("N0") ?? "-")</td>
                                                         <td class="text-end font-monospace @(dif > 0 ? "text-danger" : "text-success")" style="font-size: 11px;">@(dif == null ? "-" : dif == 0 ? "Mejor" : "+$" + dif.Value.ToString("N0"))</td>
                                                         <td class="text-end font-monospace text-muted" style="font-size: 11px;">$@(tt.FalsoFletePlanta.HasValue ? tt.FalsoFletePlanta.Value.ToString("N0") : (tt.ValorNeto * 0.90m)?.ToString("N0") ?? "-")</td>
@@ -1322,12 +1529,12 @@
                                                                     @foreach (var tarifa in tarifasSag.OrderByDescending(t => t.ValorNeto))
                                                                     {
                                                                         <tr style="border-bottom: 1px dashed #e2e8f0;">
-                                                                            <td class="fw-bold text-dark ps-3" style="font-size: 11px;">@tarifa.Concepto</td>
+                                                                            <td class="fw-bold text-dark ps-3" style="font-size: 11px;">@AtilsonCargoSpa.Helpers.ConceptosAgencia.EtiquetaTarifa(tarifa.Concepto)</td>
                                                                             <td class="text-end fw-bold text-danger font-monospace" style="font-size: 12px;">@tarifa.Moneda $@tarifa.ValorNeto.ToString("N0")</td>
                                                                             <td class="text-center">@(tarifa.AplicaIva ? Html.Raw("<span class='badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25' style='font-size:9px;'>SÍ (+19%)</span>") : Html.Raw("<span class='badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25' style='font-size:9px;'>EXENTO</span>"))</td>
                                                                             <td class="text-end pe-3">
                                                                                 <div class="d-flex justify-content-end gap-1">
-                                                                                    <i class="bi bi-info-circle info-mod-icon @(TieneModificacion(tarifa.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tarifa.UsuarioModificador, tarifa.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Documental', @tarifa.Id)"></i>
+                                                                                    <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tarifa.UsuarioModificador, tarifa.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Documental', @tarifa.Id)"></i>
                                                                                     <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@tarifa.Id, '@tarifa.ValorNeto', '@(tarifa.FechaFinVigencia?.ToString("yyyy-MM-dd") ?? "")', 'Documental')" title="Editar Tarifa">
                                                                                         <i class="bi bi-pencil"></i>
                                                                                     </button>
@@ -1374,12 +1581,12 @@
                                                                     @foreach (var tarifa in tarifasSerna.OrderByDescending(t => t.ValorNeto))
                                                                     {
                                                                         <tr style="border-bottom: 1px dashed #e2e8f0;">
-                                                                            <td class="fw-bold text-dark ps-3" style="font-size: 11px;">@tarifa.Concepto</td>
+                                                                            <td class="fw-bold text-dark ps-3" style="font-size: 11px;">@AtilsonCargoSpa.Helpers.ConceptosAgencia.EtiquetaTarifa(tarifa.Concepto)</td>
                                                                             <td class="text-end fw-bold text-danger font-monospace" style="font-size: 12px;">@tarifa.Moneda $@tarifa.ValorNeto.ToString("N0")</td>
                                                                             <td class="text-center">@(tarifa.AplicaIva ? Html.Raw("<span class='badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25' style='font-size:9px;'>SÍ (+19%)</span>") : Html.Raw("<span class='badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25' style='font-size:9px;'>EXENTO</span>"))</td>
                                                                             <td class="text-end pe-3">
                                                                                 <div class="d-flex justify-content-end gap-1">
-                                                                                    <i class="bi bi-info-circle info-mod-icon @(TieneModificacion(tarifa.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tarifa.UsuarioModificador, tarifa.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Documental', @tarifa.Id)"></i>
+                                                                                    <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tarifa.UsuarioModificador, tarifa.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Documental', @tarifa.Id)"></i>
                                                                                     <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@tarifa.Id, '@tarifa.ValorNeto', '@(tarifa.FechaFinVigencia?.ToString("yyyy-MM-dd") ?? "")', 'Documental')" title="Editar Tarifa">
                                                                                         <i class="bi bi-pencil"></i>
                                                                                     </button>
@@ -1426,12 +1633,12 @@
                                                                     @foreach (var tarifa in tarifasComun.OrderByDescending(t => t.ValorNeto))
                                                                     {
                                                                         <tr style="border-bottom: 1px dashed #e2e8f0;">
-                                                                            <td class="fw-bold text-dark ps-3" style="font-size: 11px;">@tarifa.Concepto</td>
+                                                                            <td class="fw-bold text-dark ps-3" style="font-size: 11px;">@AtilsonCargoSpa.Helpers.ConceptosAgencia.EtiquetaTarifa(tarifa.Concepto)</td>
                                                                             <td class="text-end fw-bold text-danger font-monospace" style="font-size: 12px;">@tarifa.Moneda $@tarifa.ValorNeto.ToString("N0")</td>
                                                                             <td class="text-center">@(tarifa.AplicaIva ? Html.Raw("<span class='badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25' style='font-size:9px;'>SÍ (+19%)</span>") : Html.Raw("<span class='badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25' style='font-size:9px;'>EXENTO</span>"))</td>
                                                                             <td class="text-end pe-3">
                                                                                 <div class="d-flex justify-content-end gap-1">
-                                                                                    <i class="bi bi-info-circle info-mod-icon @(TieneModificacion(tarifa.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tarifa.UsuarioModificador, tarifa.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Documental', @tarifa.Id)"></i>
+                                                                                    <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tarifa.UsuarioModificador, tarifa.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Documental', @tarifa.Id)"></i>
                                                                                     <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@tarifa.Id, '@tarifa.ValorNeto', '@(tarifa.FechaFinVigencia?.ToString("yyyy-MM-dd") ?? "")', 'Documental')" title="Editar Tarifa">
                                                                                         <i class="bi bi-pencil"></i>
                                                                                     </button>
@@ -1633,10 +1840,10 @@
                                         }
                                         <td class="text-end font-monospace fw-bold text-dark text-nowrap">@MonedaFmt(mon, x.Total)</td>
                                         <td class="text-end font-monospace text-muted text-nowrap">@MonedaFmt(mon, totalIva)</td>
-                                        <td class="text-center font-monospace text-muted text-nowrap" style="font-size:11px;" title="@(gate.FechaFinVigencia.HasValue ? "" : "Sin fecha de vencimiento")">@(gate.FechaFinVigencia?.ToString("dd/MM/yyyy") ?? "—")</td>
+                                        <td class="text-center font-monospace text-muted text-nowrap" style="font-size:11px;" title="@(gate.FechaFinVigencia.HasValue ? "" : "Sin fecha de vencimiento")">@(gate.FechaFinVigencia?.ToString("dd/MM/yyyy") ?? "—")@if (Model.DiasParaVencer(gate.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(gate.FechaFinVigencia)">@Model.EtiquetaVigencia(gate.FechaFinVigencia)</span> }</td>
                                         <td class="text-end pe-4">
                                             <div class="d-flex justify-content-end gap-1">
-                                                <button type="button" class="btn btn-sm border-0 text-secondary" style="background: transparent; padding: 4px 6px; font-size: 13px;" title="Historial de cambios" onclick="abrirModalHistorial('Gate', @gate.Id)"><i class="bi bi-clock-history"></i></button>
+                                                <button type="button" class="btn btn-sm border-0 text-secondary" style="background: transparent; padding: 4px 6px; font-size: 13px;" title="Historial de cambios" onclick="event.stopPropagation(); abrirModalHistorial('Gate', @gate.Id)"><i class="bi bi-clock-history"></i></button>
                                                 <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@gate.Id, '@(gate.ValorNeto?.ToString(System.Globalization.CultureInfo.InvariantCulture))', '@(gate.FechaFinVigencia?.ToString("yyyy-MM-dd") ?? "")', 'Gate')" title="Editar Tarifa">
                                                     <i class="bi bi-pencil"></i>
                                                 </button>
@@ -1729,7 +1936,7 @@
                                         </td>
                                         <td class="text-end pe-4">
                                             <button type="button" class="btn btn-sm text-secondary border-0"
-                                                    title="Historial de cambios" onclick="abrirModalHistorial('TarifaBl', @tbl.Id)">
+                                                    title="Historial de cambios" onclick="event.stopPropagation(); abrirModalHistorial('TarifaBl', @tbl.Id)">
                                                 <i class="bi bi-info-circle"></i>
                                             </button>
                                             <button type="button" class="btn btn-sm text-primary border-0"
@@ -1850,7 +2057,7 @@
                                                                     </td>
                                                                     <td class="text-end pe-3">
                                                                         <div class="d-flex justify-content-end gap-1">
-                                                                                                                                                        <button type="button" class="btn btn-sm text-muted border-0" style="background: transparent; padding: 4px 6px; font-size: 13px;" onclick="abrirModalHistorial('Almacenamiento', @tarifa.Id)" title="@(TieneModificacion(tarifa.FechaModificacion) ? InfoModTitulo(tarifa.UsuarioModificador, tarifa.FechaModificacion) : "Historial de cambios")"><i class="bi bi-clock-history"></i></button>
+                                                                                                                                                        <button type="button" class="btn btn-sm text-muted border-0" style="background: transparent; padding: 4px 6px; font-size: 13px;" onclick="event.stopPropagation(); abrirModalHistorial('Almacenamiento', @tarifa.Id)" title="@(TieneModificacion(tarifa.FechaModificacion) ? InfoModTitulo(tarifa.UsuarioModificador, tarifa.FechaModificacion) : "Historial de cambios")"><i class="bi bi-clock-history"></i></button>
                                                                                                                                                         <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" data-comentarios="@(tarifa.Comentarios ?? "")" onclick="abrirModalUniversal(@tarifa.Id, '@tarifa.TarifaBase', '@(tarifa.FechaFinVigencia?.ToString("yyyy-MM-dd") ?? "")', 'Almacenamiento', this.dataset.comentarios)" title="Editar Tarifa Base">
                                                                                 <i class="bi bi-pencil"></i>
                                                                             </button>
@@ -1898,7 +2105,7 @@
                                                                             </td>
                                                                             <td class="text-end pe-2">
                                                                                 <div class="d-flex justify-content-end gap-1">
-                                                                                    <button type="button" class="btn btn-sm text-muted border-0" style="background: transparent; padding: 4px 6px; font-size: 13px;" onclick="abrirModalHistorial('DetalleAlmacenamiento', @det.Id)" title="Historial de cambios"><i class="bi bi-clock-history"></i></button>
+                                                                                    <button type="button" class="btn btn-sm text-muted border-0" style="background: transparent; padding: 4px 6px; font-size: 13px;" onclick="event.stopPropagation(); abrirModalHistorial('DetalleAlmacenamiento', @det.Id)" title="Historial de cambios"><i class="bi bi-clock-history"></i></button>
                                                                                     <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@det.Id, '@det.ValorNeto.ToString(System.Globalization.CultureInfo.InvariantCulture)', '', 'DetalleAlmacenamiento')" title="Editar">
                                                                                         <i class="bi bi-pencil"></i>
                                                                                     </button>
@@ -2001,11 +2208,11 @@
 <td class="ps-4 fw-bold text-dark">@tarifa.Concepto</td>
 <td><span class="badge bg-light text-dark border" style="font-size:10px;">@AtilsonCargoSpa.Helpers.CourierHelper.Texto(tarifa.Clasificacion)</span></td>
 <td class="small fw-bold text-secondary">@AtilsonCargoSpa.Helpers.CourierHelper.TextoContrato(tarifa.Codigo)</td>
-<td class="text-end fw-bold text-danger font-monospace">@tarifa.Moneda $@tarifa.ValorNeto.ToString("N2")</td>
+<td class="text-end fw-bold text-danger font-monospace">@tarifa.Moneda $@tarifa.ValorNeto.MontoFmt("N2")</td>
                                                 <td class="text-center">@(tarifa.AplicaIva ? Html.Raw("<span class='badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25' style='font-size:9px;'>SÍ (+19%)</span>") : Html.Raw("<span class='badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25' style='font-size:9px;'>EXENTO</span>"))</td>
                                                 <td class="text-end pe-4">
                                                     <div class="d-flex justify-content-end gap-1">
-                                                            <i class="bi bi-info-circle info-mod-icon @(TieneModificacion(tarifa.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tarifa.UsuarioModificador, tarifa.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Courier', @tarifa.Id)"></i>
+                                                            <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tarifa.UsuarioModificador, tarifa.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Courier', @tarifa.Id)"></i>
                                                             <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@tarifa.Id, '@tarifa.ValorNeto', '', 'Courier')" title="Editar Tarifa"><i class="bi bi-pencil"></i></button>
                                                         <form method="post" asp-page-handler="EliminarTarifaDocumental" onsubmit="return confirm('¿Archivar concepto Courier?');"><input type="hidden" name="idTarifa" value="@tarifa.Id" /><button type="submit" class="btn btn-delete"><i class="bi bi-trash"></i></button></form>
                                                     </div>
@@ -2031,11 +2238,11 @@
 <td class="ps-4 fw-bold text-dark">@tarifa.Concepto</td>
 <td><span class="badge bg-light text-dark border" style="font-size:10px;">@AtilsonCargoSpa.Helpers.CourierHelper.Texto(tarifa.Clasificacion)</span></td>
 <td class="small fw-bold text-secondary">@AtilsonCargoSpa.Helpers.CourierHelper.TextoContrato(tarifa.Codigo)</td>
-<td class="text-end fw-bold text-danger font-monospace">@tarifa.Moneda $@tarifa.ValorNeto.ToString("N2")</td>
+<td class="text-end fw-bold text-danger font-monospace">@tarifa.Moneda $@tarifa.ValorNeto.MontoFmt("N2")</td>
                                                 <td class="text-center">@(tarifa.AplicaIva ? Html.Raw("<span class='badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25' style='font-size:9px;'>SÍ (+19%)</span>") : Html.Raw("<span class='badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25' style='font-size:9px;'>EXENTO</span>"))</td>
                                                 <td class="text-end pe-4">
                                                     <div class="d-flex justify-content-end gap-1">
-                                                            <i class="bi bi-info-circle info-mod-icon @(TieneModificacion(tarifa.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tarifa.UsuarioModificador, tarifa.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Courier', @tarifa.Id)"></i>
+                                                            <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tarifa.UsuarioModificador, tarifa.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Courier', @tarifa.Id)"></i>
                                                             <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@tarifa.Id, '@tarifa.ValorNeto', '', 'Courier')" title="Editar Tarifa"><i class="bi bi-pencil"></i></button>
                                                         <form method="post" asp-page-handler="EliminarTarifaDocumental" onsubmit="return confirm('¿Archivar concepto Courier?');"><input type="hidden" name="idTarifa" value="@tarifa.Id" /><button type="submit" class="btn btn-delete"><i class="bi bi-trash"></i></button></form>
                                                     </div>
@@ -2238,6 +2445,7 @@
                                                             <div class="faf-g"><label>Expiración</label><input asp-for="NuevaVentaMaritima.FechaFinVigencia" type="date" class="form-control-xs" required></div>
                                                             <div class="faf-g"><label>Días Libres Origen</label><input asp-for="NuevaVentaMaritima.DiasLibresOrigen" type="text" class="form-control-xs" placeholder="Ej: 7"></div>
                                                             <div class="faf-g"><label>Días Libres Destino</label><input asp-for="NuevaVentaMaritima.DiasLibresDestino" type="text" class="form-control-xs" placeholder="Ej: 5"></div>
+                                                            <div class="faf-g"><label>Tipo días destino</label><select asp-for="NuevaVentaMaritima.TipoDiasLibresDestino" class="form-select-xs" title="Los días libres en destino son de Demurrage, Detention o Combinado"><option value="">- Tipo -</option><option value="DEMURRAGE">Demurrage</option><option value="DETENTION">Detention</option><option value="COMBINADO">Combinado (Dem + Det)</option></select></div>
                                                             <div class="faf-g"><label>Valor B/L</label><input asp-for="NuevaVentaMaritima.ValorBL" type="number" step="0.01" class="form-control-xs" placeholder="Opcional"></div>
                                                             <div class="faf-g"><label>Handling</label><input asp-for="NuevaVentaMaritima.ProfitHandling" type="number" step="0.01" class="form-control-xs" placeholder="Opcional"></div>
                                                             <div class="faf-g" style="grid-column: span 2;"><label>Comentarios</label><input asp-for="NuevaVentaMaritima.Comentarios" class="form-control-xs text-uppercase" placeholder="Opcional"></div>
@@ -2254,8 +2462,8 @@
                                             <tr class="main-row" data-bs-toggle="collapse" data-bs-target="#m-ven-@tc.Id" style="cursor: pointer;">
                                                 <td class="ps-4 fw-bold" style="color: #0284c7;">@(tc.IdClienteNavigation?.RazonSocial ?? "N/A")</td>
                                                 <td><span class="text-uppercase">@tc.Pol <i class="bi bi-arrow-right text-muted mx-1"></i> @tc.Pod</span></td>
-                                                <td class="text-end fw-bold">@tc.Moneda $@tc.PrecioPactado.ToString(tc.Moneda == "CLP" ? "N0" : "N2")@if (tc.AplicaIva) {<span class="d-block fw-normal" style="font-size:9.5px; color:#64748b;">c/IVA @tc.Moneda $@Math.Round(tc.PrecioPactado * 1.19m, tc.Moneda == "CLP" ? 0 : 2).ToString(tc.Moneda == "CLP" ? "N0" : "N2")</span>}</td>
-                                                <td class="text-center">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")</td>
+                                                <td class="text-end fw-bold">@tc.Moneda $@tc.PrecioPactado.MontoFmt(tc.Moneda == "CLP" ? "N0" : "N2")@if (tc.AplicaIva) {<span class="d-block fw-normal" style="font-size:9.5px; color:#64748b;">c/IVA @tc.Moneda $@Math.Round(tc.PrecioPactado * 1.19m, tc.Moneda == "CLP" ? 0 : 2).MontoFmt(tc.Moneda == "CLP" ? "N0" : "N2")</span>}</td>
+                                                <td class="text-center">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")@if (Model.DiasParaVencer(tc.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tc.FechaFinVigencia)">@Model.EtiquetaVigencia(tc.FechaFinVigencia)</span> }</td>
                                                 <td class="text-center">@if (tc.AplicaIva) {<span class='badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25' style='font-size:9px;'>+IVA</span>} else {<span class='badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25' style='font-size:9px;'>EXENTO</span>}</td>
                                                 <td><span class="text-muted small">@(tc.Comentarios ?? "-")</span></td>
                                                 <td class="text-end pe-4"><i class="bi bi-chevron-down text-muted"></i></td>
@@ -2265,11 +2473,11 @@
                                                     <div class="p-3 bg-light border-bottom d-flex gap-4">
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Naviera</span><span class="fw-bold text-uppercase">@(tc.IdNavieraNavigation?.NombreNaviera ?? "-")</span></div>
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Contenedor</span><span class="fw-bold text-uppercase">@(tc.TipoContenedor ?? "-")</span></div>
-                                                        <div class="detail-block"><span class="form-label d-block text-muted">Días Libres (Ori / Des)</span><span class="fw-bold text-primary">@(tc.DiasLibresOrigen?.ToString() ?? "-") / @(tc.DiasLibresDestino?.ToString() ?? "-")</span></div>
+                                                        <div class="detail-block"><span class="form-label d-block text-muted">Días Libres (Ori / Des)</span><span class="fw-bold text-primary">@(tc.DiasLibresOrigen?.ToString() ?? "-") / @(tc.DiasLibresDestino.HasValue ? AtilsonCargoSpa.Helpers.DiasLibresHelper.Etiqueta(tc.DiasLibresDestino, tc.TipoDiasLibresDestino) : "-")</span></div>
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Valor B/L</span><span class="fw-bold">@(tc.ValorBL != null ? $"${tc.ValorBL}" : "-")</span></div>
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Handling</span><span class="fw-bold text-success">@(tc.ProfitHandling != null ? $"${tc.ProfitHandling}" : "-")</span></div>
                                                         <div class="ms-auto align-self-center d-flex gap-2">
-                                                            <i class="bi bi-info-circle info-mod-icon align-self-center @(TieneModificacion(tc.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Cliente', @tc.Id)"></i>
+                                                            <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Cliente', @tc.Id)"></i>
                                                             <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="abrirModalUniversal(@tc.Id, '@tc.PrecioPactado', '@tc.FechaFinVigencia.ToString("yyyy-MM-dd")', 'Cliente')"><i class="bi bi-pencil-square"></i> EDITAR</button>
                                                             <form method="post" asp-page-handler="EliminarTarifaCliente" onsubmit="return confirm('¿Archivar?');">
                                                                 <input type="hidden" name="idTarifa" value="@tc.Id" />
@@ -2329,6 +2537,7 @@
                                                             <div class="faf-g"><label>Expiración</label><input asp-for="NuevaVentaMaritima.FechaFinVigencia" type="date" class="form-control-xs" required></div>
                                                             <div class="faf-g"><label>Días Libres Origen</label><input asp-for="NuevaVentaMaritima.DiasLibresOrigen" type="text" class="form-control-xs" placeholder="Ej: 7"></div>
                                                             <div class="faf-g"><label>Días Libres Destino</label><input asp-for="NuevaVentaMaritima.DiasLibresDestino" type="text" class="form-control-xs" placeholder="Ej: 5"></div>
+                                                            <div class="faf-g"><label>Tipo días destino</label><select asp-for="NuevaVentaMaritima.TipoDiasLibresDestino" class="form-select-xs" title="Los días libres en destino son de Demurrage, Detention o Combinado"><option value="">- Tipo -</option><option value="DEMURRAGE">Demurrage</option><option value="DETENTION">Detention</option><option value="COMBINADO">Combinado (Dem + Det)</option></select></div>
                                                             <div class="faf-g"><label>Valor B/L</label><input asp-for="NuevaVentaMaritima.ValorBL" type="number" step="0.01" class="form-control-xs" placeholder="Opcional"></div>
                                                             <div class="faf-g"><label>Handling</label><input asp-for="NuevaVentaMaritima.ProfitHandling" type="number" step="0.01" class="form-control-xs" placeholder="Opcional"></div>
                                                             <div class="faf-g" style="grid-column: span 2;"><label>Comentarios</label><input asp-for="NuevaVentaMaritima.Comentarios" class="form-control-xs text-uppercase" placeholder="Opcional"></div>
@@ -2345,8 +2554,8 @@
                                             <tr class="main-row" data-bs-toggle="collapse" data-bs-target="#m-ven-@tc.Id" style="cursor: pointer;">
                                                 <td class="ps-4 fw-bold" style="color: #0284c7;">@(tc.IdClienteNavigation?.RazonSocial ?? "N/A")</td>
                                                 <td><span class="text-uppercase">@tc.Pol <i class="bi bi-arrow-right text-muted mx-1"></i> @tc.Pod</span>@if (string.IsNullOrWhiteSpace(tc.Clasificacion)) {<span class="badge-rf-ambos" title="Venta reefer sin clasificar: aplica a fresco y congelado">Fresco y congelado</span>}</td>
-                                                <td class="text-end fw-bold">@tc.Moneda $@tc.PrecioPactado.ToString(tc.Moneda == "CLP" ? "N0" : "N2")@if (tc.AplicaIva) {<span class="d-block fw-normal" style="font-size:9.5px; color:#64748b;">c/IVA @tc.Moneda $@Math.Round(tc.PrecioPactado * 1.19m, tc.Moneda == "CLP" ? 0 : 2).ToString(tc.Moneda == "CLP" ? "N0" : "N2")</span>}</td>
-                                                <td class="text-center">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")</td>
+                                                <td class="text-end fw-bold">@tc.Moneda $@tc.PrecioPactado.MontoFmt(tc.Moneda == "CLP" ? "N0" : "N2")@if (tc.AplicaIva) {<span class="d-block fw-normal" style="font-size:9.5px; color:#64748b;">c/IVA @tc.Moneda $@Math.Round(tc.PrecioPactado * 1.19m, tc.Moneda == "CLP" ? 0 : 2).MontoFmt(tc.Moneda == "CLP" ? "N0" : "N2")</span>}</td>
+                                                <td class="text-center">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")@if (Model.DiasParaVencer(tc.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tc.FechaFinVigencia)">@Model.EtiquetaVigencia(tc.FechaFinVigencia)</span> }</td>
                                                 <td class="text-center">@if (tc.AplicaIva) {<span class='badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25' style='font-size:9px;'>+IVA</span>} else {<span class='badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25' style='font-size:9px;'>EXENTO</span>}</td>
                                                 <td><span class="text-muted small">@(tc.Comentarios ?? "-")</span></td>
                                                 <td class="text-end pe-4"><i class="bi bi-chevron-down text-muted"></i></td>
@@ -2356,11 +2565,11 @@
                                                     <div class="p-3 bg-light border-bottom d-flex gap-4">
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Naviera</span><span class="fw-bold text-uppercase">@(tc.IdNavieraNavigation?.NombreNaviera ?? "-")</span></div>
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Contenedor</span><span class="fw-bold text-uppercase">@(tc.TipoContenedor ?? "-")</span></div>
-                                                        <div class="detail-block"><span class="form-label d-block text-muted">Días Libres (Ori / Des)</span><span class="fw-bold text-primary">@(tc.DiasLibresOrigen?.ToString() ?? "-") / @(tc.DiasLibresDestino?.ToString() ?? "-")</span></div>
+                                                        <div class="detail-block"><span class="form-label d-block text-muted">Días Libres (Ori / Des)</span><span class="fw-bold text-primary">@(tc.DiasLibresOrigen?.ToString() ?? "-") / @(tc.DiasLibresDestino.HasValue ? AtilsonCargoSpa.Helpers.DiasLibresHelper.Etiqueta(tc.DiasLibresDestino, tc.TipoDiasLibresDestino) : "-")</span></div>
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Valor B/L</span><span class="fw-bold">@(tc.ValorBL != null ? $"${tc.ValorBL}" : "-")</span></div>
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Handling</span><span class="fw-bold text-success">@(tc.ProfitHandling != null ? $"${tc.ProfitHandling}" : "-")</span></div>
                                                         <div class="ms-auto align-self-center d-flex gap-2">
-                                                            <i class="bi bi-info-circle info-mod-icon align-self-center @(TieneModificacion(tc.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Cliente', @tc.Id)"></i>
+                                                            <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Cliente', @tc.Id)"></i>
                                                             <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="abrirModalUniversal(@tc.Id, '@tc.PrecioPactado', '@tc.FechaFinVigencia.ToString("yyyy-MM-dd")', 'Cliente')"><i class="bi bi-pencil-square"></i> EDITAR</button>
                                                             <form method="post" asp-page-handler="EliminarTarifaCliente" onsubmit="return confirm('¿Archivar?');">
                                                                 <input type="hidden" name="idTarifa" value="@tc.Id" />
@@ -2420,6 +2629,7 @@
                                                             <div class="faf-g"><label>Expiración</label><input asp-for="NuevaVentaMaritima.FechaFinVigencia" type="date" class="form-control-xs" required></div>
                                                             <div class="faf-g"><label>Días Libres Origen</label><input asp-for="NuevaVentaMaritima.DiasLibresOrigen" type="text" class="form-control-xs" placeholder="Ej: 7"></div>
                                                             <div class="faf-g"><label>Días Libres Destino</label><input asp-for="NuevaVentaMaritima.DiasLibresDestino" type="text" class="form-control-xs" placeholder="Ej: 5"></div>
+                                                            <div class="faf-g"><label>Tipo días destino</label><select asp-for="NuevaVentaMaritima.TipoDiasLibresDestino" class="form-select-xs" title="Los días libres en destino son de Demurrage, Detention o Combinado"><option value="">- Tipo -</option><option value="DEMURRAGE">Demurrage</option><option value="DETENTION">Detention</option><option value="COMBINADO">Combinado (Dem + Det)</option></select></div>
                                                             <div class="faf-g"><label>Valor B/L</label><input asp-for="NuevaVentaMaritima.ValorBL" type="number" step="0.01" class="form-control-xs" placeholder="Opcional"></div>
                                                             <div class="faf-g"><label>Handling</label><input asp-for="NuevaVentaMaritima.ProfitHandling" type="number" step="0.01" class="form-control-xs" placeholder="Opcional"></div>
                                                             <div class="faf-g" style="grid-column: span 2;"><label>Comentarios</label><input asp-for="NuevaVentaMaritima.Comentarios" class="form-control-xs text-uppercase" placeholder="Opcional"></div>
@@ -2436,8 +2646,8 @@
                                             <tr class="main-row" data-bs-toggle="collapse" data-bs-target="#m-venf-@tc.Id" style="cursor: pointer;">
                                                 <td class="ps-4 fw-bold" style="color: #0284c7;">@(tc.IdClienteNavigation?.RazonSocial ?? "N/A")</td>
                                                 <td><span class="text-uppercase">@tc.Pol <i class="bi bi-arrow-right text-muted mx-1"></i> @tc.Pod</span>@if (string.IsNullOrWhiteSpace(tc.Clasificacion)) {<span class="badge-rf-ambos" title="Venta reefer sin clasificar: aplica a fresco y congelado">Fresco y congelado</span>}</td>
-                                                <td class="text-end fw-bold">@tc.Moneda $@tc.PrecioPactado.ToString(tc.Moneda == "CLP" ? "N0" : "N2")@if (tc.AplicaIva) {<span class="d-block fw-normal" style="font-size:9.5px; color:#64748b;">c/IVA @tc.Moneda $@Math.Round(tc.PrecioPactado * 1.19m, tc.Moneda == "CLP" ? 0 : 2).ToString(tc.Moneda == "CLP" ? "N0" : "N2")</span>}</td>
-                                                <td class="text-center">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")</td>
+                                                <td class="text-end fw-bold">@tc.Moneda $@tc.PrecioPactado.MontoFmt(tc.Moneda == "CLP" ? "N0" : "N2")@if (tc.AplicaIva) {<span class="d-block fw-normal" style="font-size:9.5px; color:#64748b;">c/IVA @tc.Moneda $@Math.Round(tc.PrecioPactado * 1.19m, tc.Moneda == "CLP" ? 0 : 2).MontoFmt(tc.Moneda == "CLP" ? "N0" : "N2")</span>}</td>
+                                                <td class="text-center">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")@if (Model.DiasParaVencer(tc.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tc.FechaFinVigencia)">@Model.EtiquetaVigencia(tc.FechaFinVigencia)</span> }</td>
                                                 <td class="text-center">@if (tc.AplicaIva) {<span class='badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25' style='font-size:9px;'>+IVA</span>} else {<span class='badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25' style='font-size:9px;'>EXENTO</span>}</td>
                                                 <td><span class="text-muted small">@(tc.Comentarios ?? "-")</span></td>
                                                 <td class="text-end pe-4"><i class="bi bi-chevron-down text-muted"></i></td>
@@ -2447,11 +2657,11 @@
                                                     <div class="p-3 bg-light border-bottom d-flex gap-4">
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Naviera</span><span class="fw-bold text-uppercase">@(tc.IdNavieraNavigation?.NombreNaviera ?? "-")</span></div>
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Contenedor</span><span class="fw-bold text-uppercase">@(tc.TipoContenedor ?? "-")</span></div>
-                                                        <div class="detail-block"><span class="form-label d-block text-muted">Días Libres (Ori / Des)</span><span class="fw-bold text-primary">@(tc.DiasLibresOrigen?.ToString() ?? "-") / @(tc.DiasLibresDestino?.ToString() ?? "-")</span></div>
+                                                        <div class="detail-block"><span class="form-label d-block text-muted">Días Libres (Ori / Des)</span><span class="fw-bold text-primary">@(tc.DiasLibresOrigen?.ToString() ?? "-") / @(tc.DiasLibresDestino.HasValue ? AtilsonCargoSpa.Helpers.DiasLibresHelper.Etiqueta(tc.DiasLibresDestino, tc.TipoDiasLibresDestino) : "-")</span></div>
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Valor B/L</span><span class="fw-bold">@(tc.ValorBL != null ? $"${tc.ValorBL}" : "-")</span></div>
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Handling</span><span class="fw-bold text-success">@(tc.ProfitHandling != null ? $"${tc.ProfitHandling}" : "-")</span></div>
                                                         <div class="ms-auto align-self-center d-flex gap-2">
-                                                            <i class="bi bi-info-circle info-mod-icon align-self-center @(TieneModificacion(tc.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Cliente', @tc.Id)"></i>
+                                                            <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Cliente', @tc.Id)"></i>
                                                             <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="abrirModalUniversal(@tc.Id, '@tc.PrecioPactado', '@tc.FechaFinVigencia.ToString("yyyy-MM-dd")', 'Cliente')"><i class="bi bi-pencil-square"></i> EDITAR</button>
                                                             <form method="post" asp-page-handler="EliminarTarifaCliente" onsubmit="return confirm('¿Archivar?');">
                                                                 <input type="hidden" name="idTarifa" value="@tc.Id" />
@@ -2553,7 +2763,7 @@
                                                 <td class="ps-4 fw-bold" style="color: #0284c7;">@(tc.IdClienteNavigation?.RazonSocial ?? "N/A")</td>
                                                 <td><span class="text-uppercase">@AbrevUbic(tc.Pol) <i class="bi bi-arrow-right text-muted mx-1"></i> @tc.ZonaPlanta <i class="bi bi-arrow-right text-muted mx-1"></i> @AbrevUbic(tc.Pod)</span></td>
                                                 <td class="text-end fw-bold">@tc.Moneda $@tc.PrecioPactado.ToString("N0")</td>
-                                                <td class="text-center">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")</td>
+                                                <td class="text-center">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")@if (Model.DiasParaVencer(tc.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tc.FechaFinVigencia)">@Model.EtiquetaVigencia(tc.FechaFinVigencia)</span> }</td>
                                                 <td class="text-center">@(tc.AplicaIva ? Html.Raw("<span class='badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25' style='font-size:9px;'>+IVA</span>") : Html.Raw("<span class='badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25' style='font-size:9px;'>EXENTO</span>"))</td>
                                                 <td><span class="text-muted small">@(tc.Comentarios ?? "-")</span></td>
                                                 <td class="text-end pe-4"><i class="bi bi-chevron-down text-muted"></i></td>
@@ -2563,7 +2773,7 @@
                                                     <div class="p-3 bg-light border-bottom d-flex gap-4">
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Equipo Asignado</span><span class="fw-bold text-uppercase">@(tc.TipoContenedor ?? "TODOS")</span></div>
                                                         <div class="ms-auto align-self-center d-flex gap-2">
-                                                            <i class="bi bi-info-circle info-mod-icon align-self-center @(TieneModificacion(tc.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Cliente', @tc.Id)"></i>
+                                                            <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Cliente', @tc.Id)"></i>
                                                             <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="abrirModalUniversal(@tc.Id, '@tc.PrecioPactado', '@tc.FechaFinVigencia.ToString("yyyy-MM-dd")', 'Cliente')"><i class="bi bi-pencil-square"></i> EDITAR</button>
                                                             <form method="post" asp-page-handler="EliminarTarifaCliente" onsubmit="return confirm('¿Archivar?');">
                                                                 <input type="hidden" name="idTarifa" value="@tc.Id" />
@@ -2628,7 +2838,7 @@
                                                 <td class="ps-4 fw-bold" style="color: #0284c7;">@(tc.IdClienteNavigation?.RazonSocial ?? "N/A")</td>
                                                 <td><span class="text-uppercase">@AbrevUbic(tc.Pol) <i class="bi bi-arrow-right text-muted mx-1"></i> @tc.ZonaPlanta <i class="bi bi-arrow-right text-muted mx-1"></i> @AbrevUbic(tc.Pod)</span></td>
                                                 <td class="text-end fw-bold">@tc.Moneda $@tc.PrecioPactado.ToString("N0")</td>
-                                                <td class="text-center">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")</td>
+                                                <td class="text-center">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")@if (Model.DiasParaVencer(tc.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tc.FechaFinVigencia)">@Model.EtiquetaVigencia(tc.FechaFinVigencia)</span> }</td>
                                                 <td class="text-center">@(tc.AplicaIva ? Html.Raw("<span class='badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25' style='font-size:9px;'>+IVA</span>") : Html.Raw("<span class='badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25' style='font-size:9px;'>EXENTO</span>"))</td>
                                                 <td><span class="text-muted small">@(tc.Comentarios ?? "-")</span></td>
                                                 <td class="text-end pe-4"><i class="bi bi-chevron-down text-muted"></i></td>
@@ -2638,7 +2848,7 @@
                                                     <div class="p-3 bg-light border-bottom d-flex gap-4">
                                                         <div class="detail-block"><span class="form-label d-block text-muted">Equipo Asignado</span><span class="fw-bold text-uppercase">@(tc.TipoContenedor ?? "TODOS")</span></div>
                                                         <div class="ms-auto align-self-center d-flex gap-2">
-                                                            <i class="bi bi-info-circle info-mod-icon align-self-center @(TieneModificacion(tc.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Cliente', @tc.Id)"></i>
+                                                            <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Cliente', @tc.Id)"></i>
                                                             <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="abrirModalUniversal(@tc.Id, '@tc.PrecioPactado', '@tc.FechaFinVigencia.ToString("yyyy-MM-dd")', 'Cliente')"><i class="bi bi-pencil-square"></i> EDITAR</button>
                                                             <form method="post" asp-page-handler="EliminarTarifaCliente" onsubmit="return confirm('¿Archivar?');">
                                                                 <input type="hidden" name="idTarifa" value="@tc.Id" />
@@ -2697,8 +2907,8 @@
                                 <div class="faf-g"><label>Cliente   </label><select asp-for="NuevaVentaMaritima.IdCliente" asp-items="Model.ListaClientes" class="form-select-xs" required><option value="">- CLIENTE -</option></select></div>
                                 <div class="faf-g"><label class="text-success">Servicio</label><select asp-for="NuevaVentaMaritima.Clasificacion" class="form-select-xs fw-bold border-success" required><option value="">- SAG o Sernapesca -</option><option value="SAG">SAG (Agrícola)</option><option value="SERNAPESCA">SERNAPESCA</option></select></div>
                                 <div class="faf-g"><label>Moneda</label><select asp-for="NuevaVentaMaritima.Moneda" class="form-select-xs" data-doc-moneda="1"><option>CLP</option><option>USD</option><option>UF</option></select></div>
-                                <div class="faf-g"><label>Honorarios <span class="text-danger fw-bold">+ IVA</span></label><input name="VentaDocHonorarios" type="number" step="0.01" min="0" class="form-control-xs fw-bold" placeholder="Neto (opcional)" data-doc-honorarios="1"><span class="faf-doc-hint" data-doc-honorarios-iva="1">por contenedor</span></div>
-                                <div class="faf-g"><label>DUS <span class="text-muted fw-bold">sin IVA</span></label><input name="VentaDocDus" type="number" step="0.01" min="0" class="form-control-xs fw-bold" placeholder="Monto (opcional)"><span class="faf-doc-hint">exento · por contenedor</span></div>
+                                <div class="faf-g"><label>Servicio de embarque <span class="text-danger fw-bold">+ IVA</span></label><input name="VentaDocHonorarios" type="number" step="0.01" min="0" class="form-control-xs fw-bold" placeholder="Neto (opcional)" data-doc-honorarios="1"><span class="faf-doc-hint" data-doc-honorarios-iva="1">por contenedor</span></div>
+                                <div class="faf-g"><label>Honorarios agente de aduana <span class="text-muted fw-bold">sin IVA</span></label><input name="VentaDocDus" type="number" step="0.01" min="0" class="form-control-xs fw-bold" placeholder="Monto (opcional)"><span class="faf-doc-hint">exento · por contenedor</span></div>
                                 <div class="faf-g"><label>Expiración</label><input asp-for="NuevaVentaMaritima.FechaFinVigencia" type="date" class="form-control-xs" required></div>
                                 <div class="faf-actions">
                                     <button type="submit" class="btn btn-sm btn-primary fw-bold"><i class="bi bi-check2 me-1"></i> AGREGAR VENTA</button>
@@ -2771,10 +2981,10 @@
                                                                                 <span class="d-block fw-normal" style="font-size:9.5px; color:@(tc.AplicaIva ? "#dc2626" : "#64748b");">@(tc.AplicaIva ? "+ IVA" : "exento")</span>
                                                                             }
                                                                         </td>
-                                                                        <td class="text-center font-monospace text-muted" style="font-size: 11px;">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")</td>
+                                                                        <td class="text-center font-monospace text-muted" style="font-size: 11px;">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")@if (Model.DiasParaVencer(tc.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tc.FechaFinVigencia)">@Model.EtiquetaVigencia(tc.FechaFinVigencia)</span> }</td>
                                                                         <td class="text-end">
                                                                             <div class="d-flex justify-content-end gap-1">
-                                                                                <i class="bi bi-info-circle info-mod-icon align-self-center @(TieneModificacion(tc.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Cliente', @tc.Id)"></i>
+                                                                                <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Cliente', @tc.Id)"></i>
                                                                                 <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@tc.Id, '@tc.PrecioPactado', '@tc.FechaFinVigencia.ToString("yyyy-MM-dd")', 'Cliente', '', @(tc.EsServicioGratuito ? "true" : "false"))" title="Editar Tarifa">
                                                                                     <i class="bi bi-pencil"></i>
                                                                                 </button>
@@ -2857,10 +3067,10 @@
                                                                                 <span class="d-block fw-normal" style="font-size:9.5px; color:@(tc.AplicaIva ? "#dc2626" : "#64748b");">@(tc.AplicaIva ? "+ IVA" : "exento")</span>
                                                                             }
                                                                         </td>
-                                                                        <td class="text-center font-monospace text-muted" style="font-size: 11px;">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")</td>
+                                                                        <td class="text-center font-monospace text-muted" style="font-size: 11px;">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")@if (Model.DiasParaVencer(tc.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tc.FechaFinVigencia)">@Model.EtiquetaVigencia(tc.FechaFinVigencia)</span> }</td>
                                                                         <td class="text-end">
                                                                             <div class="d-flex justify-content-end gap-1">
-                                                                                <i class="bi bi-info-circle info-mod-icon align-self-center @(TieneModificacion(tc.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Cliente', @tc.Id)"></i>
+                                                                                <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Cliente', @tc.Id)"></i>
                                                                                 <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@tc.Id, '@tc.PrecioPactado', '@tc.FechaFinVigencia.ToString("yyyy-MM-dd")', 'Cliente', '', @(tc.EsServicioGratuito ? "true" : "false"))" title="Editar Tarifa">
                                                                                     <i class="bi bi-pencil"></i>
                                                                                 </button>
@@ -3176,10 +3386,10 @@
                                             }
                                         </td>
                                         <td class="text-end font-monospace text-muted text-nowrap">@MonedaFmt(tc.Moneda, totalIvaV)</td>
-                                        <td class="text-center font-monospace text-muted">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")</td>
+                                        <td class="text-center font-monospace text-muted">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")@if (Model.DiasParaVencer(tc.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tc.FechaFinVigencia)">@Model.EtiquetaVigencia(tc.FechaFinVigencia)</span> }</td>
                                         <td class="text-end pe-4">
                                             <div class="d-flex justify-content-end gap-1">
-                                                <button type="button" class="btn btn-sm border-0 text-secondary" style="background: transparent; padding: 4px 6px; font-size: 13px;" title="Historial de cambios" onclick="abrirModalHistorial('Cliente', @tc.Id)"><i class="bi bi-clock-history"></i></button>
+                                                <button type="button" class="btn btn-sm border-0 text-secondary" style="background: transparent; padding: 4px 6px; font-size: 13px;" title="Historial de cambios" onclick="event.stopPropagation(); abrirModalHistorial('Cliente', @tc.Id)"><i class="bi bi-clock-history"></i></button>
                                                 <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@tc.Id, '@tc.PrecioPactado.ToString(System.Globalization.CultureInfo.InvariantCulture)', '@tc.FechaFinVigencia.ToString("yyyy-MM-dd")', 'Cliente')" title="Editar Tarifa">
                                                     <i class="bi bi-pencil"></i>
                                                 </button>
@@ -3240,10 +3450,10 @@
                                         <td class="ps-4 fw-bold" style="color: #0284c7;">@(tc.IdClienteNavigation?.RazonSocial ?? "N/A")</td>
                                         <td class="text-uppercase fw-bold text-dark">@tc.Concepto</td>
                                         <td class="text-end fw-bold font-monospace text-success">@tc.Moneda $@tc.PrecioPactado.ToString("N0")</td>
-                                        <td class="text-center font-monospace text-muted">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")</td>
+                                        <td class="text-center font-monospace text-muted">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")@if (Model.DiasParaVencer(tc.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tc.FechaFinVigencia)">@Model.EtiquetaVigencia(tc.FechaFinVigencia)</span> }</td>
                                         <td class="text-end pe-4">
                                             <div class="d-flex justify-content-end gap-1">
-                                                <i class="bi bi-info-circle info-mod-icon align-self-center @(TieneModificacion(tc.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Cliente', @tc.Id)"></i>
+                                                <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Cliente', @tc.Id)"></i>
                                                 <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@tc.Id, '@tc.PrecioPactado', '@tc.FechaFinVigencia.ToString("yyyy-MM-dd")', 'Cliente')" title="Editar Tarifa">
                                                     <i class="bi bi-pencil"></i>
                                                 </button>
@@ -3334,11 +3544,11 @@
                                                 <td><span class="badge bg-light text-dark border" style="font-size:10px;">@AtilsonCargoSpa.Helpers.CourierHelper.Texto(tc.Clasificacion)</span></td>
                                                 <td class="small fw-bold text-secondary">@AtilsonCargoSpa.Helpers.CourierHelper.TextoContrato(tc.ZonaPlanta)</td>
                                                 <td class="text-end fw-bold font-monospace">@tc.Moneda $@tc.PrecioPactado.ToString("N0")</td>
-                                                <td class="text-center font-monospace text-muted">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")</td>
+                                                <td class="text-center font-monospace text-muted">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")@if (Model.DiasParaVencer(tc.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tc.FechaFinVigencia)">@Model.EtiquetaVigencia(tc.FechaFinVigencia)</span> }</td>
                                                 <td><span class="text-muted small">@(tc.Comentarios ?? "-")</span></td>
                                                 <td class="text-end pe-4">
                                                     <div class="d-flex justify-content-end gap-1">
-                                                        <i class="bi bi-info-circle info-mod-icon @(TieneModificacion(tc.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Cliente', @tc.Id)"></i>
+                                                        <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Cliente', @tc.Id)"></i>
                                                         <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@tc.Id, '@tc.PrecioPactado', '@tc.FechaFinVigencia.ToString("yyyy-MM-dd")', 'Cliente')" title="Editar Tarifa"><i class="bi bi-pencil"></i></button>
                                                         <form method="post" asp-page-handler="EliminarTarifaCliente" onsubmit="return confirm('¿Archivar Venta Courier?');"><input type="hidden" name="idTarifa" value="@tc.Id" /><button type="submit" class="btn btn-delete"><i class="bi bi-trash"></i></button></form>
                                                     </div>
@@ -3366,11 +3576,11 @@
                                                 <td><span class="badge bg-light text-dark border" style="font-size:10px;">@AtilsonCargoSpa.Helpers.CourierHelper.Texto(tc.Clasificacion)</span></td>
                                                 <td class="small fw-bold text-secondary">@AtilsonCargoSpa.Helpers.CourierHelper.TextoContrato(tc.ZonaPlanta)</td>
                                                 <td class="text-end fw-bold font-monospace">@tc.Moneda $@tc.PrecioPactado.ToString("N0")</td>
-                                                <td class="text-center font-monospace text-muted">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")</td>
+                                                <td class="text-center font-monospace text-muted">@tc.FechaFinVigencia.ToString("dd/MM/yyyy")@if (Model.DiasParaVencer(tc.FechaFinVigencia) <= 30) { <span class="tarifa-vigencia-estado @Model.ClaseVigencia(tc.FechaFinVigencia)">@Model.EtiquetaVigencia(tc.FechaFinVigencia)</span> }</td>
                                                 <td><span class="text-muted small">@(tc.Comentarios ?? "-")</span></td>
                                                 <td class="text-end pe-4">
                                                     <div class="d-flex justify-content-end gap-1">
-                                                        <i class="bi bi-info-circle info-mod-icon @(TieneModificacion(tc.FechaModificacion) ? "" : "d-none")" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="abrirModalHistorial('Cliente', @tc.Id)"></i>
+                                                        <i class="bi bi-info-circle info-mod-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-trigger="hover focus" title="@InfoModTitulo(tc.UsuarioModificador, tc.FechaModificacion)" style="cursor:pointer;" onclick="event.stopPropagation(); abrirModalHistorial('Cliente', @tc.Id)"></i>
                                                         <button type="button" class="btn btn-sm text-primary border-0" style="background: transparent; padding: 4px 8px; font-size: 13px;" onclick="abrirModalUniversal(@tc.Id, '@tc.PrecioPactado', '@tc.FechaFinVigencia.ToString("yyyy-MM-dd")', 'Cliente')" title="Editar Tarifa"><i class="bi bi-pencil"></i></button>
                                                         <form method="post" asp-page-handler="EliminarTarifaCliente" onsubmit="return confirm('¿Archivar Venta Courier?');"><input type="hidden" name="idTarifa" value="@tc.Id" /><button type="submit" class="btn btn-delete"><i class="bi bi-trash"></i></button></form>
                                                     </div>

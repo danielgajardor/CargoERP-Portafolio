@@ -124,10 +124,10 @@
                 @if (proximo != null)
                 {
                     int dias = (int)Math.Ceiling((proximo.Eta!.Value - ahora).TotalDays);
-                    int pctProx = ProgresoViaje(proximo.Etd, proximo.Eta, ahora);
+                    int pctProx = AtilsonCargoSpa.Helpers.AvanceOperacionHelper.Viaje(proximo.Op, false, ahora);
                     <div class="pc-glass-head">
                         <span class="pc-eyebrow">Próximo arribo</span>
-                        <span class="pc-glass-bkg mono">@(proximo.Op.NumeroBooking ?? "S/N")</span>
+                        <span class="pc-glass-bkg mono">@((proximo.Op.NumeroBooking ?? "S/N").ToUpperInvariant())</span>
                     </div>
                     <div class="pc-countdown">
                         @if (dias <= 0)
@@ -240,11 +240,11 @@
                 {
                     if (BlPorAprobar(op))
                     {
-                        <a href="/PortalCliente/AprobarBL/@op.Id" class="pc-alert-chip"><i class="bi bi-file-earmark-text"></i> <span class="mono">@(op.NumeroBooking ?? "S/N")</span> · Revisar B/L</a>
+                        <a href="/PortalCliente/AprobarBL/@op.Id" class="pc-alert-chip"><i class="bi bi-file-earmark-text"></i> <span class="mono">@((op.NumeroBooking ?? "S/N").ToUpperInvariant())</span> · Revisar B/L</a>
                     }
                     else
                     {
-                        <a href="/PortalCliente/Operaciones?abrir=@op.Id" class="pc-alert-chip"><i class="bi bi-clipboard2-pulse"></i> <span class="mono">@(op.NumeroBooking ?? "S/N")</span> · Ver detalle</a>
+                        <a href="/PortalCliente/Operaciones?abrir=@op.Id" class="pc-alert-chip"><i class="bi bi-clipboard2-pulse"></i> <span class="mono">@((op.NumeroBooking ?? "S/N").ToUpperInvariant())</span> · Ver detalle</a>
                     }
                 }
             </div>
@@ -275,8 +275,8 @@
                     <a class="pc-novedad @(n.FechaLeida == null ? "is-nueva" : "")" href="/PortalCliente/Notificaciones?handler=Abrir&id=@n.Id">
                         <span class="av-ico" style="--c:@tn.Color"><i class="bi @tn.Icono"></i></span>
                         <span class="pc-novedad-txt">
-                            <b>@n.Titulo</b>
-                            @if (!string.IsNullOrWhiteSpace(n.Mensaje)) { <span>@n.Mensaje</span> }
+                            <b>@AtilsonCargoSpa.Services.NotificacionesClienteService.BookingEnMayuscula(n.Titulo)</b>
+                            @if (!string.IsNullOrWhiteSpace(n.Mensaje)) { <span>@AtilsonCargoSpa.Services.NotificacionesClienteService.BookingEnMayuscula(n.Mensaje)</span> }
                         </span>
                         <span class="pc-novedad-hace">@AtilsonCargoSpa.Services.NotificacionesClienteService.Hace(n.Fecha, ahora)</span>
                     </a>
@@ -311,10 +311,10 @@
                 @foreach (var x in enCurso)
                 {
                     var op = x.Op;
-                    int pctR = ProgresoViaje(x.Etd, x.Eta, ahora);
+                    int pctR = AtilsonCargoSpa.Helpers.AvanceOperacionHelper.Viaje(op, false, ahora);
                     bool accionR = tokens[op.Id].Contains("accion");
                     <a class="pc-resumen-row" href="/PortalCliente/Operaciones?abrir=@op.Id">
-                        <span class="pc-resumen-bkg mono">@(op.NumeroBooking ?? "Sin booking")</span>
+                        <span class="pc-resumen-bkg mono">@(string.IsNullOrWhiteSpace(op.NumeroBooking) ? "Sin booking" : op.NumeroBooking.ToUpperInvariant())</span>
                         <span class="pc-resumen-ruta">
                             <span class="t">@(op.IdPuertoOrigenNavigation?.NombrePuerto ?? "Por definir")</span>
                             <i class="bi bi-arrow-right"></i>
@@ -469,7 +469,7 @@
                         <div class="pc-field">
                             <label for="pcSopRef">Booking o referencia</label>
                             <input type="text" id="pcSopRef" name="Referencia" class="pc-input mono" maxlength="60" list="pcSopBookings" placeholder="Ej: @(ops.FirstOrDefault()?.NumeroBooking ?? "BK123456")" autocomplete="off">
-                            <datalist id="pcSopBookings">@foreach (var o in ops.Take(40)) { <option value="@o.NumeroBooking"></option> }</datalist>
+                            <datalist id="pcSopBookings">@foreach (var o in ops.Take(40)) { <option value="@(o.NumeroBooking?.ToUpperInvariant())"></option> }</datalist>
                         </div>
                     </div>
                     <div class="col-md-6">

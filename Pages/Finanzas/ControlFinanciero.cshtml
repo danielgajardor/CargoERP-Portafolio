@@ -52,7 +52,9 @@
                 Egresos = g.Where(x => x.Tx.TipoMovimiento == "EGRESO").GroupBy(x => MonedaResumen(x.Tx.Moneda)).ToDictionary(m => m.Key, m => m.Sum(x => x.Tx.MontoNeto))
             })
             .OrderBy(f => Array.IndexOf(OrdenGruposResumen, f.Grupo) >= 0 ? Array.IndexOf(OrdenGruposResumen, f.Grupo) : 99)
+            // 18-nov: el flete arriba; sobreestadías y extracostos abajo.
             .ThenBy(f => f.EsExtracosto ? 1 : 0)
+            .ThenBy(f => AtilsonCargoSpa.Pages.Finanzas.ControlFinancieroModel.OrdenConcepto(f.Grupo, f.Concepto))
             .ThenBy(f => f.Concepto)
             .ToList();
     }
@@ -92,7 +94,7 @@
         // conservan su referencia original mediante MontoOriginalUsd.
         if (m == "USD") return Microsoft.AspNetCore.Html.HtmlString.Empty;
         return m == "UF" && Model.UfHoy > 0 && monto != 0
-            ? new Microsoft.AspNetCore.Html.HtmlString($"<span class=\"cf-equiv\" title=\"Equivalente referencial en CLP: UF $ {Model.UfHoy:N2}\">≈ $ {AClp(moneda, monto):N0}</span>")
+            ? new Microsoft.AspNetCore.Html.HtmlString($"<span class=\"cf-equiv\" title=\"Equivalente referencial en CLP: UF $ {AtilsonCargoSpa.FormatoMonto.N2(Model.UfHoy)}\">≈ $ {AClp(moneda, monto):N0}</span>")
             : Microsoft.AspNetCore.Html.HtmlString.Empty;
     }
 
@@ -157,6 +159,8 @@
     // fila resumen "x N" con el detalle real desplegable — nunca se pierde la
     // fila individual (checkbox AGA, N° doc, comprobante siguen por contenedor).
     static readonly string[] PrefijosAgrupables = {
+        "Servicio de Embarque",
+        "Honorarios Agente de Aduana",
         "Honorarios Agencia de Aduanas",
         "Legalización / Emisión DUS",
         "Certificado de Origen",
@@ -248,6 +252,16 @@
 
         if (g.Contains("DOCUMENTAL") || g.Contains("ADUANA"))
         {
+            // 18-nov: «Honorarios Agente de Aduana» lo factura el agente de aduana de la agencia
+            // (Maestros › Agencias › Agente de aduana); sin agente cargado, la agencia.
+            if (AtilsonCargoSpa.Helpers.ConceptosAgencia.EsHonorariosAgente(tx.Concepto))
+            {
+                var docsAg = op.OperacionesDocumentales ?? new List<OperacionesDocumentale>();
+                var docAg = docsAg.FirstOrDefault(d => d.IdUnidadTecnica == idU) ?? docsAg.FirstOrDefault(d => d.IdUnidadTecnica == null) ?? docsAg.FirstOrDefault();
+                string? agente = docAg?.IdAgenciaAduanaNavigation?.AgenteAduana
+                    ?? (docAg?.IdAgenciaAduana is int idAgDoc && Model.AgentesAduana.TryGetValue(idAgDoc, out var agDic) ? agDic : null);
+                if (!string.IsNullOrWhiteSpace(agente)) return agente!;
+            }
             string? Agencia(OperacionesDocumentale? d) =>
                 d == null ? null
                 : d.IdAgenciaAduanaNavigation?.NombreAgencia
@@ -295,7 +309,7 @@
     static string FmtMonto(string? moneda, decimal monto)
     {
         string m = string.IsNullOrWhiteSpace(moneda) ? "CLP" : moneda.Trim().ToUpperInvariant();
-        return (m == "CLP" || m == "$") ? $"$ {monto:N0}" : $"{m} {monto:N2}";
+        return (m == "CLP" || m == "$") ? $"$ {monto:N0}" : $"{m} {AtilsonCargoSpa.FormatoMonto.N2(monto)}";
     }
 
     // IVA en Ingresos (oct-2026): todo va + IVA salvo ISPS, Courier y el DUS (sin IVA);
@@ -308,7 +322,7 @@
     return AtilsonCargoSpa.Pages.Finanzas.ControlFinancieroModel.EsIngresoMaritimoExento(t.Concepto, t.IvaExento);
         if (t.IvaExento.HasValue) return t.IvaExento.Value;
         string c = (t.Concepto ?? "").ToUpper();
-        return c.Contains("SEGURIDAD") || c.Contains("ISPS") || c.Contains("COURIER") || c.StartsWith("LEGALIZACIÓN / EMISIÓN DUS");
+        return c.Contains("SEGURIDAD") || c.Contains("ISPS") || c.Contains("COURIER") || AtilsonCargoSpa.Helpers.ConceptosAgencia.EsHonorariosAgente(t.Concepto);
     }
 
     // Resultado de la verificación AGA para una fila agrupada. Es una CLASE
@@ -381,7 +395,7 @@
 
     // Un Ingreso/Egreso en $0 (sin calibrar a mano) es un ajuste REAL pendiente
     // solo si el concepto no está cubierto por la tarifa plana paquetizada del
-    // cliente (ej. Marfrio) — si está cubierto, el $0 es intencional.
+    // cliente (ej. Promar) — si está cubierto, el $0 es intencional.
     // Rebate Collect (naviera → Atilson y Atilson → cliente): devolución de flete, sin IVA.
     static bool EsRebateMaritimo(TransaccionesFinanciera t) => (t.Concepto ?? "").StartsWith("Rebate Marítimo", StringComparison.OrdinalIgnoreCase);
 
@@ -392,6 +406,24 @@
     // Condición de pago y Commodity del booking, en columnas propias (oct-2026).
     // ---- Traspaso Ops -> Finanzas (oct-2026) ----
     static string Enc(string? s) => System.Net.WebUtility.HtmlEncode(s ?? "");
+
+    string DocsBaseRecibidos(Operacione op)
+    {
+        var nombres = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["base-instructivo"] = "Instructivo", ["base-capturaAga"] = "Captura AGA",
+            ["base-booking"] = "Booking", ["base-guia"] = "Guía",
+            ["base-factura"] = "Factura exportación", ["base-packing"] = "Packing list",
+            ["base-extra"] = "Cert. adicional", ["base-libreven"] = "Libre venta",
+            ["base-fullset"] = "Full Set", ["base-dhl"] = "DHL"
+        };
+        var claves = (op.OperacionesDocumentales ?? new List<OperacionesDocumentale>())
+            .SelectMany(x => (x.CertsBloqueados ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(nombres.ContainsKey)
+            .Select(k => nombres[k]).OrderBy(x => x).ToList();
+        return string.Join(" · ", claves);
+    }
 
     string ClaseTraspaso(Operacione op) =>
         AtilsonCargoSpa.Services.TraspasoFinanzas.EsNuevaParaFinanzas(op) ? "row-traspaso-nuevo"
@@ -530,6 +562,104 @@
         return new Microsoft.AspNetCore.Html.HtmlString($"<span class=\"cf-chip cf-chip--commodity\" title=\"{System.Net.WebUtility.HtmlEncode(c)}\">{System.Net.WebUtility.HtmlEncode(c)}</span>");
     }
 
+    // ---- «ASUME ATILSON (T/A)» (16-nov) ----
+    // «Pagado por» y «Responsable» se eligen en Operaciones y solo indican quién paga y quién
+    // responde (se ven en las columnas). Con Responsable = Atilson la fila sale en rojo «ASUME
+    // ATILSON (T/A)» para que Gerencia y Contabilidad lo vean de inmediato. En recargos y
+    // extracostos el cobro al cliente parte igual al costo y se cambia en Comercial › Acuerdos por
+    // Booking (17-nov: ya no en Ingresos), por ejemplo a $0 si Atilson lo absorbe; la pérdida
+    // operativa es lo que no se cobra.
+    // No cuentan el Gate Out incluido en el flete (es el acuerdo comercial, no una pérdida), los
+    // conceptos extraordinarios (su responsable no lo elige el operador) ni el rebate de la naviera.
+    bool EsAsumeAtilson(Operacione op, TransaccionesFinanciera t)
+    {
+        if (!string.Equals((t.Responsable ?? "").Trim(), "ATILSON", StringComparison.OrdinalIgnoreCase)) return false;
+        if (AtilsonCargoSpa.Helpers.ConceptoExtraordinarioHelper.Es(t)) return false;
+        if (t.TipoMovimiento == "INGRESO" && string.Equals(t.ResponsablePago, "NAVIERA", StringComparison.OrdinalIgnoreCase)) return false;
+        bool esGate = t.GrupoCobro == "Depósito" || t.GrupoCobro == "Deposito";
+        if (esGate && (t.Concepto ?? "").ToUpperInvariant().Contains("GATE OUT")
+            && (op.GestionaGate ?? "").Contains("incluido", StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
+    // Conceptos que asume Atilson en el booking, por moneda: costo, lo que se le cobra al cliente
+    // por esos mismos conceptos y cuántos son. Pérdida = costo − cobro (si es positiva).
+    List<(string Moneda, decimal Costo, decimal Cobro, int Conceptos)> ResumenAsumeAtilson(Operacione op)
+    {
+        var txs = (op.TransaccionesFinancieras ?? new List<TransaccionesFinanciera>()).Where(t => Model.ServicioVisible(GrupoResumen(t))).ToList();
+        var egr = txs.Where(t => t.TipoMovimiento == "EGRESO" && EsAsumeAtilson(op, t)).ToList();
+        var conceptos = egr.Select(t => t.Concepto ?? "").ToHashSet();
+        var ing = txs.Where(t => t.TipoMovimiento == "INGRESO" && conceptos.Contains(t.Concepto ?? "")).ToList();
+        var monedas = egr.Select(t => MonedaResumen(t.Moneda)).Concat(ing.Select(t => MonedaResumen(t.Moneda)))
+            .Distinct().OrderBy(m => m == "CLP" ? 0 : 1).ToList();
+        var lista = new List<(string Moneda, decimal Costo, decimal Cobro, int Conceptos)>();
+        foreach (var m in monedas)
+        {
+            decimal costo = egr.Where(t => MonedaResumen(t.Moneda) == m).Sum(t => t.MontoNeto);
+            decimal cobro = ing.Where(t => MonedaResumen(t.Moneda) == m).Sum(t => ValorIngresoCf(t));
+            lista.Add((m, costo, cobro, egr.Count(t => MonedaResumen(t.Moneda) == m)));
+        }
+        return lista;
+    }
+
+    string MontosTa(IEnumerable<(string Moneda, decimal Valor)> l)
+    {
+        var partes = l.Where(x => x.Valor != 0m).Select(x => MontoResumen(x.Valor, x.Moneda)).ToList();
+        return partes.Count == 0 ? "$ 0" : string.Join(" · ", partes);
+    }
+
+    // Nota: en este bloque el HTML se arma concatenando (sin comillas anidadas dentro de $"{...}"),
+    // porque el analizador de Razor no las lee bien y descuadra las llaves de la página.
+    static string HtmlCf(string? x) => System.Net.WebUtility.HtmlEncode(x ?? "");
+
+    Microsoft.AspNetCore.Html.IHtmlContent ChipPerdidaOperativa(Operacione op)
+    {
+        var r = ResumenAsumeAtilson(op);
+        if (r.Count == 0) return Microsoft.AspNetCore.Html.HtmlString.Empty;
+        string costo = MontosTa(r.Select(x => (x.Moneda, x.Costo)));
+        string perdida = MontosTa(r.Select(x => (x.Moneda, Math.Max(x.Costo - x.Cobro, 0m))));
+        int n = r.Sum(x => x.Conceptos);
+        return new Microsoft.AspNetCore.Html.HtmlString(
+            "<span class=\"cf-ta-chip\" title=\"Asume Atilson: " + n + " concepto(s) · costo " + HtmlCf(costo) + " · pérdida operativa " + HtmlCf(perdida) + "\">"
+            + "<i class=\"bi bi-exclamation-octagon-fill\"></i> T/A " + HtmlCf(costo) + "</span>");
+    }
+
+    Microsoft.AspNetCore.Html.IHtmlContent BannerPerdidaOperativa(Operacione op, bool ingresos)
+    {
+        var r = ResumenAsumeAtilson(op);
+        if (r.Count == 0) return Microsoft.AspNetCore.Html.HtmlString.Empty;
+        string costo = MontosTa(r.Select(x => (x.Moneda, x.Costo)));
+        string cobro = MontosTa(r.Select(x => (x.Moneda, x.Cobro)));
+        bool hayPerdida = r.Any(x => x.Costo - x.Cobro > 0m);
+        string perdida = MontosTa(r.Select(x => (x.Moneda, Math.Max(x.Costo - x.Cobro, 0m))));
+        var conceptos = (op.TransaccionesFinancieras ?? new List<TransaccionesFinanciera>())
+            .Where(t => t.TipoMovimiento == "EGRESO" && Model.ServicioVisible(GrupoResumen(t)) && EsAsumeAtilson(op, t))
+            .Select(t => System.Text.RegularExpressions.Regex.Replace(ObtenerConceptoBase(t.Concepto) ?? "", @"\s*\(EXT-\d+\)", "").Trim())
+            .Distinct().ToList();
+        string titulo = hayPerdida ? "Pérdida operativa " + perdida + " neto" : "Se cobra igual al costo";
+        string detalle = "Costo " + costo + " neto · cobro al cliente " + cobro + " neto. "
+            + (ingresos ? "Si Atilson lo absorbe, el cobro se cambia en Comercial › Acuerdos por Booking." : "Responsable Atilson (elegido en Operaciones); el cobro se ajusta en Comercial › Acuerdos por Booking.");
+        return new Microsoft.AspNetCore.Html.HtmlString(
+            "<div class=\"cf-ta-banner\" role=\"alert\"><i class=\"bi bi-exclamation-octagon-fill\"></i><div>"
+            + "<strong>ASUME ATILSON (T/A) · " + HtmlCf(titulo) + "</strong>"
+            + "<span>" + HtmlCf(string.Join(", ", conceptos)) + ". " + HtmlCf(detalle) + "</span></div></div>");
+    }
+
+    // ---- Regla de cobro de cada servicio (16-nov), visible en el encabezado del grupo de Ingresos ----
+    static string ReglaCobro(string categoria) => categoria switch
+    {
+        "Marítimo" => "Flete: tarifa de venta del cliente o «Por asignar» · recargos y extracostos: igual al costo, editable",
+        "Transporte" => "Flete: tarifa de venta del cliente o «Por asignar» · recargos y extracostos: igual al costo, editable",
+        "Almacenamiento" => "Tarifa del cliente o «Por asignar» · extracostos: igual al costo, editable",
+        "Documental" => "Igual al costo (1:1) · Servicio de embarque: tarifa del cliente o «Por asignar»",
+        "Gate-Out/In" => "Igual al costo del depósito o la naviera (1:1)",
+        _ => ""
+    };
+
+    // Ingreso del flete marítimo = neto + handling (igual que en su fila).
+    static decimal ValorIngresoCf(TransaccionesFinanciera t) =>
+        t.MontoNeto + ((t.Concepto ?? "").StartsWith("Flete Marítimo") ? t.ProfitHandling : 0m);
+
     bool EsPendienteReal(TransaccionesFinanciera t, int idCliente)
     {
         if (t.MontoNeto != 0m || t.TarifaManual) return false;
@@ -543,6 +673,13 @@
 
 <link rel="stylesheet" href="~/css/control-financiero-premium.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/finanzas-modulo.css" asp-append-version="true" />
+<style>
+.cf-docbase-recibidos {
+ display:inline-flex;align-items:center;gap:5px;margin-left:8px;
+ padding:3px 7px;border-radius:6px;background:#e8f4f3;color:#246b65;
+ font-size:9px;font-weight:750;white-space:nowrap;vertical-align:middle;
+}
+</style>
 
 <style>
     /* Tokens locales delegados al sistema de diseño compartido
@@ -818,6 +955,45 @@
         animation: badgeStatusPulse 1.6s infinite;
     }
 
+    /* ---- 16-nov: «ASUME ATILSON (T/A)», pérdida operativa ---- */
+    .cf-fila-ta > td { background-color: #fef2f2 !important; }
+    .cf-fila-ta > td:first-child { box-shadow: inset 3px 0 0 #dc2626; }
+    .cf-ta-badge { display: inline-block; max-width: 100%; background: #dc2626; color: #fff; border-radius: 4px; padding: 2px 7px; font-size: 8.5px; font-weight: 800; letter-spacing: .3px; white-space: nowrap; text-align: center; line-height: 1.4; }
+    .badge-resp-ta { display: inline-block; background: #dc2626; color: #fff; border: 1px solid #dc2626; border-radius: 999px; padding: 1px 7px; font-size: 9px; font-weight: 800; letter-spacing: .2px; white-space: nowrap; }
+    /* Línea bajo el concepto: alerta T/A y «Pagado / Resp.» (no se montan sobre las otras columnas). */
+    .cf-exportar { margin-left: auto; display: flex; align-items: center; gap: 6px; padding-bottom: 4px; }
+    .cf-exportar__lbl { font-size: 11px; font-weight: 700; color: #94a3b8; margin-right: 2px; white-space: nowrap; }
+    .cf-exportar__btn { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; color: #334155; font-size: 12px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+    .cf-exportar__btn:hover { border-color: #a78bfa; color: #5b21b6; background: #f5f3ff; }
+    .cf-exportar__btn .bi-file-earmark-excel { color: #15803d; }
+    .cf-exportar__btn .bi-file-earmark-pdf { color: #b91c1c; }
+    .cf-concepto-alertas { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; }
+    .cf-ta-chip { display: inline-flex; align-items: center; gap: 4px; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 999px; padding: 2px 8px; font-size: 9.5px; font-weight: 800; white-space: nowrap; }
+    .cf-ta-banner { display: flex; gap: 10px; align-items: flex-start; background: #fef2f2; border-bottom: 1px solid #fecaca; border-left: 4px solid #dc2626; color: #991b1b; padding: 10px 20px; font-size: 11px; }
+    .cf-ta-banner i { font-size: 15px; color: #dc2626; margin-top: 1px; flex-shrink: 0; }
+    .cf-ta-banner strong { display: block; font-weight: 800; letter-spacing: .2px; }
+    .cf-ta-banner span { font-weight: 600; color: #b91c1c; }
+
+    /* ---- 16-nov: recargos y extracostos — cobro editable y quién paga / responde ---- */
+    .cf-ajuste-cobro { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 6px; padding: 0; border-radius: 6px; border: 1px solid #e2e8f0; background: #fff; color: #64748b; font-size: 11px; line-height: 1; vertical-align: middle; cursor: pointer; }
+    .cf-ajuste-cobro:disabled { opacity: .5; cursor: wait; }
+    /* Montos con ajuste (Comercial o Finanzas): una sola línea, sin salirse de la columna. */
+    .cf-monto-ajuste { flex-wrap: nowrap; max-width: 100%; vertical-align: middle; }
+    .cf-monto-ajuste > i { display: none; }
+    .cf-monto-ajuste > span { white-space: nowrap; padding: 2px 6px !important; font-size: 11.5px !important; border-left: 3px solid #f59e0b !important; }
+    .cf-ajuste-cobro:hover { border-color: #a78bfa; color: #6d28d9; background: #f5f3ff; }
+    .cf-ajuste-cobro.activo { border-color: #fde68a; color: #b45309; background: #fffbeb; }
+    .cf-resp-ing { display: inline-block; font-size: 9px; font-weight: 700; color: #64748b; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 999px; padding: 1px 7px; letter-spacing: .2px; white-space: nowrap; }
+    .cf-fila-ta .cf-resp-ing { color: #b91c1c; background: #fff; border-color: #fecaca; }
+
+    /* ---- 16-nov: regla de cobro del servicio (encabezado de grupo en Ingresos) ---- */
+    .cf-regla-cobro { display: inline-flex; align-items: center; margin-left: 10px; font-size: 9.5px; font-weight: 600; color: #64748b; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 999px; padding: 2px 9px; text-transform: none; letter-spacing: 0; vertical-align: middle; }
+
+    /* ---- 16-nov: aviso de N° de factura repetido ---- */
+    .cf-dup-texto { text-align: left; font-size: 12.5px; color: #334155; }
+    .cf-dup-lista { margin: 8px 0 10px; padding-left: 18px; }
+    .cf-dup-lista li { margin-bottom: 4px; }
+
     .alerta-comercial-banner {
         display: flex;
         align-items: center;
@@ -854,14 +1030,19 @@
     .cf-chip--commodity { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 0; }
     /* Columna uniforme para etiquetas: contenedor y modalidad del cobro
        empiezan siempre en el mismo eje vertical, independientemente del título. */
-    .cf-concepto-line { display:grid; grid-template-columns:minmax(0,1fr) minmax(132px,auto); gap:8px; align-items:start; width:100%; }
+    .cf-concepto-line { display:grid; grid-template-columns:minmax(0,1fr) 148px; gap:8px; align-items:start; width:100%; }
     .cf-concepto-line .cf-concepto-texto { min-width:0; overflow-wrap:break-word; }
-    .cf-concepto-line .cf-concepto-etiquetas { display:flex; align-items:flex-start; justify-content:flex-start; flex-direction:column; gap:4px; min-width:132px; }
+    .cf-concepto-line .cf-concepto-etiquetas { display:flex; align-items:flex-start; justify-content:flex-start; flex-direction:column; gap:4px; min-width:0; }
+    .cf-concepto-line .cf-concepto-etiquetas > * { max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+    .cf-concepto-line .cf-extra-chip { margin-left:0; }
     .cf-concepto-line .badge-contenedor-u { margin-left:0; max-width:100%; }
     .cf-cobro-indicador { display:inline-flex; align-items:center; white-space:nowrap; font-size:9px; font-weight:750; line-height:1.4; background:#f8fafc; color:#475569; border:1px solid #dbe3ec; border-radius:7px; padding:2px 6px; }
     .cf-concepto-line .badge-contador-u { margin-left:0; }
     .cf-concepto-detalle { display:block; color:#64748b; font-weight:500; font-size:9.5px; line-height:1.55; margin-top:2px; }
-    @@media(max-width:900px) { .cf-concepto-line { grid-template-columns:minmax(0,1fr) auto; } .cf-concepto-line .cf-concepto-etiquetas { min-width:105px; } }
+    @@media(max-width:900px) { .cf-concepto-line { grid-template-columns:minmax(0,1fr) 112px; } }
+    /* 16-nov: sin etiquetas, el concepto usa todo el ancho (antes quedaba una columna vacía de 132 px). */
+    .cf-concepto-line:not(:has(.cf-concepto-etiquetas > *)) { grid-template-columns: minmax(0, 1fr); }
+    .cf-concepto-line:not(:has(.cf-concepto-etiquetas > *)) .cf-concepto-etiquetas { display: none; }
 
     /* Contenedor de una línea "(Uxx)": número o "2° Contenedor" */
     .badge-contenedor-u {
@@ -1049,6 +1230,20 @@
         <li class="nav-item" role="presentation">
             <button class="nav-link" id="resumen-tab" data-bs-toggle="tab" data-bs-target="#resumen" type="button" role="tab">Resumen Operacional</button>
         </li>
+        @* 17-nov: exportar lo filtrado (todas las páginas) a Excel o PDF. *@
+        @{
+            // Los filtros aplicados viajan en el enlace (los vacíos no se agregan).
+            string urlExportar(string formato) => Url.Page("./ControlFinanciero", "Exportar", new
+            {
+                formato, Model.FiltroBooking, Model.FiltroClienteId, Model.FiltroNavieraId,
+                Model.FiltroNave, Model.FiltroServicio, Model.FiltroProveedor
+            }) ?? "#";
+        }
+        <li class="nav-item cf-exportar" role="presentation">
+            <span class="cf-exportar__lbl">Exportar lo filtrado</span>
+            <a class="cf-exportar__btn" id="cfExportarExcel" href="@urlExportar("excel")" title="Descargar en Excel (detalle y resumen por booking)"><i class="bi bi-file-earmark-excel"></i> Excel</a>
+            <a class="cf-exportar__btn" id="cfExportarPdf" href="@urlExportar("pdf")" title="Descargar en PDF (resumen por booking y detalle)"><i class="bi bi-file-earmark-pdf"></i> PDF</a>
+        </li>
     </ul>
 
     <div class="tab-content bg-white" id="finanzasTabsContent">
@@ -1077,7 +1272,12 @@
                                 <td style="vertical-align: middle;">
                                     <div class="d-flex align-items-center">
                                         <i class="bi bi-chevron-right text-muted me-2" style="font-size: 10px;"></i>
-                                        <span style="font-weight: 800; color: @(tieneAjustePendienteIng ? "#dc2626" : "#0f172a");">@op.NumeroBooking</span>@if (op.EsHistorica) { <span class="cf-hist-chip"><i class="bi bi-archive-fill"></i> Histórico</span> }
+                                        <span style="font-weight: 800; color: @(tieneAjustePendienteIng ? "#dc2626" : "#0f172a");">@op.NumeroBooking</span>
+                                        @if (!string.IsNullOrWhiteSpace(DocsBaseRecibidos(op)))
+                                        {
+                                            <span class="cf-docbase-recibidos" title="Recibidos para revisión de Finanzas: @DocsBaseRecibidos(op)"><i class="bi bi-file-earmark-check"></i> Docs recibidos</span>
+                                        }
+                                        @if (op.EsHistorica) { <span class="cf-hist-chip"><i class="bi bi-archive-fill"></i> Histórico</span> }
                                     </div>
                                 </td>
                                 <td style="vertical-align: middle;">
@@ -1088,6 +1288,7 @@
                                 <td style="vertical-align: middle;">
                                     <div class="cf-traspaso-cell">
                                         @ChipTraspaso(op)
+                                        @ChipPerdidaOperativa(op)
                                         @if (tieneAjustePendienteIng)
                                         {
                                             <span class="badge-pendiente-comercial d-inline-block" style="margin-left: 0;">Pendiente cierre Acuerdo</span>
@@ -1108,6 +1309,7 @@
                                 <td class="p-0 border-0" colspan="6">
                                     <div class="nested-container">
                                         @BannerTraspaso(op)
+                                        @BannerPerdidaOperativa(op, true)
                                         @if (tieneAjustePendienteIng)
                                         {
                                             <div class="alerta-comercial-banner">
@@ -1144,7 +1346,7 @@
 
                                                     if (categoria == "Documental")
                                                     {
-                                                        var dic = new Dictionary<string, int> { { "HONORARIOS", 1 }, { "LEGAL", 2 }, { "EMISIÓN", 2 }, { "ACLARACIÓN", 3 }, { "ROLEO", 4 }, { "CANCELACIÓN", 5 }, { "ORIGEN", 6 }, { "FITOSANITARIO", 7 }, { "SANITARIO", 7 }, { "CAPTURA", 8 }, { "ISPS", 9 }, { "SEGURIDAD", 9 }, { "GATE", 10 }, { "COURRIER NACIONAL", 11 }, { "COURRIER INTERNACIONAL", 12 }, { "CORRECCIÓN", 13 } };
+                                                        var dic = new Dictionary<string, int> { { "SERVICIO DE EMBARQUE", 1 }, { "HONORARIOS AGENCIA", 1 }, { "HONORARIOS AGENTE", 2 }, { "LEGAL", 2 }, { "EMISIÓN", 2 }, { "ACLARACIÓN", 3 }, { "ROLEO", 4 }, { "CANCELACIÓN", 5 }, { "ORIGEN", 6 }, { "FITOSANITARIO", 7 }, { "SANITARIO", 7 }, { "CAPTURA", 8 }, { "ISPS", 9 }, { "SEGURIDAD", 9 }, { "GATE", 10 }, { "COURRIER NACIONAL", 11 }, { "COURRIER INTERNACIONAL", 12 }, { "CORRECCIÓN", 13 } };
                                                         grupo = grupo.OrderBy(t =>
                                                         {
                                                             var c = (t.Concepto ?? "").ToUpper();
@@ -1160,15 +1362,22 @@
                                                     {
                                                         grupo = grupo.OrderBy(t => OrdenMaritimo(t.Concepto)).ThenBy(t => PosicionContenedor(op, t.Concepto)).ThenBy(t => t.Id).ToList();
                                                     }
+                                                    else if (categoria != "Documental")
+                                                    {
+                                                        // 18-nov: flete arriba; sobreestadías y extracostos abajo.
+                                                        grupo = grupo.OrderBy(t => AtilsonCargoSpa.Pages.Finanzas.ControlFinancieroModel.OrdenConcepto(categoria, t.Concepto)).ThenBy(t => PosicionContenedor(op, t.Concepto)).ThenBy(t => t.Id).ToList();
+                                                    }
                                                     if (!grupo.Any()) continue;
 
                                                                                                         <tr class="row-group-header">
                                                         <td colspan="@(categoria == "Documental" ? 5 : 8)" class="ps-4" style="color: var(--atilson-slate-900);">
                                                             @{
+                                                                string reglaCobroIng = ReglaCobro(categoria);
                                                                 string gLabel = categoria;
                                                                 string iconCls = gLabel.ToUpper().Contains("MARÍTIMO") ? "bi-water text-primary" : (gLabel.ToUpper().Contains("TRANSPORTE") ? "bi-truck text-success" : (gLabel.ToUpper().Contains("DOCUMENTAL") ? "bi-file-earmark-check text-purple" : (gLabel.ToUpper().Contains("GATE") ? "bi-box-arrow-right text-danger" : (gLabel.ToUpper().Contains("ALMACENAMIENTO") ? "bi-boxes text-warning" : "bi-box text-secondary"))));
                                                             }
                                                             <i class="bi @iconCls me-2 fs-6"></i> @gLabel
+                                                            @if (!string.IsNullOrEmpty(reglaCobroIng)) { <span class="cf-regla-cobro" title="Cómo se calcula el cobro al cliente en este servicio"><i class="bi bi-info-circle me-1"></i>@reglaCobroIng</span> }
                                                         </td>
                                                         @if (categoria == "Documental")
                                                         {
@@ -1196,8 +1405,12 @@
                                                         decimal montoTotal = esExento ? baseIng : Math.Round(baseIng * 1.19m, tx.Moneda == "CLP" ? 0 : 2);
                                                         bool isCertificado = catUpper.Contains("DOCUMENTAL") && (cUpper.Contains("FITO") || cUpper.Contains("SANI") || cUpper.Contains("CAPTU") || cUpper.Contains("ORIGEN"));
                                                         string docLabel = "FACT/NC";
+                                                        bool esTaIng = EsAsumeAtilson(op, tx);
+                                                        // 16-nov: recargos y extracostos — cobro igual al costo. 17-nov: el cobro se cambia
+                                                        // solo en Comercial › Acuerdos por Booking (en Ingresos no hay lápiz ni «Pagado · Resp.»).
+                                                        bool ajusteCobroIng = AtilsonCargoSpa.Helpers.ExtracostosResponsabilidad.EsAjusteCobro(tx);
 
-                                                        <tr>
+                                                        <tr class="@(esTaIng ? "cf-fila-ta" : "")">
                                                             <td class="text-center align-middle">
                                                                 @if (isCertificado && string.IsNullOrWhiteSpace(tx.NumeroDocumentoDocumental))
                                                                 {
@@ -1213,8 +1426,9 @@
                                                             <td class="fw-bold text-dark ps-2">
                                                                 @{ string conceptoVisIng = TieneSufijoContenedor(tx.Concepto) ? ObtenerConceptoBase(tx.Concepto) : (tx.Concepto ?? ""); }
                                                                 <div class="cf-concepto-line">
-                                                                    <span class="cf-concepto-texto">@(catUpper.Contains("TRANSPORTE") ? AbreviarRuta(conceptoVisIng) : conceptoVisIng)</span>@ChipExtraordinario(tx)
+                                                                    <span class="cf-concepto-texto">@(catUpper.Contains("TRANSPORTE") ? AbreviarRuta(conceptoVisIng) : conceptoVisIng)</span>
                                                                     <div class="cf-concepto-etiquetas">
+                                                                        @ChipExtraordinario(tx)
                                                                         @if (TieneSufijoContenedor(tx.Concepto) || (EsLateArrivalExt(tx.Concepto) && (op.Unidadestecnicas?.Count ?? 0) > 0))
                                                                         {
                                                                             <span class="badge-contenedor-u" title="Contenedor de esta línea">@EtiquetaContenedor(op, tx.Concepto)</span>
@@ -1222,7 +1436,7 @@
                                                                         @if ((op.Unidadestecnicas?.Count ?? 0) > 0)
                                                                         {
                                                                             int nBookingIng = 1 + op.Unidadestecnicas!.Count;
-                                                                            bool cobroAgaIng = tx.Concepto == "Honorarios Agencia de Aduanas" || tx.Concepto == "Legalización / Emisión DUS";
+                                                                            bool cobroAgaIng = AtilsonCargoSpa.Helpers.ConceptosAgencia.EsServicioEmbarque(tx.Concepto) && !(tx.Concepto ?? "").Contains("(U") || AtilsonCargoSpa.Helpers.ConceptosAgencia.EsHonorariosAgente(tx.Concepto) && !(tx.Concepto ?? "").Contains("(U");
                                                                             if ((cobroAgaIng && string.Equals(op.ModalidadCobroAgencia, "GRUPAL", StringComparison.OrdinalIgnoreCase))
                                                                                 || (EsCertificadoDocumental(tx.Concepto) && CertPorBooking(op, tx.Concepto)))
                                                                             {
@@ -1235,22 +1449,29 @@
                                                                         }
                                                                     </div>
                                                                 </div>
+                                                                @if (esTaIng)
+                                                                {
+                                                                    @* 16-nov: alerta T/A en su propia línea bajo el concepto. *@
+                                                                    <div class="cf-concepto-alertas">
+                                                                        <span class="cf-ta-badge" title="Responsable Atilson (Operaciones). Si Atilson lo absorbe, el cobro se cambia en Comercial › Acuerdos por Booking.">ASUME ATILSON (T/A)</span>
+                                                                    </div>
+                                                                }
                                                             </td>
-                                                                                                                        <td class="text-end font-monospace">
+                                                            <td class="text-end font-monospace">
                                                                 @if (EsPendienteReal(tx, op.IdCliente))
                                                                 {
                                                                     <span class="text-por-asignar">Por asignar</span>
                                                                 }
                                                                 else if (EsSinCostoAcuerdo(tx))
                                                                 {
-                                                                    <div class="d-inline-flex align-items-center gap-1 justify-content-end" data-bs-toggle="tooltip" data-bs-placement="left" title="@tx.JustificacionManual" style="cursor: help;">
+                                                                    <div class="d-inline-flex align-items-center gap-1 justify-content-end cf-monto-ajuste" data-bs-toggle="tooltip" data-bs-placement="left" title="@tx.JustificacionManual" style="cursor: help;">
                                                                         <i class="bi bi-exclamation-triangle-fill text-warning" style="font-size: 13px;"></i>
                                                                         <span style="background-color: #fffbeb; color: #d97706; border: 1px solid #fde68a; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 12px;">@(tx.Moneda == "CLP" ? "$" : "USD") 0</span>
                                                                     </div>
                                                                 }
                                                                 else if (tx.TarifaManual)
                                                                 {
-                                                                    <div class="d-inline-flex align-items-center gap-1 justify-content-end" data-bs-toggle="tooltip" data-bs-placement="left" title="AJUSTE COMERCIAL: @tx.JustificacionManual" style="cursor: help;">
+                                                                    <div class="d-inline-flex align-items-center gap-1 justify-content-end cf-monto-ajuste" data-bs-toggle="tooltip" data-bs-placement="left" title="@(ajusteCobroIng ? tx.JustificacionManual : "AJUSTE COMERCIAL: " + tx.JustificacionManual)" style="cursor: help;">
                                                                         <i class="bi bi-exclamation-triangle-fill text-warning" style="font-size: 13px;"></i>
                                                                         <span style="background-color: #fffbeb; color: #d97706; border: 1px solid #fde68a; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 12px;">@FmtMonto(tx.Moneda, tx.MontoNeto)</span>
                                                                     </div>
@@ -1260,13 +1481,13 @@
 
                                                                     <span class="text-dark" style="font-weight: 600;">@FmtMonto(tx.Moneda, tx.MontoNeto)</span>
                                                                     @EquivClp(tx.Moneda, tx.MontoNeto)
-                                                                    @if (tx.EstadoFila == "NO FACTURABLE")
+                                                                    @if (!esTaIng && tx.EstadoFila == "NO FACTURABLE")
                                                                     {
                                                                         <span class="d-block" style="font-size:9.5px; color:#94a3b8; font-weight:600;" title="El responsable no es el cliente (lo asume Atilson o se descuenta al proveedor/agencia)">No se cobra al cliente</span>
                                                                     }
                                                                     @if (tx.Moneda == "CLP" && tx.MontoOriginalUsd.HasValue && tx.MontoOriginalUsd.Value > 0)
                                                                     {
-                                                                                                                                            <span class="d-block" style="font-size:9.5px; color:#94a3b8; font-weight:600;" title="Valor original en USD">(USD @tx.MontoOriginalUsd.Value.ToString("N2"))</span>
+                                                                                                                                            <span class="d-block" style="font-size:9.5px; color:#94a3b8; font-weight:600;" title="Valor original en USD">(USD @tx.MontoOriginalUsd.Value.MontoFmt("N2"))</span>
                                                                     }
                                                                 }
                                                             </td>
@@ -1311,7 +1532,7 @@
                                                                     else { <span class="text-muted" style="font-size:10px;">—</span> }
                                                                 </td>
                                                             }
-                                                            <td class="align-middle px-3" colspan="@(catUpper.Contains("DOCUMENTAL") ? 1 : 2)">
+                                                            <td class="align-middle px-3 cf-ing-fact-td" colspan="@(catUpper.Contains("DOCUMENTAL") ? 1 : 2)">
                                                                 <div class="d-flex align-items-center justify-content-between gap-2 w-100">
                                                                     <div class="flex-grow-1">
                                                                         @if (string.IsNullOrWhiteSpace(tx.NumeroDocumento))
@@ -1408,7 +1629,7 @@
                                                                 <span class="text-dark" style="font-weight:600;">@FmtMonto(monedaIng, sumaNetoIng)</span>
                                                                 @if (monedaIng == "CLP" && sumaOriginalUsdIng > 0)
                                                                 {
-                                                                    <span class="d-block" style="font-size:9.5px; color:#94a3b8; font-weight:600;" title="Valor original total en USD">(USD @sumaOriginalUsdIng.ToString("N2"))</span>
+                                                                    <span class="d-block" style="font-size:9.5px; color:#94a3b8; font-weight:600;" title="Valor original total en USD">(USD @sumaOriginalUsdIng.MontoFmt("N2"))</span>
                                                                 }
                                                             </td>
                                                             <td class="text-end font-monospace"><span class="text-muted fw-bold">-</span></td>
@@ -1443,7 +1664,7 @@
                                                                 var pendIng = txsGrpIng.Where(t => string.IsNullOrWhiteSpace(t.NumeroDocumento)).ToList();
                                                                 string idsPendIng = string.Join(",", pendIng.Select(t => t.Id));
                                                             }
-                                                            <td class="align-middle px-3" colspan="@(categoria.ToUpper().Contains("DOCUMENTAL") ? 1 : 2)">
+                                                            <td class="align-middle px-3 cf-ing-fact-td" colspan="@(categoria.ToUpper().Contains("DOCUMENTAL") ? 1 : 2)">
                                                                 <div class="cf-fact-celda">
                                                                     @foreach (var fI in factsIng)
                                                                     {
@@ -1498,7 +1719,7 @@
                                                                         else { <span class="text-muted" style="font-size:10px;">—</span> }
                                                                     </td>
                                                                 }
-                                                                <td class="align-middle px-3" colspan="@(categoria.ToUpper().Contains("DOCUMENTAL") ? 1 : 2)">
+                                                                <td class="align-middle px-3 cf-ing-fact-td" colspan="@(categoria.ToUpper().Contains("DOCUMENTAL") ? 1 : 2)">
                                                                     <div class="d-flex align-items-center justify-content-between gap-2 w-100">
                                                                         <div class="flex-grow-1">
                                                                             @if (string.IsNullOrWhiteSpace(ts.NumeroDocumento))
@@ -1584,7 +1805,12 @@
                                 <td style="vertical-align: middle;">
                                     <div class="d-flex align-items-center">
                                         <i class="bi bi-chevron-right text-muted me-2" style="font-size: 10px;"></i>
-                                        <span style="font-weight: 800; color: @(tieneAjustePendienteEgr ? "#dc2626" : "#0f172a");">@op.NumeroBooking</span>@if (op.EsHistorica) { <span class="cf-hist-chip"><i class="bi bi-archive-fill"></i> Histórico</span> }
+                                        <span style="font-weight: 800; color: @(tieneAjustePendienteEgr ? "#dc2626" : "#0f172a");">@op.NumeroBooking</span>
+                                        @if (!string.IsNullOrWhiteSpace(DocsBaseRecibidos(op)))
+                                        {
+                                            <span class="cf-docbase-recibidos" title="Recibidos para revisión de Finanzas: @DocsBaseRecibidos(op)"><i class="bi bi-file-earmark-check"></i> Docs recibidos</span>
+                                        }
+                                        @if (op.EsHistorica) { <span class="cf-hist-chip"><i class="bi bi-archive-fill"></i> Histórico</span> }
                                     </div>
                                 </td>
                                 <td style="vertical-align: middle;">
@@ -1595,6 +1821,7 @@
                                 <td style="vertical-align: middle;">
                                     <div class="cf-traspaso-cell">
                                         @ChipTraspaso(op)
+                                        @ChipPerdidaOperativa(op)
                                         @if (tieneAjustePendienteEgr)
                                         {
                                             <span class="badge-pendiente-comercial d-inline-block" style="margin-left: 0;">Pendiente cierre Acuerdo</span>
@@ -1613,6 +1840,7 @@
                                 <td class="p-0 border-0" colspan="6">
                                     <div class="nested-container">
                                         @BannerTraspaso(op)
+                                        @BannerPerdidaOperativa(op, false)
                                         @if (tieneAjustePendienteEgr)
                                         {
                                             <div class="alerta-comercial-banner">
@@ -1655,7 +1883,7 @@
 
                                                     if (categoria == "Documental")
                                                     {
-                                                        var dic = new Dictionary<string, int> { { "HONORARIOS", 1 }, { "LEGAL", 2 }, { "EMISIÓN", 2 }, { "ACLARACIÓN", 3 }, { "ROLEO", 4 }, { "CANCELACIÓN", 5 }, { "ORIGEN", 6 }, { "FITOSANITARIO", 7 }, { "SANITARIO", 7 }, { "CAPTURA", 8 }, { "ISPS", 9 }, { "SEGURIDAD", 9 }, { "GATE", 10 }, { "COURRIER NACIONAL", 11 }, { "COURRIER INTERNACIONAL", 12 }, { "CORRECCIÓN", 13 } };
+                                                        var dic = new Dictionary<string, int> { { "SERVICIO DE EMBARQUE", 1 }, { "HONORARIOS AGENCIA", 1 }, { "HONORARIOS AGENTE", 2 }, { "LEGAL", 2 }, { "EMISIÓN", 2 }, { "ACLARACIÓN", 3 }, { "ROLEO", 4 }, { "CANCELACIÓN", 5 }, { "ORIGEN", 6 }, { "FITOSANITARIO", 7 }, { "SANITARIO", 7 }, { "CAPTURA", 8 }, { "ISPS", 9 }, { "SEGURIDAD", 9 }, { "GATE", 10 }, { "COURRIER NACIONAL", 11 }, { "COURRIER INTERNACIONAL", 12 }, { "CORRECCIÓN", 13 } };
                                                         grupo = grupo.OrderBy(t =>
                                                         {
                                                             var c = (t.Concepto ?? "").ToUpper();
@@ -1670,6 +1898,11 @@
                                                     if (categoria == "Marítimo")
                                                     {
                                                         grupo = grupo.OrderBy(t => OrdenMaritimo(t.Concepto)).ThenBy(t => PosicionContenedor(op, t.Concepto)).ThenBy(t => t.Id).ToList();
+                                                    }
+                                                    else if (categoria != "Documental")
+                                                    {
+                                                        // 18-nov: flete arriba; sobreestadías y extracostos abajo.
+                                                        grupo = grupo.OrderBy(t => AtilsonCargoSpa.Pages.Finanzas.ControlFinancieroModel.OrdenConcepto(categoria, t.Concepto)).ThenBy(t => PosicionContenedor(op, t.Concepto)).ThenBy(t => t.Id).ToList();
                                                     }
                                                     if (!grupo.Any()) continue;
 
@@ -1730,8 +1963,9 @@
                                                         string fmtMonto = tx.Moneda == "CLP" ? "N0" : "N2";
 
                                                         string nombreProveedor = ProveedorEgreso(op, tx, isGateRow);
+                                                        bool esTaEgr = EsAsumeAtilson(op, tx);
 
-                                                        <tr>
+                                                        <tr class="@(esTaEgr ? "cf-fila-ta" : "")">
                                                             <td class="fw-bold ps-4" style="color: #475569;">
                                                                 @nombreProveedor
                                                                 @if (tx.MontoNeto == 0m && !tx.TarifaManual && ((tx.GrupoCobro ?? "").ToUpper().Contains("TRANSPORTE") || (tx.GrupoCobro ?? "").ToUpper().Contains("TERRESTRE")))
@@ -1742,14 +1976,20 @@
                                                             <td class="fw-bold text-dark">
                                                                 @{ string conceptoVisEgr = TieneSufijoContenedor(tx.Concepto) ? ObtenerConceptoBase(tx.Concepto) : (tx.Concepto ?? ""); }
                                                                 <div class="cf-concepto-line">
-                                                                    <span class="cf-concepto-texto">@(catUpper.Contains("TRANSPORTE") ? AbreviarRuta(conceptoVisEgr) : conceptoVisEgr)</span>@ChipExtraordinario(tx)
+                                                                    <span class="cf-concepto-texto">@(catUpper.Contains("TRANSPORTE") ? AbreviarRuta(conceptoVisEgr) : conceptoVisEgr)</span>
                                                                     <div class="cf-concepto-etiquetas">
+                                                                        @ChipExtraordinario(tx)
                                                                         @if (TieneSufijoContenedor(tx.Concepto) || (EsLateArrivalExt(tx.Concepto) && (op.Unidadestecnicas?.Count ?? 0) > 0))
                                                                         {
                                                                             <span class="badge-contenedor-u" title="Contenedor de esta línea">@EtiquetaContenedor(op, tx.Concepto)</span>
                                                                         }
                                                                     </div>
                                                                 </div>
+                                                                @if (esTaEgr)
+                                                                {
+                                                                    @* 16-nov: alerta T/A en su propia línea bajo el concepto (la columna Responsable es angosta). *@
+                                                                    <div class="cf-concepto-alertas"><span class="cf-ta-badge" title="Responsable Atilson (Operaciones). El cobro al cliente se ajusta en Comercial › Acuerdos por Booking.">ASUME ATILSON (T/A)</span></div>
+                                                                }
                                                                 @if (isGateRow && op.IdNavieraNavigation?.AplicaTarifaGatePlana == true)
                                                                 {
                                                                     string movGate = cUpper.Contains("GATE IN") ? "IN" : "OUT";
@@ -1801,6 +2041,10 @@
                                                                 {
                                                                     <span class="badge bg-danger bg-opacity-10 text-danger border border-danger" style="font-size:9px;" title="Bloquea el cierre a Finanzas">SIN DEFINIR</span>
                                                                 }
+                                                                else if (esTaEgr)
+                                                                {
+                                                                    <span class="badge-resp-ta" title="ASUME ATILSON (T/A): por cuenta de Atilson">ATILSON</span>
+                                                                }
                                                                 else
                                                                 {
                                                                     <span class="@claseResp" style="font-size:9px;">@respUpper</span>
@@ -1817,14 +2061,14 @@
                                                                 }
                                                                 else if (EsSinCostoAcuerdo(tx))
                                                                 {
-                                                                    <div class="d-inline-flex align-items-center gap-1 justify-content-end" data-bs-toggle="tooltip" data-bs-placement="left" title="@tx.JustificacionManual" style="cursor: help;">
+                                                                    <div class="d-inline-flex align-items-center gap-1 justify-content-end cf-monto-ajuste" data-bs-toggle="tooltip" data-bs-placement="left" title="@tx.JustificacionManual" style="cursor: help;">
                                                                         <i class="bi bi-exclamation-triangle-fill text-warning" style="font-size: 13px;"></i>
                                                                         <span style="background-color: #fffbeb; color: #d97706; border: 1px solid #fde68a; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 12px;">@(tx.Moneda == "CLP" ? "$" : "USD") 0</span>
                                                                     </div>
                                                                 }
                                                                 else if (tx.TarifaManual)
                                                                 {
-                                                                    <div class="d-inline-flex align-items-center gap-1 justify-content-end" data-bs-toggle="tooltip" data-bs-placement="left" title="AJUSTE COMERCIAL: @tx.JustificacionManual" style="cursor: help;">
+                                                                    <div class="d-inline-flex align-items-center gap-1 justify-content-end cf-monto-ajuste" data-bs-toggle="tooltip" data-bs-placement="left" title="AJUSTE COMERCIAL: @tx.JustificacionManual" style="cursor: help;">
                                                                         <i class="bi bi-exclamation-triangle-fill text-warning" style="font-size: 13px;"></i>
                                                                         <span style="background-color: #fffbeb; color: #d97706; border: 1px solid #fde68a; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 12px;">@FmtMonto(tx.Moneda, tx.MontoNeto)</span>
                                                                     </div>
@@ -1837,7 +2081,7 @@
 
                                                                     if (tx.Moneda == "CLP" && tx.MontoOriginalUsd.HasValue && tx.MontoOriginalUsd.Value > 0)
                                                                     {
-                                                                        <span class="d-block" style="font-size:9.5px; color:#94a3b8; font-weight:600;" title="Valor original en USD">(USD @tx.MontoOriginalUsd.Value.ToString("N2"))</span>
+                                                                        <span class="d-block" style="font-size:9.5px; color:#94a3b8; font-weight:600;" title="Valor original en USD">(USD @tx.MontoOriginalUsd.Value.MontoFmt("N2"))</span>
                                                                     }
                                                                 }
                                                             </td>
@@ -2010,7 +2254,8 @@
                                                                         }
                                                                         </div>
                                                                     </div>
-                                                                    @if (catUpper.Contains("DOCUMENTAL") || !string.IsNullOrWhiteSpace(tx.NumeroDocumentoOrigen))
+                                                                    @* 17-nov: «+ Respaldo» también en Gate Out/In (igual que en los documentales). *@
+                                                                    @if (catUpper.Contains("DOCUMENTAL") || catUpper.Contains("GATE") || catUpper.Contains("DEPÓSITO") || catUpper.Contains("DEPOSITO") || !string.IsNullOrWhiteSpace(tx.NumeroDocumentoOrigen))
                                                                     {
                                                                         @FacturaIndHtml(tx.Id.ToString(), tx.ProveedorOrigen, tx.NumeroDocumentoOrigen, ruta: tx.RutaFacturaOrigen)
                                                                     }
@@ -2102,7 +2347,8 @@
                                                         var proveedoresGrpEgr = txsGrpEgr.Select(t => ProveedorEgreso(op, t, isGateRowEgr)).Distinct().ToList();
                                                         string nombreProveedorEgr = proveedoresGrpEgr.Count == 1 ? proveedoresGrpEgr[0] : string.Join(" / ", proveedoresGrpEgr);
 
-                                                        <tr class="row-grupo-u" data-cf-grp="egr|@op.Id|@conceptoBaseEgr" aria-expanded="false">
+                                                        bool esTaGrpEgr = txsGrpEgr.All(t => EsAsumeAtilson(op, t));
+                                                        <tr class="row-grupo-u @(esTaGrpEgr ? "cf-fila-ta" : "")" data-cf-grp="egr|@op.Id|@conceptoBaseEgr" aria-expanded="false">
                                                             <td class="fw-bold ps-4" style="color: #475569;">@nombreProveedorEgr</td>
                                                             <td class="fw-bold text-dark">
                                                                 <div class="cf-concepto-line">
@@ -2112,6 +2358,10 @@
                                                                         <span class="cf-cobro-indicador" title="Costo del proveedor por cada contenedor">Por contenedor</span>
                                                                     </div>
                                                                 </div>
+                                                                @if (esTaGrpEgr)
+                                                                {
+                                                                    <div class="cf-concepto-alertas"><span class="cf-ta-badge" title="Responsable Atilson (Operaciones). El cobro al cliente se ajusta en Comercial › Acuerdos por Booking.">ASUME ATILSON (T/A)</span></div>
+                                                                }
                                                                 <span class="d-block text-muted" style="font-size:9.5px; font-weight:500;">Neto: @monedaEgr @reprEgr.MontoNeto.ToString("N0") x @txsGrpEgr.Count = @monedaEgr @sumaNetoEgr.ToString("N0")</span>
                                                                 @if (EsRebateMaritimo(reprEgr))
                                                                 {
@@ -2133,12 +2383,23 @@
                                                                 </button>
                                                             </td>
                                                             <td class="text-center align-middle"><span class="badge-resp-atilson">@((reprEgr.ResponsablePago ?? "ATILSON").ToUpper())</span></td>
-                                                            <td class="text-center align-middle"><span class="badge-resp-cliente">@((reprEgr.Responsable ?? "CLIENTE").ToUpper())</span></td>
+                                                            <td class="text-center align-middle">
+                                                                @if (esTaGrpEgr)
+                                                                {
+                                                                    <span class="badge-resp-ta" title="ASUME ATILSON (T/A): por cuenta de Atilson">ATILSON</span>
+                                                                }
+                                                                else
+                                                                {
+                                                                    @* 16-nov: el color sigue al responsable real (antes siempre se pintaba como cliente). *@
+                                                                    string respGrp = (reprEgr.Responsable ?? "CLIENTE").ToUpper();
+                                                                    <span class="@(respGrp == "CLIENTE" ? "badge-resp-cliente" : respGrp == "ATILSON" ? "badge-resp-atilson" : "badge bg-warning bg-opacity-10 text-warning border border-warning")" style="font-size:9px;">@respGrp</span>
+                                                                }
+                                                            </td>
                                                             <td class="text-end font-monospace align-middle">
                                                                 <span class="text-dark" style="font-weight:600;">@FmtMonto(monedaEgr, sumaNetoEgr)</span>
                                                                 @if (monedaEgr == "CLP" && sumaOriginalUsdEgr > 0)
                                                                 {
-                                                                    <span class="d-block" style="font-size:9.5px; color:#94a3b8; font-weight:600;" title="Valor original total en USD">(USD @sumaOriginalUsdEgr.ToString("N2"))</span>
+                                                                    <span class="d-block" style="font-size:9.5px; color:#94a3b8; font-weight:600;" title="Valor original total en USD">(USD @sumaOriginalUsdEgr.MontoFmt("N2"))</span>
                                                                 }
                                                             </td>
                                                             <td class="text-end font-monospace align-middle">
@@ -2294,7 +2555,7 @@
                                                                             </div>
                                                                         </div>
                                                                     }
-                                                                @if (categoria.ToUpper().Contains("DOCUMENTAL") || txsGrpEgr.Any(t => !string.IsNullOrWhiteSpace(t.NumeroDocumentoOrigen)))
+                                                                @if (categoria.ToUpper().Contains("DOCUMENTAL") || categoria.ToUpper().Contains("GATE") || categoria.ToUpper().Contains("DEPÓSITO") || categoria.ToUpper().Contains("DEPOSITO") || txsGrpEgr.Any(t => !string.IsNullOrWhiteSpace(t.NumeroDocumentoOrigen)))
                                                                 {
                                                                     var respGrp = txsGrpEgr.Select(t => (t.ProveedorOrigen ?? "") + "|" + (t.NumeroDocumentoOrigen ?? "")).Distinct().ToList();
                                                                     string? mixtoGrp = respGrp.Count > 1 ? $"{txsGrpEgr.Count(t => !string.IsNullOrWhiteSpace(t.NumeroDocumentoOrigen))} de {txsGrpEgr.Count} con respaldo" : null;
@@ -2507,7 +2768,12 @@
                                 <td style="vertical-align: middle;">
                                     <div class="d-flex align-items-center">
                                         <i class="bi bi-chevron-right text-muted me-2" style="font-size: 10px;"></i>
-                                        <span style="font-weight: 800; color: @(tieneAjustePendienteRes ? "#dc2626" : "#0f172a");">@op.NumeroBooking</span>@if (op.EsHistorica) { <span class="cf-hist-chip"><i class="bi bi-archive-fill"></i> Histórico</span> }
+                                        <span style="font-weight: 800; color: @(tieneAjustePendienteRes ? "#dc2626" : "#0f172a");">@op.NumeroBooking</span>
+                                        @if (!string.IsNullOrWhiteSpace(DocsBaseRecibidos(op)))
+                                        {
+                                            <span class="cf-docbase-recibidos" title="Recibidos para revisión de Finanzas: @DocsBaseRecibidos(op)"><i class="bi bi-file-earmark-check"></i> Docs recibidos</span>
+                                        }
+                                        @if (op.EsHistorica) { <span class="cf-hist-chip"><i class="bi bi-archive-fill"></i> Histórico</span> }
                                     </div>
                                 </td>
                                 <td style="vertical-align: middle;">
@@ -2569,23 +2835,28 @@
                                                         var monedas = f.Monedas.ToList();
                                                         <tr class="cf-res-fila">
                                                             <td class="ps-5">
-                                                                <span class="cf-res-concepto">@f.Concepto</span>
-                                                                @if (f.Unidades > 1)
-                                                                {
-                                                                    <span class="cf-res-chip" title="Un cargo por contenedor">x @f.Unidades</span>
-                                                                }
-                                                                @if (f.EsExtracosto)
-                                                                {
-                                                                    <span class="cf-res-chip cf-res-chip--ext">Extracosto</span>
-                                                                }
-                                                                @if (f.Pendiente)
-                                                                {
-                                                                    <span class="cf-res-chip cf-res-chip--pend">Por asignar</span>
-                                                                }
-                                                                @if (f.NoFacturable)
-                                                                {
-                                                                    <span class="cf-res-chip" title="El responsable no es el cliente: no se le cobra">No facturable</span>
-                                                                }
+                                                                @* 17-nov: las etiquetas van en su propia columna, una bajo otra, alineadas entre filas. *@
+                                                                <div class="cf-res-linea">
+                                                                    <span class="cf-res-concepto">@f.Concepto</span>
+                                                                    <span class="cf-res-etiquetas">
+                                                                        @if (f.Unidades > 1)
+                                                                        {
+                                                                            <span class="cf-res-chip" title="Un cargo por contenedor">x @f.Unidades</span>
+                                                                        }
+                                                                        @if (f.EsExtracosto)
+                                                                        {
+                                                                            <span class="cf-res-chip cf-res-chip--ext">Extracosto</span>
+                                                                        }
+                                                                        @if (f.Pendiente)
+                                                                        {
+                                                                            <span class="cf-res-chip cf-res-chip--pend">Por asignar</span>
+                                                                        }
+                                                                        @if (f.NoFacturable)
+                                                                        {
+                                                                            <span class="cf-res-chip" title="El responsable no es el cliente: no se le cobra">No facturable</span>
+                                                                        }
+                                                                    </span>
+                                                                </div>
                                                             </td>
                                                             <td class="text-end">@CeldaMontos(monedas.Select(m => (m, f.Egr(m))))</td>
                                                             <td class="text-end">@CeldaMontos(monedas.Select(m => (m, f.Ing(m))))</td>
@@ -2626,7 +2897,7 @@
                                         </table>
                                         @if (totalesRes.Any(t => EsMonedaExtranjera(t.Moneda)))
                                         {
-                                            <div class="cf-res-nota"><i class="bi bi-info-circle"></i> El total en CLP convierte los montos en moneda extranjera al @(totalesRes.Any(t => t.Moneda == "USD") ? $"dólar observado de hoy ($ {Model.DolarHoy:N2})" : "")@(totalesRes.Any(t => t.Moneda == "USD") && totalesRes.Any(t => t.Moneda == "UF") ? " y a la " : "")@(totalesRes.Any(t => t.Moneda == "UF") ? $"UF de hoy ($ {Model.UfHoy:N2})" : ""). Es una referencia: lo facturado en moneda extranjera se cobra al tipo de cambio de la factura.</div>
+                                            <div class="cf-res-nota"><i class="bi bi-info-circle"></i> El total en CLP convierte los montos en moneda extranjera al @(totalesRes.Any(t => t.Moneda == "USD") ? $"dólar observado de hoy ($ {AtilsonCargoSpa.FormatoMonto.N2(Model.DolarHoy)})" : "")@(totalesRes.Any(t => t.Moneda == "USD") && totalesRes.Any(t => t.Moneda == "UF") ? " y a la " : "")@(totalesRes.Any(t => t.Moneda == "UF") ? $"UF de hoy ($ {AtilsonCargoSpa.FormatoMonto.N2(Model.UfHoy)})" : ""). Es una referencia: lo facturado en moneda extranjera se cobra al tipo de cambio de la factura.</div>
                                         }
                                     </div>
                                 </td>
@@ -2925,8 +3196,8 @@
             const ids = idsCsv.split(',').filter(Boolean);
             btn.disabled = true;
             try {
-                await cfPostNumeroDoc(ids, valor);
-                cfRecargarDesde(btn);
+                if (await cfPostNumeroDoc(ids, valor)) cfRecargarDesde(btn);
+                else btn.disabled = false;
             } catch (e) {
                 alert('No se pudo guardar el N° de documento para el grupo completo.');
                 btn.disabled = false;
@@ -2934,15 +3205,86 @@
         }
 
         // ---- Filas ×N desplegables por contenedor (13-nov) ----
+        // 16-nov: el N° se guarda de una vez para todas las filas y pasa por la revisión de facturas
+        // repetidas del servidor. Devuelve true si quedó guardado (false si se bloqueó o no se confirmó).
         async function cfPostNumeroDoc(ids, valor) {
-            const rs = await Promise.all(ids.map(id => {
+            const enviar = async (confirmar) => {
                 const fd = new FormData();
-                fd.append('transaccionId', id);
+                fd.append('ids', ids.join(','));
                 fd.append('numeroDoc', valor);
-                return fetch('/Finanzas/ControlFinanciero?handler=GuardarNumeroDoc', { method: 'POST', headers: { 'RequestVerificationToken': antiForgeryToken() }, body: fd });
-            }));
-            if (rs.some(r => !r.ok)) throw new Error('fallo');
+                if (confirmar) fd.append('confirmar', 'true');
+                const r = await fetch('/Finanzas/ControlFinanciero?handler=GuardarNumeroDoc', { method: 'POST', headers: { 'RequestVerificationToken': antiForgeryToken(), 'X-Requested-With': 'XMLHttpRequest' }, body: fd });
+                if (!r.ok) throw new Error('fallo');
+                return r.json();
+            };
+            let d = await enviar(false);
+            if (!d.success && d.duplicado) {
+                if (!(await cfAvisoFacturaRepetida(valor, d.detalle, false))) return false;
+                d = await enviar(true);
+            }
+            if (d.success) return true;
+            if (d.bloqueado) await cfAvisoFacturaRepetida(valor, d.detalle, true);
+            else await Swal.fire('No se pudo guardar', d.message || '', 'warning');
+            return false;
         }
+        // Aviso de N° de factura ya registrado. Bloqueado: solo informa. Si no: «Guardar igual» / «Revisar».
+        async function cfAvisoFacturaRepetida(num, detalle, bloqueado) {
+            const lista = '<ul class="cf-dup-lista">' + (detalle || []).map(x => '<li>' + cfEsc(x) + '</li>').join('') + '</ul>';
+            if (bloqueado) {
+                await Swal.fire({
+                    icon: 'error', title: 'Factura ya registrada', width: 640, confirmButtonText: 'Entendido', confirmButtonColor: '#0f172a',
+                    html: '<div class="cf-dup-texto">El N° <b>' + cfEsc(num) + '</b> no se guardó:' + lista + 'Revisa el número: sería registrar dos veces la misma factura.</div>'
+                });
+                return false;
+            }
+            const q = await Swal.fire({
+                icon: 'warning', title: 'Ese N° ya está registrado', width: 640,
+                html: '<div class="cf-dup-texto">El N° <b>' + cfEsc(num) + '</b>' + lista + '¿Es la misma factura que cubre también esta línea? Si no, revisa el número antes de guardarlo.</div>',
+                showCancelButton: true, confirmButtonText: 'Guardar igual', cancelButtonText: 'Revisar', confirmButtonColor: '#0f172a'
+            });
+            return q.isConfirmed;
+        }
+        // 16-nov: recargos y extracostos — cambiar el cobro al cliente (parte igual al costo).
+        async function cfAjustarCobro(btn) {
+            const d = btn.dataset;
+            const sim = d.moneda === 'CLP' ? '$' : d.moneda;
+            const r = await Swal.fire({
+                title: 'Cobro al cliente', width: 540,
+                html: '<div class="cf-dup-texto"><b>' + cfEsc(d.concepto) + '</b><br>Costo (egreso): <b>' + cfEsc(d.costo || '—') + '</b>. '
+                    + 'El cobro parte igual al costo; cámbialo si corresponde (por ejemplo $0 si lo asume Atilson).</div>',
+                input: 'text', inputValue: d.monto, inputLabel: 'Valor neto a cobrar (' + sim + ')',
+                showCancelButton: true, showDenyButton: d.ajustado === '1',
+                confirmButtonText: 'Guardar', denyButtonText: 'Volver al costo', cancelButtonText: 'Cancelar', confirmButtonColor: '#0f172a',
+                inputValidator: v => (v || '').trim() === '' ? 'Ingresa un valor (0 si no se cobra).' : null
+            });
+            if (!r.isConfirmed && !r.isDenied) return;
+            const fd = new FormData();
+            fd.append('transaccionId', d.id);
+            if (r.isDenied) fd.append('volverAlCosto', 'true'); else fd.append('monto', r.value);
+            btn.disabled = true;
+            try {
+                const resp = await fetch('/Finanzas/ControlFinanciero?handler=AjustarCobro', { method: 'POST', headers: { 'RequestVerificationToken': antiForgeryToken(), 'X-Requested-With': 'XMLHttpRequest' }, body: fd });
+                const j = await resp.json();
+                if (j.success) { cfRecargarDesde(btn); return; }
+                Swal.fire('No se pudo guardar', j.message || '', 'warning');
+            } catch (e) { Swal.fire('Error', 'Fallo de conexión.', 'error'); }
+            btn.disabled = false;
+        }
+        // Formularios «N° Fact» de una fila: se guardan por fetch para poder avisar de repetidos.
+        document.addEventListener('submit', async ev => {
+            const f = ev.target;
+            if (!(f instanceof HTMLFormElement) || !(f.getAttribute('action') || '').includes('handler=GuardarNumeroDoc')) return;
+            ev.preventDefault();
+            const id = f.querySelector('[name="transaccionId"]')?.value;
+            const input = f.querySelector('[name="numeroDoc"]');
+            const valor = (input?.value || '').trim();
+            if (!id || !valor) { input?.focus(); return; }
+            const btn = f.querySelector('button[type="submit"]');
+            if (btn) btn.disabled = true;
+            try { if (await cfPostNumeroDoc([id], valor)) { cfRecargarDesde(f); return; } }
+            catch (e) { Swal.fire('Error', 'No se pudo guardar el N° de factura.', 'error'); }
+            if (btn) btn.disabled = false;
+        });
         function cfRecargarDesde(el) {
             try { sessionStorage.setItem('cfPestana', el && el.closest('#ingresos') ? 'ing' : 'egr'); } catch (e) { }
             const idOp = cfIdOpDeFila(el);
@@ -2970,7 +3312,7 @@
             const valor = (input.value || '').trim();
             if (!valor) { input.focus(); return; }
             btn.disabled = true;
-            try { await cfPostNumeroDoc([String(id)], valor); cfRecargarDesde(btn); }
+            try { if (await cfPostNumeroDoc([String(id)], valor)) cfRecargarDesde(btn); else btn.disabled = false; }
             catch (e) { btn.disabled = false; Swal.fire('Error', 'No se pudo guardar el N° de factura.', 'error'); }
         }
         function cfSubMarcados(el, soloSinNumero) {
@@ -2993,7 +3335,7 @@
             input.classList.remove('is-invalid');
             btn.disabled = true;
             try {
-                await cfPostNumeroDoc(ids, valor);
+                if (!(await cfPostNumeroDoc(ids, valor))) { btn.disabled = false; return; }
                 if (archivo) {
                     const fd = new FormData();
                     fd.append('ids', ids.join(','));
@@ -3156,6 +3498,13 @@
            La línea «N° Fact Ind» tiene la misma forma que la del N° Fact, y la columna N° Documento
            usa las mismas alturas para que su número quede a la altura del N° Fact. */
         .cf-fact-celda { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+        /* 16-nov: el N° de factura mide lo mismo en todas las filas y queda alineado a la derecha, tenga
+           o no la fila la columna «N° documento» (Documental) a su izquierda. */
+        .cf-ing-fact-td > .d-flex > .flex-grow-1 { display: flex; justify-content: flex-end; min-width: 0; }
+        .cf-ing-fact-td .input-group { width: 150px; max-width: 100%; flex: 0 0 auto; margin-left: auto; }
+        .cf-ing-fact-td .cf-fact-celda > .input-group { margin-right: 36px; max-width: calc(100% - 36px); }
+        .cf-ing-fact-td .cf-fact-campo { justify-content: flex-end; }
+        .cf-egr-tabla td.cf-fact-td[colspan="2"] > .cf-fact-celda { max-width: calc((100% + 16px) * 0.684 - 16px); margin-left: auto; }
         .cf-fact-linea { display: flex; align-items: center; gap: 6px; min-height: 24px; min-width: 0; }
         .cf-fact-campo { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
         .cf-fact-campo > form, .cf-fact-campo > .input-group { flex: 1 1 auto; min-width: 0; }
@@ -3222,7 +3571,7 @@
         .cf-egr-tabla td.px-2 { padding-left: 4px !important; padding-right: 4px !important; }
         .cf-egr-tabla .row-group-header td.cf-doc-sub { white-space: normal; padding-left: 4px !important; padding-right: 4px !important; }
         .cf-egr-tabla td.cf-doc-num, .cf-egr-tabla td.cf-doc-num + td { min-width: 0; }
-        .cf-egr-tabla .cf-concepto-line { grid-template-columns: minmax(0, 1fr) 86px; gap: 6px; }
+        .cf-egr-tabla .cf-concepto-line { grid-template-columns: minmax(0, 1fr) 96px; gap: 6px; }
         .cf-egr-tabla .cf-concepto-line .cf-concepto-etiquetas { min-width: 0; }
         .cf-egr-tabla .cf-concepto-line:not(:has(.cf-concepto-etiquetas > *)) { grid-template-columns: minmax(0, 1fr); }
         .cf-egr-tabla .cf-concepto-line:not(:has(.cf-concepto-etiquetas > *)) .cf-concepto-etiquetas { display: none; }
@@ -3305,8 +3654,10 @@
                 if (d.success) { cfVolver(v('ceIdOperacion')); return; }
                 if (d.duplicado) {
                     const res = await Swal.fire({
-                        icon: 'warning', title: 'Factura de respaldo ya registrada', width: 640,
-                        html: '<div style="text-align:left;font-size:12.5px;">Esa factura del proveedor de origen ya figura en:<ul style="margin-top:8px;">' + (d.detalle || []).map(x => '<li>' + cfEsc(x) + '</li>').join('') + '</ul>Puede ser un cobro duplicado del terminal o de la agencia.</div>',
+                        icon: 'warning', title: d.factura ? 'Ese N° de documento ya está registrado' : 'Factura de respaldo ya registrada', width: 640,
+                        html: d.factura
+                            ? '<div class="cf-dup-texto">El N° de documento del concepto ya figura en:<ul class="cf-dup-lista">' + (d.detalle || []).map(x => '<li>' + cfEsc(x) + '</li>').join('') + '</ul>¿Es la misma factura? Si no, revisa el número antes de agregar el concepto.</div>'
+                            : '<div style="text-align:left;font-size:12.5px;">Esa factura del proveedor de origen ya figura en:<ul style="margin-top:8px;">' + (d.detalle || []).map(x => '<li>' + cfEsc(x) + '</li>').join('') + '</ul>Puede ser un cobro duplicado del terminal o de la agencia.</div>',
                         showCancelButton: true, confirmButtonText: 'Agregar igual', cancelButtonText: 'Revisar', confirmButtonColor: '#0f172a'
                     });
                     if (res.isConfirmed) return guardarConceptoExtra(true);
@@ -3364,13 +3715,22 @@
                 preConfirm: v => { if (!v || !v.trim()) { Swal.showValidationMessage('Ingresa el N° de factura.'); return false; } return v.trim(); }
             });
             if (r.isDismissed) return;
-            const fd = new FormData();
-            fd.append('ids', btn.dataset.ids);
-            if (r.isDenied) fd.append('quitar', 'true'); else fd.append('numeroDoc', r.value);
-            try {
+            const enviar = async (confirmar) => {
+                const fd = new FormData();
+                fd.append('ids', btn.dataset.ids);
+                if (r.isDenied) fd.append('quitar', 'true'); else fd.append('numeroDoc', r.value);
+                if (confirmar) fd.append('confirmar', 'true');
                 const resp = await fetch('/Finanzas/ControlFinanciero?handler=EditarFacturaGrupo', { method: 'POST', headers: { 'RequestVerificationToken': cfToken() }, body: fd });
-                const d = await resp.json();
+                return resp.json();
+            };
+            try {
+                let d = await enviar(false);
+                if (!d.success && d.duplicado) {
+                    if (!(await cfAvisoFacturaRepetida(r.value, d.detalle, false))) return;
+                    d = await enviar(true);
+                }
                 if (d.success) cfRecargarDesde(btn);
+                else if (d.bloqueado) cfAvisoFacturaRepetida(r.value, d.detalle, true);
                 else Swal.fire('No se pudo guardar', d.message || '', 'warning');
             } catch (e) { Swal.fire('Error', 'Fallo de conexión.', 'error'); }
         }

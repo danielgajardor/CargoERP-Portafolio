@@ -34,8 +34,8 @@ public sealed class HapagLloydScheduleProvider(
     private static bool ValidService(string? s) => string.IsNullOrEmpty(s) || s is "CY" or "SD" or "CFS";
     public string CarrierCode => "HLCU";
     private static readonly Regex Unlocode = new("^[A-Z]{2}[A-Z2-9]{3}$", RegexOptions.Compiled);
-    // El plan Tryout limita 50/hora y 1/segundo. Un solo proceso: usar limitador distribuido
-    // si ATILSON se despliega en múltiples instancias.
+    // El plan Basic utiliza las cuotas aplicadas por Hapag-Lloyd; Tryout retiene su limitador.
+    // En despliegue multiinstancia las cuotas locales Tryout requieren coordinación distribuida.
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly Queue<DateTimeOffset> CallTimes = new();
     private static DateTimeOffset _lastCall = DateTimeOffset.MinValue;
@@ -70,6 +70,7 @@ public sealed class HapagLloydScheduleProvider(
         if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(secret))
             return new(false, 503, "Faltan credenciales de Hapag-Lloyd en la configuración segura.", null);
 
+        bool esTryout = string.Equals(configuration["HapagLloyd:CommercialSchedulePlan"], "Tryout", StringComparison.OrdinalIgnoreCase);
         await Gate.WaitAsync(cancellationToken);
         try
         {
@@ -80,7 +81,7 @@ public sealed class HapagLloydScheduleProvider(
             while (CallTimes.Count > 0 && now - CallTimes.Peek() >= TimeSpan.FromHours(1))
                 CallTimes.Dequeue();
 
-            if (CallTimes.Count >= 50 || (now - _lastCall) < TimeSpan.FromSeconds(1))
+            if (esTryout && (CallTimes.Count >= 50 || (now - _lastCall) < TimeSpan.FromSeconds(1)))
                 return new(false, 429, "Límite Tryout: espera antes de realizar otra consulta.", null);
 
             var query = $"point-to-point-routes?placeOfReceipt={Uri.EscapeDataString(origin)}&placeOfDelivery={Uri.EscapeDataString(destination)}";
@@ -102,12 +103,20 @@ public sealed class HapagLloydScheduleProvider(
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
             // Contabilizar antes de enviar: también cuentan intentos que terminan en error.
-            CallTimes.Enqueue(now);
-            _lastCall = now;
+            if (esTryout)
+            {
+                CallTimes.Enqueue(now);
+                _lastCall = now;
+            }
             using var response = await httpClientFactory.CreateClient(HttpClientName)
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                return new(false, 429, "Hapag-Lloyd indicó que se superó el límite de consultas. Intenta más tarde.", null);
+            {
+                var retry = response.Headers.RetryAfter?.Delta;
+                return new(false, 429, retry.HasValue
+                    ? $"Hapag-Lloyd aplicó su límite de consultas. Reintenta en aproximadamente {Math.Ceiling(retry.Value.TotalSeconds)} segundos."
+                    : "Hapag-Lloyd aplicó el límite de solicitudes del plan. Reintenta más tarde.", null);
+            }
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 return new(false, (int)response.StatusCode, "Hapag-Lloyd rechazó las credenciales o el permiso de acceso.", null);
             if (!response.IsSuccessStatusCode)

@@ -99,15 +99,15 @@ namespace AtilsonCargoSpa.Services
             string F(decimal v, string mon) => mon switch
             {
                 "CLP" => "$" + Math.Round(v).ToString("N0", cult),
-                "USD" => "US$" + v.ToString("N2", cult),
-                "UF" => "UF " + v.ToString("N2", cult),
-                _ => "€" + v.ToString("N2", cult)
+                "USD" => "US$" + v.MontoFmt("N2", cult),
+                "UF" => "UF " + v.MontoFmt("N2", cult),
+                _ => "€" + v.MontoFmt("N2", cult)
             };
             string NombreTasa(string mon, IndicadorValor v)
             {
                 string nombre = en ? (mon == "USD" ? "the observed dollar" : mon == "UF" ? "the UF" : "the euro") : (mon == "USD" ? "el dólar observado" : mon == "UF" ? "la UF" : "el euro");
                 string fecha = v.Fecha.HasValue ? (en ? " of " + v.Fecha.Value.ToString("MMMM d", En) : " del " + v.Fecha.Value.ToString("d 'de' MMMM", Cl)) : "";
-                return $"{nombre}{fecha}: $" + v.Valor.ToString("N2", cult);
+                return $"{nombre}{fecha}: $" + v.Valor.MontoFmt("N2", cult);
             }
             var usadas = new[] { origen, destino }.Where(x => x != "CLP").Distinct().Select(x => NombreTasa(x, Valor(x)!)).ToList();
             bool bc = new[] { origen, destino }.Where(x => x != "CLP").All(x => Valor(x)!.Fuente == IndicadoresEconomicosService.FuenteBancoCentral && !Valor(x)!.EsRespaldo);
@@ -243,7 +243,7 @@ namespace AtilsonCargoSpa.Services
             {
                 var v = await f();
                 if (v.EsRespaldo || v.Fuente != IndicadoresEconomicosService.FuenteBancoCentral) bc = false;
-                lineas.Add($"• {nombre}: CLP $" + v.Valor.ToString("N2", En) + (v.Fecha.HasValue ? " (" + v.Fecha.Value.ToString("MMMM d", En) + ")" : "") + (v.EsRespaldo ? " — latest available value" : ""));
+                lineas.Add($"• {nombre}: CLP $" + v.Valor.MontoFmt("N2", En) + (v.Fecha.HasValue ? " (" + v.Fecha.Value.ToString("MMMM d", En) + ")" : "") + (v.EsRespaldo ? " — latest available value" : ""));
             }
             if (todos || Hay(n, "dollar", "usd")) await Linea("Observed dollar (USD)", _indicadores.ObtenerDolarAsync);
             if (todos || Hay(n, "uf")) await Linea("UF", _indicadores.ObtenerUfAsync);

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using AtilsonCargoSpa.Models;
 using Microsoft.AspNetCore.Http;
@@ -83,6 +84,9 @@ namespace AtilsonCargoSpa.Filters
             if (!redirige) return;
 
             if (tempData.ContainsKey("ToastOk") || tempData.ContainsKey("ToastError") || tempData.ContainsKey("ToastInfo")) return;
+            // 17-nov: la página dejó su propio aviso (p. ej. PermisosOk / PermisosError al probar el
+            // correo): no se suma «No hubo cambios que guardar».
+            if (tempData.Keys.Any(k => k.EndsWith("Ok", StringComparison.Ordinal) || k.EndsWith("Error", StringComparison.Ordinal))) return;
 
             if (tempData.Peek("ErrorMsg") is string error && !string.IsNullOrWhiteSpace(error))
             {

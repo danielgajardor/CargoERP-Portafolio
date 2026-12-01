@@ -1,0 +1,72 @@
+@* 30-nov: estado del B/L en horizontal y a todo el ancho de Matriz / B/L. *@
+@using AtilsonCargoSpa.Helpers
+@model (bool Sol, bool Envio, bool Cambios, bool Ok, List<TrazaMatriz.Registro> Registros)
+@{
+    var pasos = new[]
+    {
+        (Titulo: "Solicitud a naviera", Hecho: Model.Sol, Rechazado: false, Clave: EventosDocumentales.MatrizSolicitud),
+        (Titulo: "Envío al cliente", Hecho: Model.Envio, Rechazado: false, Clave: EventosDocumentales.MatrizEnvioCliente),
+        (Titulo: Model.Ok && !Model.Cambios ? "Sin cambios" : "Cambios", Hecho: false, Rechazado: Model.Cambios, Clave: EventosDocumentales.MatrizCambios),
+        (Titulo: "OK final", Hecho: Model.Ok, Rechazado: false, Clave: EventosDocumentales.MatrizOk)
+    };
+    var registros = Model.Registros ?? new List<TrazaMatriz.Registro>();
+    // El paso «Cambios» es opcional: nunca queda como «siguiente».
+    int actual = Model.Cambios ? -1 : !Model.Sol ? 0 : !Model.Envio ? 1 : !Model.Ok ? 3 : -1;
+    string siguiente = Model.Cambios ? "El cliente pidió cambios: registra la corrección de BL."
+        : Model.Ok ? "B/L con visto bueno final."
+        : !Model.Sol ? "Siguiente: confirmar la matriz con la naviera."
+        : !Model.Envio ? "Siguiente: enviar el borrador al cliente."
+        : "Siguiente: registrar el OK final del cliente.";
+}
+<div class="mbl-traza" aria-label="Estado del B/L">
+    <div class="mbl-traza__cab">
+        <span class="mbl-traza__titulo"><i class="bi bi-diagram-3" aria-hidden="true"></i> Estado del B/L</span>
+        <span class="mbl-traza__siguiente @(Model.Cambios ? "is-rechazo" : Model.Ok ? "is-ok" : "")">@siguiente</span>
+    </div>
+    <ol class="mbl-traza__pasos">
+        @for (int i = 0; i < pasos.Length; i++)
+        {
+            var paso = pasos[i];
+            <li class="@(paso.Rechazado ? "is-rejected" : paso.Hecho ? "is-done" : i == actual ? "is-current" : "")" aria-current="@(i == actual ? "step" : null)">
+                <span class="mbl-traza__dot">
+                    @if (paso.Rechazado) { <i class="bi bi-exclamation-lg" aria-hidden="true"></i> }
+                    else if (paso.Hecho) { <i class="bi bi-check-lg" aria-hidden="true"></i> }
+                    else { @(i + 1) }
+                </span>
+                @{ var delPaso = registros.Where(r => r.Clave == paso.Clave && r.Detalle != "Matriz desmarcada").ToList(); }
+                <span class="mbl-traza__txt">@paso.Titulo
+                    @if (delPaso.Count > 0)
+                    {
+                        <small title="@delPaso[0].Detalle">@delPaso[0].Fecha.ToString("dd-MM-yyyy HH:mm") · @delPaso[0].Usuario@(delPaso.Count > 1 ? $" · {delPaso.Count} registros" : "")</small>
+                    }
+                </span>
+            </li>
+        }
+    </ol>
+    <details class="mbl-registro" open>
+        <summary><i class="bi bi-clock-history" aria-hidden="true"></i> Registro de trazabilidad (@registros.Count)</summary>
+        @if (registros.Count == 0)
+        {
+            <p class="mbl-registro__vacio">Aún no hay movimientos. Cada solicitud, envío, cambio o archivo quedará aquí con fecha, hora y usuario.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var r in registros)
+                {
+                    <li>
+                        <time>@r.Fecha.ToString("dd-MM-yyyy HH:mm")</time>
+                        <span class="mbl-registro__tipo" data-tipo="@r.Clave">@TrazaMatriz.Etiqueta(r.Clave)</span>
+                        <span class="mbl-registro__detalle">@r.Detalle
+                            @if (r.Ruta != null && r.Ruta.StartsWith("/uploads/"))
+                            {
+                                <a href="@r.Ruta" target="_blank" rel="noopener"><i class="bi bi-paperclip"></i> ver archivo</a>
+                            }
+                        </span>
+                        <span class="mbl-registro__usuario"><i class="bi bi-person" aria-hidden="true"></i> @r.Usuario</span>
+                    </li>
+                }
+            </ul>
+        }
+    </details>
+</div>

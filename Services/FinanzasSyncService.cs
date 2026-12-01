@@ -30,7 +30,8 @@ namespace AtilsonCargoSpa.Services
         // Solo las provisiones automáticas sin documentos pueden ajustarse o darse de baja.
         // Un movimiento facturado, pagado, conciliado, manual o documentado
         // nunca se modifica ni elimina automáticamente durante una sincronización.
-        private static bool ProvisionalSinRespaldo(TransaccionesFinanciera t) =>
+        // 16-nov: pública para que la sincronización de Almacenamiento (Operaciones) respete lo mismo.
+        public static bool ProvisionalSinRespaldo(TransaccionesFinanciera t) =>
             !t.TarifaManual &&
             !t.FechaEmision.HasValue &&
             !t.ConfirmadoAga &&
@@ -124,7 +125,7 @@ namespace AtilsonCargoSpa.Services
         };
 
         // Estos tres acuerdos son una condición comercial exclusiva del cliente
-        // especial (Marfrio) — nunca deben resultar en $0 para un cliente estándar,
+        // especial (Promar) — nunca deben resultar en $0 para un cliente estándar,
         // aunque el dato AcuerdoOrigen haya quedado guardado así por error, por una
         // operación antigua, o porque el cliente dejó de tener EsClienteEspecial
         // después de guardarse. Este gate vive en el cálculo, no solo en el <select>
@@ -136,7 +137,7 @@ namespace AtilsonCargoSpa.Services
         };
 
         // Detección automática de exención TLC por destino del Booking — Informe Caso
-        // Marfrio, Regla #1. Exclusiva de clientes especiales (EsClienteEspecial), igual
+        // Promar, Regla #1. Exclusiva de clientes especiales (EsClienteEspecial), igual
         // que la selección manual que reemplaza. Se chequea primero por país y, si no
         // hay match o el país no está cargado, por nombre de puerto.
         private static readonly Dictionary<string, string> PaisesTlcAutoExencion = new(StringComparer.OrdinalIgnoreCase)
@@ -178,7 +179,32 @@ namespace AtilsonCargoSpa.Services
         // Separa Tamaño (20/40/45) de Tipo (HC/STD/RF) para matchear con o sin
         // esa distinción, según lo que exista cargado en la tarifa.
         // =====================================================================
-        private static (string Tamano, string Tipo) NormalizarEquipo(string? texto)
+        /// <summary>
+        /// 18-nov-2026: tarifa marítima vigente de la naviera para la ruta (POL/POD) y el equipo,
+        /// con el mismo cruce que el flete de Control Financiero (tamaño + tipo exacto, o tamaño +
+        /// familia Dry/Reefer). La usa Nueva operación para no dejar avanzar con «Tarifa contrato»
+        /// cuando esa tarifa no existe.
+        /// </summary>
+        public static TarifasMaritima? BuscarTarifaMaritima(IEnumerable<TarifasMaritima> candidatas, string? polNombre, string? podNombre, string? equipo, DateTime ahora)
+        {
+            string pol0 = (polNombre ?? "").Trim().ToUpper(), pod0 = (podNombre ?? "").Trim().ToUpper();
+            var (tamOp, tipoOp) = NormalizarEquipo(equipo);
+            if (pol0 == "" || pod0 == "" || tamOp == "") return null;
+            var lista = candidatas.Where(t => t.EsActiva)
+                .Where(t => !t.FechaFinVigencia.HasValue || t.FechaFinVigencia.Value >= DateOnly.FromDateTime(ahora))
+                .Where(t =>
+                {
+                    var pol = (t.Pol ?? "").ToUpper(); var pod = (t.Pod ?? "").ToUpper();
+                    return pol != "" && pod != "" && (pol == pol0 || pol.Contains(pol0) || pol0.Contains(pol))
+                                     && (pod == pod0 || pod.Contains(pod0) || pod0.Contains(pod));
+                })
+                .OrderByDescending(t => t.FechaInicioVigencia <= DateOnly.FromDateTime(ahora) ? 1 : 0)
+                .ThenByDescending(t => t.FechaInicioVigencia).ThenByDescending(t => t.Id).ToList();
+            return lista.FirstOrDefault(t => { var (tam, tipo) = NormalizarEquipo(t.Equipamiento); return tam == tamOp && tipo == tipoOp; })
+                ?? lista.FirstOrDefault(t => { var (tam, tipo) = NormalizarEquipo(t.Equipamiento); return tam == tamOp && (tipoOp == "RF") == (tipo == "RF"); });
+        }
+
+        internal static (string Tamano, string Tipo) NormalizarEquipo(string? texto)
         {
             if (string.IsNullOrWhiteSpace(texto)) return ("", "");
             string t = texto.ToUpper().Replace("'", "").Replace("Á", "A").Replace("É", "E").Replace("Í", "I").Replace("Ó", "O").Replace("Ú", "U");
@@ -351,10 +377,18 @@ namespace AtilsonCargoSpa.Services
                 .Where(t => t.IdOperacion == idOperacion
                          && !(t.TarifaManual && t.JustificacionManual != null && t.JustificacionManual.StartsWith("Concepto extraordinario")))
                 .ToListAsync();
+            // 18-nov: «Honorarios Agencia de Aduanas» → «Servicio de Embarque» y «Legalización /
+            // Emisión DUS» → «Honorarios Agente de Aduana». Las líneas con el nombre anterior se
+            // renombran aquí (conservan monto, factura y pagos) para que el espejo las reconozca.
+            foreach (var txNombre in txExistentes)
+            {
+                string? nuevoNombre = ConceptosAgencia.NombreNuevo(txNombre.Concepto);
+                if (nuevoNombre != null) txNombre.Concepto = nuevoNombre;
+            }
 
             DateTime ahora = DateTime.Now;
 
-            // Tarifas comerciales especiales del cliente (ej. Marfrio): conceptos marcados
+            // Tarifas comerciales especiales del cliente (ej. Promar): conceptos marcados
             // "Servicio Gratuito" en TarifasClientes (Comercial) que no deben cobrarse al
             // cliente aunque el motor calcule un valor — el Egreso real (lo que Atilson le
             // paga a la agencia/naviera/transportista) sigue intacto, solo se anula el
@@ -404,15 +438,25 @@ namespace AtilsonCargoSpa.Services
             {
                 if (!conceptosGratuitosCliente.Any() || string.IsNullOrWhiteSpace(conceptoCompleto)) return false;
                 string baseConcepto = System.Text.RegularExpressions.Regex.Replace(conceptoCompleto, @"\s*\(U\d+\)", "").Trim().ToUpper();
+                // 18-nov: también con el nombre anterior del concepto (Servicio de Embarque / Honorarios Agente).
+                string? baseAnterior = ConceptosAgencia.NombreAnterior(baseConcepto)?.ToUpper();
                 return conceptosGratuitosCliente.Any(c => !string.IsNullOrWhiteSpace(c) &&
-                    (baseConcepto.Contains(c.ToUpper()) || c.ToUpper().Contains(baseConcepto)));
+                    (baseConcepto.Contains(c.ToUpper()) || c.ToUpper().Contains(baseConcepto)
+                     || (baseAnterior != null && (baseAnterior.Contains(c.ToUpper()) || c.ToUpper().Contains(baseAnterior)))));
             }
 
             // costoSinCargo / ventaSinCargo (oct-2026): el acuerdo Collect de la naviera / del
             // cliente deja ese concepto sin costo (ej. Late Arrival en cerezas). La línea queda
             // en $0, en provisión y marcada en JustificacionManual (no es "Por asignar").
-            async Task GenerarEspejo(string grupo, string concepto, bool activo, string busquedaTarifa, decimal? valorOverride = null, string? monedaOverride = null, int? idProveedorOverride = null, bool convertirAClp = false, bool? ivaExento = null, string? responsablePagoOverride = null, string? responsableOverride = null, decimal? valorVentaOverride = null, string? monedaVentaOverride = null, bool costoSinCargo = false, bool ventaSinCargo = false, string? notaSinCargo = null, bool soloTarifaEspecifica = false, bool? ivaExentoVenta = null)
+            async Task GenerarEspejo(string grupo, string concepto, bool activo, string busquedaTarifa, decimal? valorOverride = null, string? monedaOverride = null, int? idProveedorOverride = null, bool convertirAClp = false, bool? ivaExento = null, string? responsablePagoOverride = null, string? responsableOverride = null, decimal? valorVentaOverride = null, string? monedaVentaOverride = null, bool costoSinCargo = false, bool ventaSinCargo = false, string? notaSinCargo = null, bool soloTarifaEspecifica = false, bool? ivaExentoVenta = null, bool ventaSoloTarifa = false, bool cobroIgualCosto = false)
             {
+                // cobroIgualCosto (16-nov, recargos y extracostos): el cobro al cliente es igual al costo
+                // sea quien sea el Responsable. «Pagado por» y «Responsable» solo indican quién paga y
+                // quién responde (se ven en las columnas; con Atilson la fila sale en rojo «T/A»).
+                // Finanzas puede cambiar el cobro en Ingresos (ajuste que la sincronización respeta).
+                // ventaSoloTarifa (16-nov, regla de cobro): flete marítimo y flete terrestre se cobran
+                // con la tarifa de venta del cliente (Comercial). Sin tarifa, el ingreso queda
+                // "Por asignar" ($0, PENDIENTE VALORIZAR) en vez de copiar el costo.
                 // IVA de la venta (nov-2026): el de la tarifa del cliente cuando es distinto del
                 // costo (ej. flete: la naviera no cobra IVA, la venta sigue el acuerdo comercial).
                 bool? ivaIngreso = ivaExentoVenta ?? ivaExento;
@@ -476,6 +520,10 @@ namespace AtilsonCargoSpa.Services
                     string monedaVenta = moneda;
                     decimal? tasaVenta = tasaUsada;
                     decimal? montoOriginalUsdVenta = montoOriginalUsd;
+                    if (!(valorVentaOverride is > 0) && ventaSoloTarifa)
+                    {
+                        montoVenta = 0m; tasaVenta = null; montoOriginalUsdVenta = null;
+                    }
                     if (valorVentaOverride.HasValue && valorVentaOverride.Value > 0)
                     {
                         montoVenta = valorVentaOverride.Value;
@@ -503,9 +551,9 @@ namespace AtilsonCargoSpa.Services
                     // Proveedor/Agencia), el Ingreso al cliente no debe existir: no hay
                     // nada que cobrarle por un concepto que no le corresponde pagar.
                     string responsableParaNuevo = responsableOverride ?? ResponsabilidadValores.Cliente;
-                    bool esResponsableCliente = txIngreso == null
+                    bool esResponsableCliente = cobroIgualCosto || (txIngreso == null
                         ? (responsableParaNuevo == ResponsabilidadValores.Cliente)
-                        : (string.IsNullOrEmpty(txIngreso.Responsable) || txIngreso.Responsable == ResponsabilidadValores.Cliente);
+                        : (string.IsNullOrEmpty(txIngreso.Responsable) || txIngreso.Responsable == ResponsabilidadValores.Cliente));
                     bool esGratuitoCliente = EsConceptoGratuitoCliente(concepto);
                     decimal montoVentaFinal = (esResponsableCliente && !esGratuitoCliente) ? montoVenta : 0m;
                     string estadoVentaFinal = esGratuitoCliente
@@ -559,8 +607,10 @@ namespace AtilsonCargoSpa.Services
                 }
             }
 
-            async Task GenerarEspejoDocumental(string conceptoEspejo, bool activo, string busquedaTarifa, int? idAgenciaAduana, decimal? valorOverride = null, string? numeroDocumento = null, string? monedaOverride = null, bool convertirAClp = false, decimal? valorVentaOverride = null, string? monedaVentaOverride = null, bool generarIngreso = true, decimal factorIngreso = 1m, bool forzarIngreso = false, string? clasificacionTarifa = null)
+            async Task GenerarEspejoDocumental(string conceptoEspejo, bool activo, string busquedaTarifa, int? idAgenciaAduana, decimal? valorOverride = null, string? numeroDocumento = null, string? monedaOverride = null, bool convertirAClp = false, decimal? valorVentaOverride = null, string? monedaVentaOverride = null, bool generarIngreso = true, decimal factorIngreso = 1m, bool forzarIngreso = false, string? clasificacionTarifa = null, bool ventaSoloTarifa = false)
             {
+                // Regla de cobro (16-nov): todo lo documental se cobra igual al costo (1:1), salvo los
+                // Honorarios de agencia (ventaSoloTarifa): tarifa del cliente o "Por asignar".
                 var txsIngreso = txExistentes.Where(t => t.Concepto == conceptoEspejo && t.TipoMovimiento == "INGRESO").ToList();
                 var txsEgreso = txExistentes.Where(t => t.Concepto == conceptoEspejo && t.TipoMovimiento == "EGRESO").ToList();
 
@@ -704,8 +754,11 @@ namespace AtilsonCargoSpa.Services
                             }
                         }
 
+                        bool sinTarifaVenta = ventaSoloTarifa && !(valorVentaOverride is > 0);
+                        if (sinTarifaVenta) { montoVenta = 0m; tasaVentaDoc = null; montoOriginalUsdVentaDoc = null; }
                         bool costoCeroConfigurado = hayTarifaDocumental && montoCosto == 0m;
-                        string estadoVenta = (montoVenta > 0 || costoCeroConfigurado || (valorOverride.HasValue && valorOverride.Value == 0)) ? "PROVISIÓN" : "PENDIENTE VALORIZAR";
+                        string estadoVenta = sinTarifaVenta ? "PENDIENTE VALORIZAR"
+                            : (montoVenta > 0 || costoCeroConfigurado || (valorOverride.HasValue && valorOverride.Value == 0)) ? "PROVISIÓN" : "PENDIENTE VALORIZAR";
                         string estadoCosto = (montoCosto > 0 || costoCeroConfigurado || (valorOverride.HasValue && valorOverride.Value == 0)) ? "PROVISIÓN" : "PENDIENTE VALORIZAR";
 
                         bool esResponsableClienteDoc = txIngreso == null || string.IsNullOrEmpty(txIngreso.Responsable) || txIngreso.Responsable == ResponsabilidadValores.Cliente;
@@ -874,9 +927,10 @@ namespace AtilsonCargoSpa.Services
                     : null;
                 string conceptoFlete = $"Flete Marítimo{sufijoFlete} ({naviera})";
                 // Flete marítimo: USD y exento, costo y venta, todas las navieras (nov-2026).
+                // Ingreso: la venta del cliente; sin venta queda "Por asignar" (16-nov).
                 await GenerarEspejo("Marítimo", conceptoFlete, isMaritimo && !esCollectMar, $"Flete Marítimo{sufijoFlete}", fleteCosto, "USD", soloTarifaEspecifica: true,
                     ivaExento: true,
-                    valorVentaOverride: ventaFlete?.PrecioPactado, monedaVentaOverride: ventaFlete?.Moneda);
+                    valorVentaOverride: ventaFlete?.PrecioPactado, monedaVentaOverride: ventaFlete?.Moneda, ventaSoloTarifa: true);
 
                 // Handling de la venta (Comercial > Clientes > Marítimo): va en la línea de
                 // ingreso del flete mientras siga en provisión y no se haya ajustado a mano.
@@ -1125,8 +1179,9 @@ namespace AtilsonCargoSpa.Services
                 var ciu = await TarifaTransporteHelper.CiudadesTramoAsync(_context, terr, retiro, planta, entrega);
                 ventaTerr = VentaClienteHelper.ElegirTerrestre(ventasCliente, ciu.Retiro, ciu.Planta, ciu.Puerto, equipoOpVenta);
             }
+            // Ingreso: la venta del cliente; sin venta queda "Por asignar" (16-nov).
             await GenerarEspejo("Transporte", $"Flete Terrestre ({ruta})", isTerrestre, "Flete Terrestre", tarifaTranspDb, "CLP", idProveedorOverride: idTransportista, soloTarifaEspecifica: true,
-                valorVentaOverride: ventaTerr?.PrecioPactado, monedaVentaOverride: ventaTerr?.Moneda);
+                valorVentaOverride: ventaTerr?.PrecioPactado, monedaVentaOverride: ventaTerr?.Moneda, ventaSoloTarifa: true);
 
             // Contenedores adicionales: uno por cada Unidadestecnica que ya tenga
             // su propia fila en OperacionesTerrestres (creada al guardar esa pestaña).
@@ -1159,10 +1214,10 @@ namespace AtilsonCargoSpa.Services
                     ventaTerrU = VentaClienteHelper.ElegirTerrestre(ventasCliente, ciuU.Retiro, ciuU.Planta, ciuU.Puerto, equipoVentaU);
                 }
                 await GenerarEspejo("Transporte", $"Flete Terrestre{sufijoU} ({rutaU})", true, $"Flete Terrestre{sufijoU}", tarifaU, "CLP", idProveedorOverride: idTransportistaU, soloTarifaEspecifica: true,
-                    valorVentaOverride: ventaTerrU?.PrecioPactado, monedaVentaOverride: ventaTerrU?.Moneda);
+                    valorVentaOverride: ventaTerrU?.PrecioPactado, monedaVentaOverride: ventaTerrU?.Moneda, ventaSoloTarifa: true);
             }
 
-            // 2b. TARIFA PLANA PAQUETIZADA (acuerdos comerciales especiales, ej. Marfrio)
+            // 2b. TARIFA PLANA PAQUETIZADA (acuerdos comerciales especiales, ej. Promar)
             var tarifaPlanaCliente = await _context.TarifasClientes.AsNoTracking()
                 .Where(t => t.IdCliente == op.IdCliente && t.EsActiva && t.Concepto != null && t.Concepto.ToUpper().Contains("TARIFA PLANA PAQUETIZADA"))
                 .OrderByDescending(t => t.Id)
@@ -1255,8 +1310,13 @@ namespace AtilsonCargoSpa.Services
                     (idUnidadCert.HasValue && docPrincipalCertificados?.AplicaSag == true);
                 bool aplicaSernaUnidad = doc.AplicaSernapesca ||
                     (idUnidadCert.HasValue && docPrincipalCertificados?.AplicaSernapesca == true);
-                bool aplicaOrigenUnidad = doc.CertificadoOrigen == true ||
-                    (idUnidadCert.HasValue && docPrincipalCertificados?.CertificadoOrigen == true);
+                // Autovisativo: no existe certificado físico de origen, por tanto no
+                // generar costos ni ingresos provisionales de Origen o sus reemisiones.
+                bool origenAutovisativoUnidad = doc.OrigenAutovisativo
+                    || (idUnidadCert.HasValue && docPrincipalCertificados?.OrigenAutovisativo == true);
+                bool aplicaOrigenUnidad = !origenAutovisativoUnidad &&
+                    (doc.CertificadoOrigen == true ||
+                     (idUnidadCert.HasValue && docPrincipalCertificados?.CertificadoOrigen == true));
                 string? modalidadSagUnidad = doc.SagModalidad ??
                     docPrincipalCertificados?.SagModalidad;
                 bool generarIngresoOrigen = !CertPorBooking("ori") || !idUnidadCert.HasValue;
@@ -1463,8 +1523,15 @@ namespace AtilsonCargoSpa.Services
                     // Antes la moneda iba fija en "USD" aunque la tarifa estuviera en CLP.
                     string monedaCourier = string.IsNullOrWhiteSpace(tarifaCourierVigente?.Moneda) ? "USD" : tarifaCourierVigente!.Moneda;
                     var ventaCourier = VentaClienteHelper.ElegirCourier(ventasCliente, conceptoCourier, doc.EmpresaCourier);
-                    await GenerarEspejoDocumental($"Servicio Courier{sufijoUnidad}", true, conceptoCourier, null, tarifaCourierVigente?.ValorNeto, null, monedaCourier, convertirAClp: true,
-                        valorVentaOverride: ventaCourier?.PrecioPactado, monedaVentaOverride: ventaCourier?.Moneda);
+                    // Documental 1:1 (16-nov): el cliente paga lo mismo que cobra el courier; la venta
+                    // courier de Comercial ya no cambia el ingreso (se deja calculada como referencia).
+                    _ = ventaCourier;
+                    await GenerarEspejoDocumental($"Servicio Courier{sufijoUnidad}", true, conceptoCourier, null, tarifaCourierVigente?.ValorNeto, null, monedaCourier, convertirAClp: true);
+                }
+                else
+                {
+                    // 30-nov: sin envío registrado se retira la provisión automática (lo facturado o manual se conserva).
+                    await GenerarEspejoDocumental($"Servicio Courier{sufijoUnidad}", false, "COURIER NACIONAL", null);
                 }
                 await GenerarEspejoDocumental($"Aclaración Documental{sufijoUnidad}", doc.ExtensionDocumental == true, "Aclaración", idAg, doc.ValorAclaracion);
                 await GenerarEspejoDocumental($"Cancelación Documental{sufijoUnidad}", doc.GuiaVisado == true, "Cancelación", idAg, doc.ValorCancelacion);
@@ -1520,10 +1587,10 @@ namespace AtilsonCargoSpa.Services
                     foreach (var l in lineasDus)
                     {
                         string sufijoDus = l.IdUnidad.HasValue ? $" (U{l.IdUnidad})" : "";
-                        await GenerarEspejoDocumental($"Legalización / Emisión DUS{sufijoDus}", true, busquedaLegalizacionDus, l.IdAg, l.Valor,
+                        // Documental 1:1 (16-nov): el DUS se cobra igual a lo que cobra la agencia.
+                        // 18-nov: «Honorarios Agente de Aduana» (antes «Legalización / Emisión DUS»).
+                        await GenerarEspejoDocumental($"{ConceptosAgencia.HonorariosAgente}{sufijoDus}", true, busquedaLegalizacionDus, l.IdAg, l.Valor,
                             numeroDocumento: l.Numero,
-                            valorVentaOverride: l.Venta?.PrecioPactado,
-                            monedaVentaOverride: l.Venta?.Moneda,
                             generarIngreso: !cobroAgenciaGrupal || !l.IdUnidad.HasValue,
                             factorIngreso: 1m,
                             forzarIngreso: true);
@@ -1531,7 +1598,7 @@ namespace AtilsonCargoSpa.Services
 
                     // El DUS se cobra al cliente sin IVA (oct-2026).
                     foreach (var txDusIng in _context.TransaccionesFinancieras.Local
-                        .Where(t => t.IdOperacion == op.Id && t.TipoMovimiento == "INGRESO" && (t.Concepto ?? "").StartsWith("Legalización / Emisión DUS")))
+                        .Where(t => t.IdOperacion == op.Id && t.TipoMovimiento == "INGRESO" && ConceptosAgencia.EsHonorariosAgente(t.Concepto)))
                         if (ProvisionalSinRespaldo(txDusIng)) txDusIng.IvaExento = true;
                 }
             }
@@ -1570,22 +1637,25 @@ namespace AtilsonCargoSpa.Services
                 foreach (var l in lineasHon)
                 {
                     string sufijoHon = l.IdUnidad.HasValue ? $" (U{l.IdUnidad})" : "";
-                    await GenerarEspejoDocumental($"Honorarios Agencia de Aduanas{sufijoHon}", l.IdAg.HasValue, "HONORARIOS AGENCIA", l.IdAg, l.Valor,
+                    // Honorarios (16-nov): la tarifa del cliente; sin tarifa, "Por asignar".
+                    // 18-nov: «Servicio de Embarque» (antes «Honorarios Agencia de Aduanas»).
+                    await GenerarEspejoDocumental($"{ConceptosAgencia.ServicioEmbarque}{sufijoHon}", l.IdAg.HasValue, "HONORARIOS AGENCIA", l.IdAg, l.Valor,
                         valorVentaOverride: l.Venta?.PrecioPactado,
                         monedaVentaOverride: l.Venta?.Moneda,
                         generarIngreso: !cobroAgenciaGrupal || !l.IdUnidad.HasValue,
                         factorIngreso: 1m,
                         forzarIngreso: true,
-                        clasificacionTarifa: l.Clasificacion);
+                        clasificacionTarifa: l.Clasificacion,
+                        ventaSoloTarifa: true);
                 }
                 // Honorarios están afectos a IVA: no heredar accidentalmente
                 // el indicador exento de DUS u otros conceptos documentales.
                 foreach (var txHonorarios in _context.TransaccionesFinancieras.Local
-                    .Where(t => t.IdOperacion == op.Id && (t.Concepto ?? "").StartsWith("Honorarios Agencia de Aduanas")))
+                    .Where(t => t.IdOperacion == op.Id && ConceptosAgencia.EsServicioEmbarque(t.Concepto)))
                     if (ProvisionalSinRespaldo(txHonorarios)) txHonorarios.IvaExento = false;
             }
 
-            // 3c. DESCUENTO MULTICONTENEDOR — ACUERDOS COMERCIALES ESPECIALES (ej. Marfrio)
+            // 3c. DESCUENTO MULTICONTENEDOR — ACUERDOS COMERCIALES ESPECIALES (ej. Promar)
             // En modalidad Individual, cada contenedor genera su propio Certificado de
             // Origen a precio completo. El acuerdo especial del cliente dice que solo el
             // primero se cobra entero — el resto (N-1) se descuenta en una sola línea,
@@ -1938,13 +2008,19 @@ namespace AtilsonCargoSpa.Services
                     // Si tampoco hay venta al cliente, el ingreso queda en $0 sin cobro.
                     bool outSinCosto = aplicaGateOut && valorGateOut == 0m;
                     bool inSinCosto = aplicaGateIn && valorGateIn == 0m;
+                    // 20-nov: con «Mandato de pago agencia aduana» el Gate lo paga la agencia: el egreso de
+                    // ATILSON queda en $0 (marcado) y, por ahora, tampoco se cobra al cliente (20-nov, Dnsaile).
+                    bool gateMandato = op.PagoGate == "Mandato de pago agencia aduana" && op.GestionaGate != "Cliente gestiona directo";
+                    // Gate 1:1 (16-nov, regla de cobro): al cliente se le cobra lo mismo que cobra el
+                    // depósito o la naviera. Las ventas Gate de Comercial ya no cambian el ingreso.
+                    _ = (ventaGateOutU, ventaGateInU);
                     await GenerarEspejo("Depósito", conceptoGateOutU, aplicaGateOut, conceptoGateOutU, valorGateOut, monedaGateOut, idProveedorGate, convertirAClp: true,
-                        valorVentaOverride: ventaGateOutU?.PrecioPactado, monedaVentaOverride: ventaGateOutU?.Moneda,
                         responsableOverride: gateOutIncluido ? ResponsabilidadValores.Atilson : null,
-                        costoSinCargo: outSinCosto, ventaSinCargo: outSinCosto && ventaGateOutU == null, notaSinCargo: outSinCosto ? AcuerdoCollectHelper.MarcaSinCostoTarifa : null);
+                        costoSinCargo: outSinCosto || gateMandato, ventaSinCargo: outSinCosto || gateMandato,
+                        notaSinCargo: outSinCosto ? AcuerdoCollectHelper.MarcaSinCostoTarifa : (gateMandato ? AcuerdoCollectHelper.MarcaSinCostoMandato : null));
                     await GenerarEspejo("Depósito", conceptoGateInU, aplicaGateIn, conceptoGateInU, valorGateIn, monedaGateIn, idProveedorGate, convertirAClp: true,
-                        valorVentaOverride: ventaGateInU?.PrecioPactado, monedaVentaOverride: ventaGateInU?.Moneda,
-                        costoSinCargo: inSinCosto, ventaSinCargo: inSinCosto && ventaGateInU == null, notaSinCargo: inSinCosto ? AcuerdoCollectHelper.MarcaSinCostoTarifa : null);
+                        costoSinCargo: inSinCosto || gateMandato, ventaSinCargo: inSinCosto || gateMandato,
+                        notaSinCargo: inSinCosto ? AcuerdoCollectHelper.MarcaSinCostoTarifa : (gateMandato ? AcuerdoCollectHelper.MarcaSinCostoMandato : null));
                 }
             }
 
@@ -2132,7 +2208,18 @@ namespace AtilsonCargoSpa.Services
                 // de la tarifa (que guarda lo que cobra la naviera, tal cual).
                 bool? ivaExentoExt = mantenerUsd ? true : (grupoExtracosto == "Marítimo" ? false : null);
                 await GenerarEspejo(grupoExtracosto, conceptoUnico, true, conceptoUnico, montoOverride, monedaOverride, idProveedorOverride: ext.IdProveedor, convertirAClp: convertirAClpExt, ivaExento: ivaExentoExt, responsablePagoOverride: NormalizarResponsabilidad(ext.ResponsableGestion), responsableOverride: NormalizarResponsabilidad(ext.Responsable),
-                    costoSinCargo: costoSinCargoExt, ventaSinCargo: ventaSinCargoExt, notaSinCargo: notaSinCargoExt);
+                    costoSinCargo: costoSinCargoExt, ventaSinCargo: ventaSinCargoExt, notaSinCargo: notaSinCargoExt, cobroIgualCosto: true);
+
+                // 16-nov: «Pagado por» y «Responsable» del extracosto se reflejan en sus líneas (ingreso y
+                // egreso) para que las columnas de Finanzas muestren lo elegido en Operaciones. Es solo
+                // informativo: no cambia montos ni toca facturas.
+                string? pagadoExt = NormalizarResponsabilidad(ext.ResponsableGestion);
+                string? responsableExt = NormalizarResponsabilidad(ext.Responsable);
+                foreach (var txr in txExistentes.Where(t => t.Concepto == conceptoUnico))
+                {
+                    if (pagadoExt != null) txr.ResponsablePago = pagadoExt;
+                    if (responsableExt != null) txr.Responsable = responsableExt;
+                }
             }
 
             // Se revisan TODAS las filas que referencian un extracosto (patrón "(EXT-N)"

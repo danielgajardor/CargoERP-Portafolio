@@ -121,9 +121,9 @@
                             <tr class="@(o.EsHistorica ? "con-historico" : "")">
                                 <td class="ps-4 fw-bold">@o.NumeroBooking @if(o.EsHistorica){<span class="con-hist-chip"><i class="bi bi-archive-fill"></i> Histórico</span>}</td>
                                 <td class="text-muted">@(o.Fecha?.ToString("dd/MM/yyyy") ?? "-")</td>
-                                <td class="text-end font-monospace">@(o.IngresoUsd > 0 ? $"USD {o.IngresoUsd:N2}" : "-")</td>
+                                <td class="text-end font-monospace">@(o.IngresoUsd > 0 ? $"USD {AtilsonCargoSpa.FormatoMonto.N2(o.IngresoUsd)}" : "-")</td>
                                 <td class="text-end font-monospace">@(o.IngresoClp > 0 ? $"$ {o.IngresoClp:N0}" : "-")</td>
-                                <td class="text-end font-monospace text-danger">@(o.EgresoUsd > 0 ? $"USD {o.EgresoUsd:N2}" : "-")</td>
+                                <td class="text-end font-monospace text-danger">@(o.EgresoUsd > 0 ? $"USD {AtilsonCargoSpa.FormatoMonto.N2(o.EgresoUsd)}" : "-")</td>
                                 <td class="text-end font-monospace text-danger">@(o.EgresoClp > 0 ? $"$ {o.EgresoClp:N0}" : "-")</td>
                                 <td class="text-end pe-4 font-monospace fw-bold" style="color: @(rent >= 0 ? "#16a34a" : "#dc2626");">$ @rent.ToString("N0")</td>
                             </tr>
@@ -137,9 +137,9 @@
                 <tfoot class="bg-light fw-bold">
                     <tr style="font-size: 12px;">
                         <td class="ps-4" colspan="2">TOTALES</td>
-                        <td class="text-end font-monospace">USD @Model.Resultado.TotalIngresoUsd.ToString("N2")</td>
+                        <td class="text-end font-monospace">USD @Model.Resultado.TotalIngresoUsd.MontoFmt("N2")</td>
                         <td class="text-end font-monospace">$ @Model.Resultado.TotalIngresoClp.ToString("N0")</td>
-                        <td class="text-end font-monospace text-danger">USD @Model.Resultado.TotalEgresoUsd.ToString("N2")</td>
+                        <td class="text-end font-monospace text-danger">USD @Model.Resultado.TotalEgresoUsd.MontoFmt("N2")</td>
                         <td class="text-end font-monospace text-danger">$ @Model.Resultado.TotalEgresoClp.ToString("N0")</td>
                         <td class="text-end pe-4 font-monospace">$ @((Model.Resultado.TotalIngresoClp - Model.Resultado.TotalEgresoClp).ToString("N0"))</td>
                     </tr>

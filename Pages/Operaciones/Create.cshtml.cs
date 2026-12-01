@@ -82,7 +82,7 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                 // Refuerzo para clientes si la naviera lo pone en un formato extraño
                 if (string.IsNullOrEmpty(cliente) || cliente.Length < 4)
                 {
-                    if (textoCompleto.Contains("MARFRIO", StringComparison.OrdinalIgnoreCase)) cliente = "MARFRIO INVERSIONES";
+                    if (textoCompleto.Contains("PROMAR", StringComparison.OrdinalIgnoreCase)) cliente = "PROMAR INVERSIONES";
                     else if (textoCompleto.Contains("ATILSON", StringComparison.OrdinalIgnoreCase)) cliente = "ATILSON";
                 }
 
@@ -208,6 +208,30 @@ namespace AtilsonCargoSpa.Pages.Operaciones
         // inyecte en los mismos campos, sin que el operador tenga que
         // reseleccionar cliente/ruta/tipo de servicio ni volver a preguntarle
         // al cliente los datos de contenedor/reefer que ya entregó.
+        // 18-nov: con «Tarifa contrato» la tarifa marítima de la naviera para esa ruta y equipo
+        // tiene que existir en Comercial; si no, no se deja avanzar (ni guardar).
+        public async Task<IActionResult> OnGetVerificarTarifaContratoAsync(int idNaviera, int? idPol, int? idPod, string? equipo)
+        {
+            var r = await VerificarTarifaContratoAsync(idNaviera, idPol, idPod, equipo);
+            return new JsonResult(new { success = true, existe = r.Existe, message = r.Mensaje });
+        }
+
+        private async Task<(bool Existe, string Mensaje)> VerificarTarifaContratoAsync(int idNaviera, int? idPol, int? idPod, string? equipo)
+        {
+            if (idNaviera <= 0 || !idPol.HasValue || !idPod.HasValue || string.IsNullOrWhiteSpace(equipo))
+                return (false, "Con «Tarifa contrato» completa Naviera, POL, POD y Tipo de contenedor para validar la tarifa.");
+            var puertos = await _context.Puertos.AsNoTracking().Where(p => p.Id == idPol || p.Id == idPod)
+                .Select(p => new { p.Id, p.NombrePuerto }).ToListAsync();
+            string? pol = puertos.FirstOrDefault(p => p.Id == idPol)?.NombrePuerto;
+            string? pod = puertos.FirstOrDefault(p => p.Id == idPod)?.NombrePuerto;
+            var candidatas = await _context.TarifasMaritimas.AsNoTracking().Where(t => t.EsActiva && t.IdNaviera == idNaviera).ToListAsync();
+            var t = FinanzasSyncService.BuscarTarifaMaritima(candidatas, pol, pod, equipo, DateTime.Now);
+            if (t != null)
+                return (true, $"Tarifa contrato encontrada: {t.Pol} → {t.Pod} · {t.Equipamiento} · USD {t.TarifaUsd.MontoFmt("N2", System.Globalization.CultureInfo.GetCultureInfo("es-CL"))}.");
+            string naviera = await _context.Navieras.Where(n => n.Id == idNaviera).Select(n => n.NombreNaviera).FirstOrDefaultAsync() ?? "la naviera";
+            return (false, $"No existe tarifa contrato de {naviera} para {pol ?? "POL"} → {pod ?? "POD"} con equipo {equipo.Trim().ToUpperInvariant()}. Cárgala en Comercial › Tarifas marítimas o cambia la condición a Spot.");
+        }
+
         public async Task<IActionResult> OnGetCotizacionDataAsync(int id)
         {
             try
@@ -513,6 +537,7 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                 Operacione.Co2 = null;
             }
 
+            bool contratoPendienteAlCrear = false;
             // --- TIPO DE EMISIÓN B/L (opcional al crear, solo aplica si es marítimo) ---
             // Mismo catálogo que Detalle/Comercial/Finanzas (EmisionBlHelper). Con
             // Originales se guarda también el Lugar de emisión. Si falta un dato
@@ -523,7 +548,19 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                 var emisionBl = AtilsonCargoSpa.Helpers.EmisionBlHelper.LeerFormulario(Request.Form);
                 if (emisionBl.TieneOtro && emisionBl.Otro == null) emisionBl = emisionBl with { Tipo = null };
                 AtilsonCargoSpa.Helpers.EmisionBlHelper.Aplicar(Operacione, emisionBl);
-                Operacione.TipoTarifaMaritima = Operacione.TipoTarifaMaritima == "SPOT" || Operacione.TipoTarifaMaritima == "CONTRATO" ? Operacione.TipoTarifaMaritima : null;
+                // La condición de tarifa aplica solo si el contrato marítimo es de ATILSON.
+                // Si el dueño es AGUNSA u OTROS, nunca guardar un Spot/Contrato residual.
+                Operacione.TipoTarifaMaritima = Operacione.PropietarioContrato == "ATILSON" &&
+                    (Operacione.TipoTarifaMaritima == "SPOT" || Operacione.TipoTarifaMaritima == "CONTRATO")
+                    ? Operacione.TipoTarifaMaritima : null;
+                // Un contrato aún no cargado en Comercial NO bloquea la creación.
+                // FinanzasSync dejará su flete marítimo como tarifa pendiente.
+                if (Operacione.TipoTarifaMaritima == "CONTRATO")
+                {
+                    var contrato = await VerificarTarifaContratoAsync(Operacione.IdNaviera, Operacione.IdPuertoOrigen, Operacione.IdPuertoDestino, Operacione.TipoContenedor);
+                    if (!contrato.Existe)
+                        contratoPendienteAlCrear = true;
+                }
             }
             else
             {
@@ -764,8 +801,11 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                 }
             }
 
+            string avisoContrato = contratoPendienteAlCrear
+                ? " ⚠ Contrato pendiente: falta cargar la tarifa marítima correspondiente en Comercial. La operación puede continuar, pero el flete quedará pendiente de valoración."
+                : "";
             TempData["SuccessMsg"] = $"La operación {Operacione.NumeroBooking} fue creada exitosamente."
-                + fechasNave.Mensaje();
+                + avisoContrato + fechasNave.Mensaje();
 
             bool esAjax = Request.Headers["X-Requested-With"] == "XMLHttpRequest";
             bool generarPdf = Request.Form["GenerarPdfDirecto"] == "true";
@@ -775,7 +815,8 @@ namespace AtilsonCargoSpa.Pages.Operaciones
                 string pdfUrl = Url.Page("/Operaciones/ReservaPdf", new { id = Operacione.Id });
                 string? correoCliente = Operacione.IdCliente == null ? null
                     : await _context.Clientes.Where(c => c.Id == Operacione.IdCliente).Select(c => c.Correo).FirstOrDefaultAsync();
-                return new JsonResult(new { success = true, id = Operacione.Id, pdfUrl, correoCliente });
+                return new JsonResult(new { success = true, id = Operacione.Id, pdfUrl, correoCliente,
+                    contratoPendiente = contratoPendienteAlCrear, avisoContrato });
             }
 
             if (generarPdf)

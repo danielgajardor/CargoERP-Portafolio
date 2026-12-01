@@ -45,37 +45,24 @@
     modulos.Add(("Gate Out / In", "bi-box-arrow-right", pctGate, "#det-gate"));
     int pctGlobal = Model.OperacionCerrada ? 100 : (modulos.Any() ? (int)Math.Round(modulos.Average(m => m.Pct)) : 0);
 
-    // Avance del viaje marítimo
-    int pctViaje = 0;
-    if (Model.OperacionCerrada) pctViaje = 100;
-    else if (op.EtdPol.HasValue && op.EtaPod.HasValue && ahora > op.EtdPol.Value)
-    {
-        var totalH = (op.EtaPod.Value - op.EtdPol.Value).TotalHours;
-        pctViaje = (totalH <= 0 || ahora >= op.EtaPod.Value) ? 100 : (int)Math.Round((ahora - op.EtdPol.Value).TotalHours / totalH * 100);
-    }
+    // Avance del viaje marítimo (20-nov: parte con el zarpe confirmado y llega a 100 % con el arribo
+    // confirmado; antes avanzaba solo por las fechas estimadas aunque la nave no hubiera zarpado).
+    int pctViaje = AtilsonCargoSpa.Helpers.AvanceOperacionHelper.Viaje(op, Model.OperacionCerrada, ahora);
+    bool zarpoConfirmado = AtilsonCargoSpa.Helpers.AvanceOperacionHelper.Zarpo(op);
     string pol = op.IdPuertoOrigenNavigation?.NombrePuerto ?? "Por definir";
     string pod = op.IdPuertoDestinoNavigation?.NombrePuerto ?? "Por definir";
     string? terminal = tMain?.TerminalTerrestreStr;
 
-    // Ventanas críticas
-    var hitos = new List<(string Label, DateTime? Fecha, string Icon)>();
-    if (Model.ReqTerrestre && !esImpo) hitos.Add(("Presentación planta", tMain?.FechaCarga, "bi-truck"));
-    if (Model.ReqMaritimo)
-    {
-        hitos.Add(("Stacking IN", op.FechaStacking, "bi-door-open"));
-        hitos.Add(("Cierre stacking", op.CutOffMatriz, "bi-door-closed"));
-        if (op.LateArrival.HasValue || op.ElarDate.HasValue)
-        {
-            hitos.Add(("Late Arrival", op.LateArrival, "bi-clock-history"));
-            hitos.Add(("ELAR", op.ElarDate, "bi-clock-fill"));
-        }
-        hitos.Add(("Zarpe (ETD)", op.EtdPol, "bi-water"));
-        hitos.Add(("Arribo (ETA)", op.EtaPod, "bi-geo-alt"));
-    }
-    if (Model.ReqTerrestre && esImpo) hitos.Add(("Entrega planta", tMain?.FechaCarga, "bi-truck"));
-
-    var proximo = hitos.Where(h => h.Fecha.HasValue && h.Fecha.Value > ahora).OrderBy(h => h.Fecha!.Value).FirstOrDefault();
+    // Ventanas críticas (20-nov: AvanceOperacionHelper). Cada hito queda con check verde solo con su
+    // registro real (llegada a planta, matriz enviada, ingreso a puerto, zarpe/arribo confirmados);
+    // si la fecha pasó sin registro queda «por confirmar» (reloj de arena).
+    var hitosEstado = AtilsonCargoSpa.Helpers.AvanceOperacionHelper.Hitos(op, Model.ReqTerrestre, Model.ReqMaritimo, esImpo, ahora);
+    var hitos = hitosEstado.Select(h => (Label: h.Etiqueta, Fecha: h.Fecha, Icon: h.Icono)).ToList();
+    var proximoHito = hitosEstado.FirstOrDefault(h => h.Estado == AtilsonCargoSpa.Helpers.AvanceOperacionHelper.EstadoHito.Proximo);
+    (string Label, DateTime? Fecha, string Icon) proximo = proximoHito == null ? default : (proximoHito.Etiqueta, proximoHito.Fecha, proximoHito.Icono);
     bool hayProximo = proximo.Fecha.HasValue;
+    int hitosHechos = hitosEstado.Count(h => h.Estado == AtilsonCargoSpa.Helpers.AvanceOperacionHelper.EstadoHito.Hecho);
+    int hitosPorConfirmar = hitosEstado.Count(h => h.Estado == AtilsonCargoSpa.Helpers.AvanceOperacionHelper.EstadoHito.PorConfirmar);
 
     // Contadores
     int nCont = 1 + (op.Unidadestecnicas?.Count ?? 0);
@@ -92,6 +79,8 @@
     string[] conceptosTarifa = { "Flete Marítimo", "Gate OUT Contenedor", "Gate IN Contenedor", "Servicio Courier" };
     var pendientesTarifa = conceptosTarifa.Where(c => Model.HayTarifaPendiente(op, c)).ToList();
     bool tarifaPend = pendientesTarifa.Any();
+    bool contratoPendiente = op.PropietarioContrato == "ATILSON"
+        && op.TipoTarifaMaritima == "CONTRATO" && Model.HayTarifaPendiente(op, "Flete Marítimo");
 
     // "EXP INTEGRAL" / "IMP MAR + TER" ya repite Exportación/Importación, que el chip de flujo ya indica
     string servicioCorto = (Model.NombreServicio.StartsWith("EXP ") || Model.NombreServicio.StartsWith("IMP "))
@@ -113,36 +102,34 @@
      HERO DE OPERACIÓN
      ========================================================= -->
 <section class="dt-hero">
-    <div class="dt-hero-top">
+    <div class="dt-hero-top dt-corp-toolbar">
         <nav class="dt-crumbs" aria-label="Ruta">
             <a asp-page="./Index"><i class="bi bi-grid-1x2"></i> Main Board</a>
             <i class="bi bi-chevron-right"></i>
-            <span>Operación</span>
-            <i class="bi bi-chevron-right"></i>
-            <span class="mono">@booking</span>
+            <span class="dt-crumbs-current">Detalle de operación</span>
         </nav>
         <div class="dt-hero-actions">
             <button type="button" class="dt-hbtn" id="dtDashToggle" aria-expanded="false" aria-controls="dtDashBody dtDashRoute dtDashStrip dtDashTimeline" title="Mostrar u ocultar el panel de avance">
                 <i class="bi bi-arrows-expand"></i><span>Ver panel completo</span>
             </button>
             <button type="button" class="dt-hbtn" data-copy="@booking" title="Copiar booking"><i class="bi bi-clipboard"></i><span>Copiar</span></button>
-            <button type="button" class="dt-hbtn" id="btnDatosEmbarqueDet" title="Booking, N° instructivo, Naviera, Nave y Propietario de Contrato" onclick="editarEmbarqueDetalle(this)"
+            <button type="button" class="dt-hbtn dt-hbtn-emphasis" id="btnDatosEmbarqueDet" title="Booking, N° instructivo, Naviera, Nave y Propietario de Contrato" onclick="editarEmbarqueDetalle(this)"
                     data-id="@op.Id" data-booking="@op.NumeroBooking" data-instructivo="@op.NumeroInstructivo" data-naviera="@op.IdNaviera" data-nave="@op.Nave" data-id-itinerario="@op.IdItinerario" data-pol="@op.IdPuertoOrigen" data-pod="@op.IdPuertoDestino"
                     data-prop="@AtilsonCargoSpa.Models.Operacione.NormalizarPropietarioContrato(op.PropietarioContrato)" data-prop-otro="@op.PropietarioContratoOtro"
                     data-commodity="@(AtilsonCargoSpa.Helpers.CommodityHelper.Normalizar(op.Commodity))" data-cond-pago="@op.CondicionPago">
                 <i class="bi bi-pencil-square"></i><span>Datos del embarque</span>
             </button>
             @* Enviar / reenviar la confirmación del booking con la vista previa editable del Main Board (nov-2026). *@
-            <a class="dt-hbtn" href="/Operaciones/Index?correoBooking=@op.Id" title="Previsualizar, editar y enviar la confirmación del booking al cliente"
+            <a class="dt-hbtn dt-hbtn-primary" href="/Operaciones/Index?correoBooking=@op.Id" title="Previsualizar, editar y enviar la confirmación del booking al cliente"
                style="text-decoration:none;"><i class="bi bi-envelope-paper"></i><span>@(op.CorreoClienteEnviado == true ? $"Booking enviado (V{op.VersionCorreo ?? 1})" : "Enviar Booking")</span></a>
             <button type="button" class="dt-hbtn" data-goto-tab="#det-historial"><i class="bi bi-clock-history"></i><span>Historial</span></button>
             @if (tareaFinalizadaDt)
             {
-                <button type="button" class="dt-hbtn" style="color:#c2410c;" onclick="abrirReabrirTarea(@op.Id, '@booking', event)" title="Reabrir para corregir costos o cobros"><i class="bi bi-arrow-counterclockwise"></i><span>Reabrir operación</span></button>
+                <button type="button" class="dt-hbtn dt-hbtn-attention" style="color:#c2410c;" onclick="abrirReabrirTarea(@op.Id, '@booking', event)" title="Reabrir para corregir costos o cobros"><i class="bi bi-arrow-counterclockwise"></i><span>Reabrir operación</span></button>
             }
             else
             {
-                <button type="button" class="dt-hbtn" @(reqTareaDt.Cumple ? "" : "disabled") style="@(reqTareaDt.Cumple ? "color:#15803d;" : "opacity:.55;cursor:not-allowed;")" onclick="finalizarTarea(@op.Id, '@booking', event)" title="@(reqTareaDt.Cumple ? "Traspasar el booking a Finanzas" : "Falta: " + reqTareaDt.Resumen)"><i class="bi bi-flag-fill"></i><span>Finalizar tarea</span></button>
+                <button type="button" class="dt-hbtn dt-hbtn-complete" @(reqTareaDt.Cumple ? "" : "disabled") style="@(reqTareaDt.Cumple ? "color:#15803d;" : "opacity:.55;cursor:not-allowed;")" onclick="finalizarTarea(@op.Id, '@booking', event)" title="@(reqTareaDt.Cumple ? "Traspasar el booking a Finanzas" : "Falta: " + reqTareaDt.Resumen)"><i class="bi bi-flag-fill"></i><span>Finalizar tarea</span></button>
             }
             <button type="button" class="dt-hbtn dt-hbtn-accent" onclick="abrirModalExtracostosDetalle(@op.Id, '@booking', @(Convert.ToInt32(op.IdNaviera)))"><i class="bi bi-plus-lg"></i><span>Extracosto</span></button>
         </div>
@@ -202,7 +189,7 @@
                         @if (!string.IsNullOrWhiteSpace(op.Transbordo))
                         {
                             string clsT = estTrans switch { "RESUELTO" => "ok", "VENCIDO" => "bad", "CRITICO" => "warn", _ => "info" };
-                            <span class="dt-chip dt-chip-@clsT" data-goto-tab="#det-maritimo"><i class="bi bi-arrow-left-right"></i> Transbordo @op.Transbordo</span>
+                            <span class="dt-chip dt-chip-@clsT" data-goto-tab="#det-maritimo" data-goto-ancla="[data-hub-sec=transbordo]"><i class="bi bi-arrow-left-right"></i> Transbordo @op.Transbordo</span>
                         }
                         @if (!string.IsNullOrWhiteSpace(op.EstadoLar))
                         {
@@ -214,11 +201,11 @@
                         }
                         @if (tarifaPend)
                         {
-                            <button type="button" class="dt-chip dt-chip-bad" data-tarifa-detalle="@string.Join("|", pendientesTarifa)"><i class="bi bi-exclamation-octagon"></i> Tarifa pendiente</button>
+                            <button type="button" class="dt-chip dt-chip-bad" data-tarifa-detalle="@string.Join("|", pendientesTarifa)"><i class="bi bi-exclamation-octagon"></i> @(contratoPendiente ? "Contrato pendiente de tarifa" : "Tarifa pendiente")</button>
                         }
                         @if (roleoCliente)
                         {
-                            <span class="dt-chip dt-chip-warn" data-goto-tab="#det-maritimo"><i class="bi bi-person-exclamation"></i> Solicitud del cliente</span>
+                            <span class="dt-chip dt-chip-warn" data-goto-tab="#det-maritimo" data-goto-ancla="[data-hub-sec=roleo]"><i class="bi bi-person-exclamation"></i> Solicitud del cliente</span>
                         }
                     </div>
                 }
@@ -264,7 +251,7 @@
                 <span class="dt-track-fill" data-w="@pctViaje"></span>
                 <span class="dt-track-ship" data-left="@pctViaje">@Html.Raw(shipSvg)</span>
                 <span class="dt-track-dot end"></span>
-                <span class="dt-track-lbl">@(op.Nave ?? "Nave por confirmar") · @pctViaje%</span>
+                <span class="dt-track-lbl">@(op.Nave ?? "Nave por confirmar") · @(pctViaje == 0 && !zarpoConfirmado && op.EtdPol.HasValue && op.EtdPol.Value <= ahora ? "zarpe por confirmar" : pctViaje + "%")</span>
             </div>
             <div class="dt-port end">
                 <span class="dt-port-lbl">POD · Destino</span>
@@ -309,7 +296,7 @@
         <span class="dt-stat-sub">@(extras.Any() ? $"Último: {extras.First().TipoCosto}" : "Operación limpia")</span>
     </button>
 
-    <button type="button" class="dt-stat dt-stat-btn" data-goto-tab="#det-maritimo">
+    <button type="button" class="dt-stat dt-stat-btn" data-goto-tab="#det-maritimo" data-goto-ancla="[data-hub-sec=roleo]">
         <span class="dt-stat-lbl"><i class="bi bi-arrow-repeat"></i> Roleos / Cancelaciones</span>
         <b class="dt-stat-val @(nRoleosPend > 0 ? "is-warn" : "")">@roleos.Count</b>
         <span class="dt-stat-sub">@(nRoleosPend > 0 ? $"{nRoleosPend} por resolver" : "Sin pendientes")</span>
@@ -320,22 +307,33 @@
 {
     <section class="dt-timeline" id="dtDashTimeline">
         <div class="dt-timeline-head">
-            <span class="dt-timeline-title"><i class="bi bi-calendar2-week"></i> Línea de Tiempo</span>
+            <span class="dt-timeline-title"><i class="bi bi-calendar2-week"></i> Línea de Tiempo
+                <span class="dt-tl-resumen">@hitosHechos de @hitosEstado.Count cumplidos@(hitosPorConfirmar > 0 ? $" · {hitosPorConfirmar} por confirmar" : "")</span></span>
             @if (ultima != null && ultima.Length >= 4)
             {
                 <span class="dt-last" title="@ultima[3]"><i class="bi bi-activity"></i> Última actividad: <b>@ultima[1]</b> · @ultima[0] · @ultima[2]</span>
             }
         </div>
         <div class="dt-tl">
-            @foreach (var h in hitos)
+            @foreach (var hx in hitosEstado)
             {
-                string st = !h.Fecha.HasValue ? "none"
-                          : h.Fecha.Value <= ahora ? "done"
-                          : (hayProximo && h.Label == proximo.Label ? "next" : "future");
-                <div class="dt-tl-item is-@st">
-                    <div class="dt-tl-dot"><i class="bi @(st == "done" ? "bi-check-lg" : h.Icon)"></i></div>
+                var h = (Label: hx.Etiqueta, Fecha: hx.Fecha, Icon: hx.Icono);
+                string st = hx.Estado switch
+                {
+                    AtilsonCargoSpa.Helpers.AvanceOperacionHelper.EstadoHito.Hecho => "done",
+                    AtilsonCargoSpa.Helpers.AvanceOperacionHelper.EstadoHito.PorConfirmar => "late",
+                    AtilsonCargoSpa.Helpers.AvanceOperacionHelper.EstadoHito.Proximo => "next",
+                    AtilsonCargoSpa.Helpers.AvanceOperacionHelper.EstadoHito.Futuro => "future",
+                    _ => "none"
+                };
+                <div class="dt-tl-item is-@st" title="@hx.Ayuda">
+                    <div class="dt-tl-dot"><i class="bi @(st == "done" ? "bi-check-lg" : st == "late" ? "bi-hourglass-split" : h.Icon)"></i></div>
                     <span class="dt-tl-lbl">@h.Label</span>
                     <span class="dt-tl-date mono">@(h.Fecha?.ToString("dd MMM · HH:mm", es) ?? "Sin fecha")</span>
+                    @if (st == "late")
+                    {
+                        <span class="dt-tl-rel dt-tl-rel--late">Por confirmar</span>
+                    }
                     @if (st == "next")
                     {
                         <span class="dt-tl-rel" data-deadline="@h.Fecha!.Value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)">@Relativo(h.Fecha.Value, ahora)</span>

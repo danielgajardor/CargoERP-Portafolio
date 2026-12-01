@@ -16,7 +16,7 @@ namespace AtilsonCargoSpa.Services
 
         private string? Conf(string k) => string.IsNullOrWhiteSpace(_config[k]) ? null : _config[k]!.Trim();
 
-        public string CorreoContacto => Conf("SitioWeb:Correo") ?? "contacto@cargoflow-demo.cl";
+        public string CorreoContacto => Conf("SitioWeb:Correo") ?? "contacto@atilson.com";
         public string? Telefono => Conf("SitioWeb:Telefono");
         public string? TelefonoEnlace => Telefono == null ? null : "tel:" + Regex.Replace(Telefono, @"[^\d+]", "");
         public string? WhatsApp => Conf("SitioWeb:WhatsApp") is string w ? Regex.Replace(w, @"\D", "") : null;
@@ -41,5 +41,18 @@ namespace AtilsonCargoSpa.Services
 
         // Página "Nosotros" (nov-2026): false oculta el enlace del menú mientras se completa el contenido.
         public bool MostrarNosotros => !string.Equals(Conf("SitioWeb:MostrarNosotros"), "false", StringComparison.OrdinalIgnoreCase);
+
+        // Publicación del sitio web (16-nov-2026). Ver Helpers/SitioPublicoAcceso.cs.
+        // "SitioWeb:Visible" = false: las páginas públicas (inicio, servicios, itinerarios públicos,
+        // nosotros) no existen para los visitantes (responden 404). El sistema sigue funcionando:
+        // ingreso (/Login), ERP del equipo y portal de clientes. Sin la clave = visible.
+        public bool Visible => !string.Equals(Conf("SitioWeb:Visible"), "false", StringComparison.OrdinalIgnoreCase);
+        // Con el sitio oculto, la dirección principal (/) lleva al ingreso del sistema ("Login", por
+        // defecto) o responde 404 como si no existiera nada ("NoEncontrado").
+        public bool InicioOcultoLlevaALogin => !string.Equals(Conf("SitioWeb:InicioOculto"), "NoEncontrado", StringComparison.OrdinalIgnoreCase);
+        // Con el sitio oculto, el equipo con sesión iniciada lo sigue viendo (con un aviso de vista previa).
+        public bool VistaPreviaEquipo => !string.Equals(Conf("SitioWeb:VistaPreviaEquipo"), "false", StringComparison.OrdinalIgnoreCase);
+        /// <summary>Destino de los enlaces "ir al sitio" (logo, Volver al sitio) según la publicación.</summary>
+        public string InicioSitio => Visible ? "/" : "/Login";
     }
 }

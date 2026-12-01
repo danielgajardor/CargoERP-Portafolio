@@ -166,8 +166,17 @@ html[data-escala]:not([data-escala="1"]) .main-content {
     }
 }
 
-body.swal2-shown > .swal2-container.swal2-backdrop-show {
+/* 18-nov: solo para ventanas (no para los avisos tipo toast de arriba a la derecha, que con esta
+   regla dejaban una franja negra translúcida detrás). */
+body.swal2-shown:not(.swal2-toast-shown) > .swal2-container.swal2-backdrop-show {
     background: rgba(15, 23, 42, .55);
+}
+body.swal2-toast-shown > .swal2-container.swal2-top-end,
+body.swal2-toast-shown > .swal2-container.swal2-top-right,
+body.swal2-toast-shown > .swal2-container.swal2-top-start,
+body.swal2-toast-shown > .swal2-container.swal2-top,
+body.swal2-toast-shown > .swal2-container.swal2-bottom-end {
+    background: transparent !important;
 }
 
 /* ---------- 4. Ventana "Reportar extracosto" (Operaciones) ---------- */
@@ -249,3 +258,16 @@ body.swal2-shown > .swal2-container.swal2-backdrop-show {
     .contenido-pagina .row { --bs-gutter-x: 1rem; }
     .contenido-pagina .modal-dialog { margin: 8px; }
 }
+
+/* ---------- 4. Etiquetas alineadas (nov-2026) ----------
+   Una etiqueta que acompaña a un nombre de largo variable va en su propia línea, para que
+   todas empiecen en el mismo eje vertical y no "bailen" de una fila a otra. */
+.main-content :is(.con-hist-chip, .cf-hist-chip, .hist-chip, .fmb-hist-chip, .pg-hist-chip, .rb-hist-chip) {
+    display: flex;
+    width: fit-content;
+    margin: 3px 0 0;
+}
+.main-content .badge-rf-ambos { display: block; width: fit-content; margin: 3px 0 0; }
+.main-content .nn-chips { display: flex; width: fit-content; margin: 3px 0 0; }
+.main-content .tc-prov-nombre { display: inline-block; min-width: min(420px, 100%); vertical-align: middle; }
+

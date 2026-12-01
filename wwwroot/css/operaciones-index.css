@@ -978,6 +978,10 @@
     .ops-alert-card-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:7px; font-size:9px; font-weight:900; text-transform:uppercase; letter-spacing:.04em; color:#475569; }
     .ops-alert-card-head span { display:flex; align-items:center; gap:6px; }
     .ops-alert-card-body > div { margin:0 !important; box-shadow:none !important; background:#fff !important; padding:8px 9px !important; font-size:10.5px !important; line-height:1.45 !important; }
+    /* 17-nov: el fondo del aviso aquí es blanco; un aviso con texto blanco (fondo de color en el
+       tooltip) quedaba invisible. Se lee en rojo, con su borde rojo. */
+    .ops-alert-card-body > div.text-white, .ops-alert-card-body > div.text-white * { color:#b91c1c !important; }
+    .ops-alert-card-body > div.border-dark { border-color:#dc2626 !important; }
     .ops-alert-action { width:100%; min-height:31px; margin-top:8px; border:1px solid #dbe3ec; border-radius:7px; background:#0f172a; color:#fff; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none; font-size:9.5px; font-weight:850; }
     .ops-alert-action:hover { background:#1e293b; color:#fff; }
     .ops-alert-empty { display:flex; flex-direction:column; align-items:center; text-align:center; gap:5px; padding:34px 15px; color:#64748b; }
@@ -2403,3 +2407,8 @@ select.inline-field:not(:disabled), select.banner-input:not(:disabled), select.e
 }
 .pro-sidebar { background: linear-gradient(180deg, #fbfbfd 0%, var(--bg-soft) 100%) !important; }
 
+
+/* 20-nov: avisos informativos de logística (no pintan la fila) y su «x» para ocultarlos */
+.icon-alert.icon-alert-info { color: #0284c7 !important; animation: none !important; }
+.ops-alert-cerrar { border: 0; background: transparent; color: #94a3b8; width: 22px; height: 22px; border-radius: 6px; display: inline-grid; place-items: center; font-size: 11px; cursor: pointer; }
+.ops-alert-cerrar:hover { background: #f1f5f9; color: #0f172a; }

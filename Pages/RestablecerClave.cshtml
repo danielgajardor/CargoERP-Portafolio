@@ -1,0 +1,73 @@
+@page
+@model AtilsonCargoSpa.Pages.RestablecerClaveModel
+@{
+    Layout = null;
+}
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Restablecer contraseña · ATILSON</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <style>
+        body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px; background:#f5f6fa; font-family:Arial,sans-serif; color:#22283b; }
+        .rec-panel { width:min(100%,470px); background:#fff; border:1px solid #e2e5ed; border-radius:13px; padding:35px; box-shadow:0 12px 35px rgba(33,27,55,.08); }
+        .rec-mark { color:#4c3a72; font-size:12px; font-weight:800; letter-spacing:1.4px; }
+        h1 { font-size:25px; font-weight:750; margin:12px 0; }
+        p { color:#69758c; font-size:13.5px; line-height:1.6; }
+        label { display:block; font-weight:700; font-size:12px; margin:16px 0 6px; }
+        input { width:100%; padding:12px 13px; border:1px solid #cfd6e1; border-radius:7px; font-size:14px; }
+        #rec-token { font-family:monospace; font-size:11px; }
+        input:focus-visible { outline:2px solid #8171a8; outline-offset:2px; }
+        .rec-submit { margin-top:20px; width:100%; background:#302743; color:#fff; border:0; border-radius:7px; padding:12px; font-weight:700; }
+        .rec-submit:hover { background:#4b3b64; }
+        .rec-alert { margin:15px 0; padding:12px; border-radius:7px; font-size:13px; background:#edf7f0; color:#176039; }
+        .rec-alert.error { background:#fff1f2; color:#991b1b; }
+        .rec-links { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:12.5px; margin-top:22px; }
+        a { color:#4c3a72; text-decoration:none; font-weight:700; }
+    </style>
+</head>
+<body>
+<main class="rec-panel">
+    <div class="rec-mark">ATILSON CARGO · SEGURIDAD</div>
+    <h1>Restablecer contraseña</h1>
+    @if (Model.Exito)
+    {
+        <div class="rec-alert" role="status">Tu nueva contraseña quedó guardada y verificada en el sistema.</div>
+        <p>Ya puedes ingresar con tu correo y la contraseña nueva.</p>
+        <a class="rec-submit d-block text-center text-white" href="/Login">Iniciar sesión</a>
+    }
+    else
+    {
+        <p>Utiliza el enlace recibido por correo o pega el código de recuperación. El código caduca en 30 minutos y solo puede utilizarse una vez.</p>
+        @if (!string.IsNullOrWhiteSpace(Model.Error))
+        {
+            <div class="rec-alert error" role="alert">@Model.Error</div>
+        }
+        <form method="post" autocomplete="off">
+            @Html.AntiForgeryToken()
+            @if (Model.TokenEnUrl)
+            {
+                <input type="hidden" name="Token" value="@Model.Token" />
+            }
+            else
+            {
+                <label for="rec-token">Código de recuperación</label>
+                <input id="rec-token" type="text" name="Token" value="@Model.Token" required autocomplete="off" />
+            }
+            <label for="rec-nueva">Nueva contraseña</label>
+            <input id="rec-nueva" type="password" name="Nueva" autocomplete="new-password" minlength="8" maxlength="128" required />
+            <label for="rec-confirmar">Confirma la contraseña</label>
+            <input id="rec-confirmar" type="password" name="Confirmar" autocomplete="new-password" minlength="8" maxlength="128" required />
+            <button class="rec-submit" type="submit">Guardar nueva contraseña</button>
+        </form>
+        <div class="rec-links">
+            <a href="/RecuperarClave">Solicitar otro código</a>
+            <a href="/Login">Volver al login</a>
+        </div>
+    }
+</main>
+</body>
+</html>
