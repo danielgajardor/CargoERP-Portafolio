@@ -367,6 +367,11 @@
     <!-- =====================================================
          2. LISTADO DE CARPETAS
          ===================================================== -->
+    @if (TempData["DocumentoNoDisponible"] is string avisoDocumento)
+    {
+        <div class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle-fill me-2"></i>@avisoDocumento</div>
+    }
+
     <section class="pc-reveal" id="pcCarpetas">
         <div class="pc-section-head">
             <div>
@@ -588,7 +593,7 @@
             if ('IntersectionObserver' in window && !reduce) {
                 const io = new IntersectionObserver((entries) => {
                     entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
-                }, { threshold: 0.08, rootMargin: '0px 0px -40px 0px' });
+                }, { threshold: 0, rootMargin: '0px 0px -40px 0px' });
                 reveals.forEach(el => io.observe(el));
             } else {
                 reveals.forEach(el => el.classList.add('in'));

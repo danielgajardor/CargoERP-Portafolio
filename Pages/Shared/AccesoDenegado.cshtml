@@ -39,6 +39,17 @@
         <i class="bi bi-shield-lock text-danger" style="font-size: 60px;"></i>
         <h2 class="mt-3 fw-bold">Acceso Restringido</h2>
         <p class="text-muted mb-4">Tu rol actual no tiene permisos para visualizar esta área del sistema.</p>
+        @if (User.Identity?.IsAuthenticated == true)
+        {
+            bool esCliente = User.IsInRole("Cliente");
+            var rol = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "sin rol";
+            <p class="small mb-2">Sesión actual: <strong>@User.Identity.Name</strong> (@rol)</p>
+            <p class="small text-muted mb-3">
+                El navegador mantiene una sola sesión para todas sus pestañas. Para usar a la vez el portal de
+                clientes y el sistema interno, abre uno de ellos en una ventana de incógnito.
+            </p>
+            <a href="@(esCliente ? "/PortalCliente/Index" : "/App/Dashboard")" class="btn btn-primary px-4 mb-2">Ir a mi inicio</a>
+        }
         <form method="post" asp-page="/Logout">
             <button type="submit" class="btn btn-outline-light px-4">Volver al Login</button>
         </form>

@@ -38,6 +38,7 @@
     <link rel="stylesheet" href="~/css/erp-comun.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/portal-avisos.css" asp-append-version="true" />
     <link id="tema-atilson" rel="stylesheet" href="~/css/tema-atilson.css" asp-append-version="true" data-tema-propio />
+    <link rel="stylesheet" href="~/css/portal-recorrido.css" asp-append-version="true" />
 </head>
 <body class="portal-clientes" data-at-usuario="@(User.FindFirst("IdCliente")?.Value)">
 
@@ -202,6 +203,7 @@
             </button>
             <span class="barra-fecha"><i class="bi bi-calendar3" aria-hidden="true"></i> @fechaHoy</span>
             <div class="pa-topbar__der">
+                <button type="button" class="rg-boton" data-recorrido aria-haspopup="dialog" title="Recorrido guiado"><i class="bi bi-play-fill" aria-hidden="true"></i><span>Recorrido guiado</span></button>
                 <a class="pa-topbar__link" asp-page="/PortalCliente/Soporte"><i class="bi bi-headset me-1"></i>Soporte</a>
                 <button type="button" class="pa-campana @(avisosSinLeer > 0 ? "tiene" : "")" data-pa-campana data-inicial="@avisosSinLeer" aria-haspopup="true" aria-expanded="false" aria-controls="paPanel" aria-label="Avisos" title="Avisos"><i class="bi bi-bell"></i><i class="bi bi-bell-fill"></i><span class="pa-campana__n" data-pa-n data-n="@avisosSinLeer">@(avisosSinLeer > 0 ? avisosSinLeer.ToString() : "")</span></button>
                 <button type="button" class="boton-tema" data-tema-boton aria-pressed="false">
@@ -305,5 +307,6 @@
     <script src="~/js/ruta-paises.js" asp-append-version="true"></script>
     <script src="~/js/menu-movil.js" asp-append-version="true"></script>
     <script src="~/js/navegacion-atilson.js" asp-append-version="true"></script>
+    <script src="~/js/portal-recorrido.js" asp-append-version="true"></script>
 </body>
 </html>

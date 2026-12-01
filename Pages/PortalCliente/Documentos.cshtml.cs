@@ -52,7 +52,7 @@ namespace AtilsonCargoSpa.Pages.PortalCliente
                 .Include(o => o.IdPuertoDestinoNavigation)
                 .Include(o => o.OperacionesDocumentales)
                 .Include(o => o.Unidadestecnicas)
-                .Where(o => o.IdCliente == idClienteLogueado && !o.IsDeleted && o.OperacionesDocumentales.Any());
+                .Where(o => o.IdCliente == idClienteLogueado && !o.IsDeleted && !o.EsHistorica && o.OperacionesDocumentales.Any());
 
             if (!string.IsNullOrEmpty(SearchString))
             {
@@ -135,8 +135,14 @@ namespace AtilsonCargoSpa.Pages.PortalCliente
             if (string.IsNullOrWhiteSpace(ruta)) return NotFound();
 
             // Validación idéntica a la del listado: ruta local, extensión permitida y archivo real.
+            // La operación ya se validó como propia del cliente: si el archivo no está en el
+            // servidor se explica en la bóveda, en vez de dejar una página 404 en blanco.
             var archivo = ResolverRutaFisica(ruta);
-            if (archivo == null) return NotFound();
+            if (archivo == null)
+            {
+                TempData["DocumentoNoDisponible"] = "El archivo solicitado todavía no está disponible. Contacta a tu ejecutivo.";
+                return RedirectToPage();
+            }
 
             string mime = AtilsonCargoSpa.Helpers.ArchivosDocumentales.Mime(archivo);
             descargar |= !AtilsonCargoSpa.Helpers.ArchivosDocumentales.SeMuestraEnNavegador(archivo);

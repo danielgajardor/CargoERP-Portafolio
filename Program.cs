@@ -11,6 +11,11 @@ var builder = WebApplication.CreateBuilder(args);
 string? atilsonConnectionString = builder.Configuration.GetConnectionString("AtilsonContext");
 if (string.IsNullOrWhiteSpace(atilsonConnectionString))
     throw new InvalidOperationException("Falta configurar ConnectionStrings:AtilsonContext.");
+// Proyecto académico: solo puede trabajar contra la base ficticia. Evita que una variable
+// de entorno o un appsettings copiado del sistema real lo conecte a datos verdaderos.
+string baseDatos = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(atilsonConnectionString).InitialCatalog;
+if (!string.Equals(baseDatos, "CargoPortafolio", StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException("CargoERP-Portafolio solo puede conectarse a la base ficticia CargoPortafolio.");
 // Avisos del portal de clientes (15-nov-2026): el interceptor crea los avisos al guardar.
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<AtilsonCargoSpa.Services.NotificacionesClienteInterceptor>();
