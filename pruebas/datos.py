@@ -74,8 +74,15 @@ for i in range(9):
 
 print("OK  datos base")
 
+# Tarifa de cliente sin fecha de término: caso real que hacía caer la pantalla Tarifas
+cli = consultar(con, "SELECT TOP 1 Id FROM dbo.clientes ORDER BY Id DESC")[0][0]
+con.cursor().execute("INSERT INTO dbo.TarifasClientes (IdCliente, Concepto, PrecioPactado, Moneda, FechaInicioVigencia, "
+                     "FechaFinVigencia, EsActiva, UsuarioCreador, EsServicioGratuito, AplicaIva) "
+                     "VALUES (%s, 'TARIFA SIN FIN', 100, 'USD', GETDATE(), NULL, 1, 'PRUEBA', 0, 0)", (cli,))
+con.commit()
 for script in ("07_mas_operaciones_demo.sql", "09_documentos_demo.sql", "10_naves_demo.sql",
-               "10_naves_demo.sql", "11_corregir_cliente_cero.sql", "11_corregir_cliente_cero.sql"):
+               "10_naves_demo.sql", "11_corregir_cliente_cero.sql", "11_corregir_cliente_cero.sql",
+               "13_tarifas_sin_fecha_fin.sql", "13_tarifas_sin_fecha_fin.sql"):
     for cabeceras, filas in ejecutar_script(con, f"sql/{script}"):
         print("   ", cabeceras, filas[:8])
 
